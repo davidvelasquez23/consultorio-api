@@ -1,0 +1,13 @@
+{
+  "name": "consultorio-api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "db:aplicar": "node database/aplicar.mjs",
+    "api": "dotnet run --project backend/Consultorio.Api"
+  },
+  "devDependencies": {
+    "pg": "^8.16.0"
+  }
+}
