@@ -1,0 +1,20 @@
+# Blueprint de Render para Consultorio.Api (backend .NET en Docker).
+# La configuración no secreta vive en el proyecto (appsettings.json: JWT, seguridad, CORS).
+# Aquí solo se declaran los dos secretos, que nunca se guardan en el repositorio.
+services:
+  - type: web
+    name: consultorio-api
+    runtime: docker
+    region: virginia                 # misma región que la base de datos (virginia-postgres)
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - backend/**                 # solo se redespliega cuando cambia el backend
+    envVars:
+      - key: DATABASE_URL            # Render la pide al crear el Blueprint (use la Internal Database URL)
+        sync: false
+      - key: Jwt__Clave              # Render genera una clave aleatoria segura
+        generateValue: true
