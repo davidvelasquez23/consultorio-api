@@ -8,7 +8,7 @@
 | Fase | Contenido | Estado |
 |---|---|---|
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
-| 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | En revisión (falta aplicar V005: ver «Segunda ronda») |
+| 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Pendiente |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
@@ -190,3 +190,14 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
 **Pendiente para cerrar la Fase 1**
 1. Recargar VS Code (el MCP toma el candado corregido).
 2. Aplicar y verificar V005 con el MCP; correr las 55 pruebas; marcar la fase como terminada.
+
+---
+
+## Fase 1 · Cierre (2026-12-06)
+
+- El usuario recargó VS Code. `V005__seg_bitacora_proteger_truncate.sql` aplicada con `aplicar_migracion` (checksum `41b16567…`) y verificada: `tg_bitacora_proteger_truncate` (`BEFORE TRUNCATE … FOR EACH STATEMENT`) en `seg.bitacora`.
+- El candado corregido sigue bloqueando un `TRUNCATE seg.bitacora` real.
+- Pruebas: backend **55 de 55, ninguna omitida**; candado 11 de 11; frontend 9 de 9; `npm run lint` y `npm run build` limpios.
+- La base quedó sin datos de prueba: 1 usuario (`admin`), 4 roles y 1 registro de bitácora (el del seed).
+
+**Fase 1 terminada.** Siguiente: Fase 2 (SEG-02 a SEG-06, permisos y menú dinámico), cuando el usuario dé el OK.

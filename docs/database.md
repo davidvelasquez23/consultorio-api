@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 1 (migraciones V001 a V004).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 1 (migraciones V001 a V005).
 
 ## 1. Esquemas
 
@@ -196,6 +196,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 2 | `V002__seg_login.sql` | 1 | `4666bd81…` |
 | 3 | `V003__cfg_consultorio_minimo.sql` | 1 | `2401a71d…` |
 | 4 | `V004__seg_seed_inicial.sql` | 1 | `e4b79123…` |
+| 5 | `V005__seg_bitacora_proteger_truncate.sql` | 1 | `41b16567…` |
 
 ### `public`
 
@@ -217,7 +218,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 |---|---|
 | `seg.rol` | `nombre` único sin distinguir mayúsculas, `es_sistema`, `activo`, auditoría. Seed: Administrador (`es_sistema`), Médico, Recepción, Cajero |
 | `seg.usuario` | `nombre_usuario` único sin distinguir mayúsculas (`^[A-Za-z0-9._-]{3,50}$`), `contrasena_hash` (BCrypt), `rol_id`, `activo`, `debe_cambiar_contrasena`, `version_sesion`, `intentos_fallidos`, `bloqueado_hasta`, `fecha_ultimo_acceso`, auditoría. Seed: `admin` con contraseña temporal (solo el hash) y `debe_cambiar_contrasena = true` |
-| `seg.bitacora` | `bigint`; `fecha` = `cfg.fn_ahora()`; `usuario_id`, `pantalla_codigo`, `accion`, `entidad`, `entidad_id`, `detalle jsonb`, `direccion_ip`. Trigger `tg_bitacora_proteger`: `UPDATE` y `DELETE` → 51001 |
+| `seg.bitacora` | `bigint`; `fecha` = `cfg.fn_ahora()`; `usuario_id`, `pantalla_codigo`, `accion`, `entidad`, `entidad_id`, `detalle jsonb`, `direccion_ip`. Triggers `tg_bitacora_proteger` (`UPDATE` y `DELETE`, por fila) y `tg_bitacora_proteger_truncate` (`TRUNCATE`, por sentencia, V005) → 51001 |
 | `seg.fn_bitacora_registrar(...) → bigint` | Inserta en la bitácora |
 | `seg.fn_login_obtener_usuario(p_nombre_usuario)` | Datos para el login, con el hash y `esta_bloqueado` |
 | `seg.fn_login_registrar_fallo(p_usuario_id, p_direccion_ip)` | Suma un intento (`FOR UPDATE`); al 5.º bloquea 15 minutos. Si ya está bloqueado no suma; un bloqueo vencido reinicia la cuenta. Bitácora `LOGIN_FALLIDO` y `LOGIN_BLOQUEADO` |
@@ -225,7 +226,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | `seg.fn_sesion_validar(p_usuario_id, p_version_sesion) → boolean` | Usuario y rol activos y versión de sesión vigente. La API la llama en cada petición con token |
 | `seg.fn_usuario_obtener_actual(p_usuario_id)` | Datos del usuario de la sesión, con `es_administrador` |
 
-**Nota:** el candado del MCP toma `BEFORE TRUNCATE` (definición de trigger) como un `TRUNCATE`. Por eso la bitácora no tiene trigger contra `TRUNCATE`; lo impiden el candado y, en la Fase 10, los permisos del rol de la API.
+**Nota:** V002 se aplicó sin el trigger contra `TRUNCATE` porque el candado del MCP confundía `BEFORE TRUNCATE` con una sentencia. Se corrigió el candado y V005 agregó el trigger.
 
 ## 10. Catálogo de códigos de error
 
