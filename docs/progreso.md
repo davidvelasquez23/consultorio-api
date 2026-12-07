@@ -300,3 +300,21 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - `package-lock.json` del frontend aparece modificado solo por fin de línea (CRLF); no lo toqué ni lo incluí en el commit.
 
 **Fase 2 terminada.** Siguiente: Fase 3 (CFG-01 a CFG-04 y MNT-01 a MNT-08), cuando el usuario dé el OK.
+
+---
+
+## Fase 3A · Decisiones (2026-12-06)
+
+Alcance: CFG-01 a CFG-04, con la edición de los colores en CFG-01, y la estructura del cierre de mes (V012). MNT-01 a MNT-08 quedan para la Fase 3B.
+
+| # | Decisión |
+|---|---|
+| F3-1 | CAI con formato `XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XX` en hexadecimal; se guarda en mayúsculas |
+| F3-2 | Los rangos no se cruzan entre CAIs del mismo establecimiento, punto de emisión y tipo. La fecha límite debe ser hoy o después. El número siguiente arranca en el inicial del rango y se puede corregir mientras no haya facturas |
+| F3-3 | Alertas del CAI: `CAI_ALERTA_DIAS = 30` y `CAI_ALERTA_NUMEROS = 50` |
+| F3-4 | Agenda: `AGENDA_HORA_INICIO = 08:00`, `AGENDA_HORA_FIN = 17:00`, `CITA_DURACION_MINUTOS = 30` |
+| F3-5 | RTN del consultorio: opcional, 14 dígitos sin guiones |
+| F3-6 | Teléfonos: un solo campo de texto |
+| F3-7 | Leyendas: `leyenda_factura` y `leyenda_recibo`, texto libre. **Pendiente con el contador:** el texto de la leyenda del pie de la factura SAR (especificación §9.3) |
+| F3-8 | Recibo interno: prefijo `RI-` editable y 6 dígitos fijos. De los tipos de documento solo se edita el nombre; no se desactivan |
+| F3-9 | V012 (estructura de `cfg.cierre_mes` y `cfg.fn_periodo_verificar_abierto`) va en la Fase 3A |
