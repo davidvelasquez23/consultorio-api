@@ -16,6 +16,7 @@ public interface IUsuariosService
     Task<ListadoConTope<UsuarioDto>> ListarAsync(string? texto, int? rolId, bool? activo);
     Task<UsuarioDto> ObtenerAsync(int usuarioId);
     Task<IReadOnlyList<OpcionDto>> RolesAsignablesAsync();
+    Task<IReadOnlyList<MedicoLigableDto>> MedicosLigablesAsync();
     Task<ContrasenaTemporalDto> CrearAsync(UsuarioCrearRequest r, int usuarioAccionId, string? ip);
     Task<UsuarioDto> EditarAsync(int usuarioId, UsuarioEditarRequest r, int usuarioAccionId, string? ip);
     Task<UsuarioDto> CambiarEstadoAsync(int usuarioId, bool activo, int usuarioAccionId, string? ip);
@@ -27,19 +28,35 @@ public interface IUsuariosService
 /// Toda contraseña que asigna el administrador es temporal, generada por el sistema y mostrada
 /// una sola vez (F2-3): al crear y al resetear.
 /// </summary>
-public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository roles, IContrasenaHasher hasher)
-    : IUsuariosService
+public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository roles, IContrasenaHasher hasher,
+    ICatalogosRepository catalogos) : IUsuariosService
 {
     public async Task<ListadoConTope<UsuarioDto>> ListarAsync(string? texto, int? rolId, bool? activo)
     {
         const int limite = ListadoConTope<UsuarioDto>.LimitePorDefecto;
         var filas = await usuarios.ListarAsync(texto, rolId, activo, limite);
-        return ListadoConTope<UsuarioDto>.Crear(filas, f => f.TotalFilas, Mapear, limite);
+        var medicos = await MedicosPorUsuarioAsync();
+        return ListadoConTope<UsuarioDto>.Crear(filas, f => f.TotalFilas, f => Mapear(f, medicos), limite);
     }
 
     public async Task<UsuarioDto> ObtenerAsync(int usuarioId) =>
         Mapear(await usuarios.ObtenerAsync(usuarioId)
-               ?? throw new ReglaNegocioException("El usuario no existe.", StatusCodes.Status404NotFound));
+               ?? throw new ReglaNegocioException("El usuario no existe.", StatusCodes.Status404NotFound),
+            await MedicosPorUsuarioAsync());
+
+    /// <summary>Médicos activos para ligar (sin exigir MNT-01), con el usuario al que ya están ligados.</summary>
+    public async Task<IReadOnlyList<MedicoLigableDto>> MedicosLigablesAsync() =>
+        (await catalogos.ListarMedicosAsync(null, true, int.MaxValue))
+        .Select(m => new MedicoLigableDto
+        {
+            MedicoId = m.MedicoId,
+            Nombre = m.NombreMostrar,
+            UsuarioId = m.UsuarioId,
+            NombreUsuario = m.NombreUsuario
+        }).ToList();
+
+    private async Task<Dictionary<int, UsuarioMedicoFila>> MedicosPorUsuarioAsync() =>
+        (await catalogos.ListarUsuariosMedicoAsync()).ToDictionary(m => m.UsuarioId);
 
     public async Task<IReadOnlyList<OpcionDto>> RolesAsignablesAsync() =>
         (await roles.ListarAsync()).Where(r => r.Activo)
@@ -48,14 +65,14 @@ public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository 
     public async Task<ContrasenaTemporalDto> CrearAsync(UsuarioCrearRequest r, int usuarioAccionId, string? ip)
     {
         var temporal = GeneradorContrasena.Generar();
-        var id = await usuarios.CrearAsync(r.NombreUsuario.Trim(), r.NombreCompleto.Trim(), r.Correo, r.RolId,
+        var id = await usuarios.CrearAsync(r.NombreUsuario.Trim(), r.NombreCompleto.Trim(), r.Correo, r.RolId, r.MedicoId,
             hasher.Hash(temporal), usuarioAccionId, ip);
         return new ContrasenaTemporalDto { UsuarioId = id, NombreUsuario = r.NombreUsuario.Trim(), ContrasenaTemporal = temporal };
     }
 
     public async Task<UsuarioDto> EditarAsync(int usuarioId, UsuarioEditarRequest r, int usuarioAccionId, string? ip)
     {
-        await usuarios.EditarAsync(usuarioId, r.NombreCompleto.Trim(), r.Correo, r.RolId, usuarioAccionId, ip);
+        await usuarios.EditarAsync(usuarioId, r.NombreCompleto.Trim(), r.Correo, r.RolId, r.MedicoId, usuarioAccionId, ip);
         return await ObtenerAsync(usuarioId);
     }
 
@@ -73,8 +90,10 @@ public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository 
         return new ContrasenaTemporalDto { UsuarioId = usuarioId, NombreUsuario = u.NombreUsuario, ContrasenaTemporal = temporal };
     }
 
-    private static UsuarioDto Mapear(UsuarioFila f) => new()
+    private static UsuarioDto Mapear(UsuarioFila f, Dictionary<int, UsuarioMedicoFila> medicos) => new()
     {
+        MedicoId = medicos.TryGetValue(f.UsuarioId, out var m) ? m.MedicoId : null,
+        Medico = m?.MedicoNombre,
         UsuarioId = f.UsuarioId,
         NombreUsuario = f.NombreUsuario,
         NombreCompleto = f.NombreCompleto,

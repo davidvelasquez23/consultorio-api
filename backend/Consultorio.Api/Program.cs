@@ -27,6 +27,7 @@ builder.Services.AddScoped<IRolRepository, RolRepository>();
 builder.Services.AddScoped<IPermisoRepository, PermisoRepository>();
 builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
 builder.Services.AddScoped<IConfiguracionRepository, ConfiguracionRepository>();
+builder.Services.AddScoped<ICatalogosRepository, CatalogosRepository>();
 
 // ---------- Servicios ----------
 builder.Services.AddSingleton<IContrasenaHasher, BCryptContrasenaHasher>();
@@ -41,6 +42,14 @@ builder.Services.AddScoped<IConsultorioService, ConsultorioService>();
 builder.Services.AddScoped<ICaiService, CaiService>();
 builder.Services.AddScoped<ITiposDocumentoService, TiposDocumentoService>();
 builder.Services.AddScoped<IParametrosService, ParametrosService>();
+builder.Services.AddScoped<IMedicosService, MedicosService>();
+builder.Services.AddScoped<IServiciosService, ServiciosService>();
+builder.Services.AddScoped<IArticulosService, ArticulosService>();
+builder.Services.AddScoped<ICategoriasArticuloService, CategoriasArticuloService>();
+builder.Services.AddScoped<IImpuestosService, ImpuestosService>();
+builder.Services.AddScoped<IFormasPagoService, FormasPagoService>();
+builder.Services.AddScoped<ICategoriasGastoService, CategoriasGastoService>();
+builder.Services.AddScoped<IProveedoresService, ProveedoresService>();
 
 // ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
 builder.Services.AddSingleton<CachePermisos>();

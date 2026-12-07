@@ -28,6 +28,12 @@ public sealed class UsuariosController(IUsuariosService servicio) : ConsultorioC
     public async Task<ActionResult<ApiResponse<IReadOnlyList<OpcionDto>>>> RolesAsignables() =>
         Ok(ApiResponse.Ok(await servicio.RolesAsignablesAsync()));
 
+    /// <summary>Médicos activos para ligar (sin exigir MNT-01).</summary>
+    [HttpGet("medicos-ligables")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<MedicoLigableDto>>>> MedicosLigables() =>
+        Ok(ApiResponse.Ok(await servicio.MedicosLigablesAsync()));
+
     /// <summary>Crea el usuario con una contraseña temporal que se muestra una sola vez.</summary>
     [HttpPost]
     [Permiso(P, Acciones.Crear)]
