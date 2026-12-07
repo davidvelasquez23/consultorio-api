@@ -243,6 +243,7 @@
 ### Base de datos
 - `fac.documento` (tipo, CAI, número, fecha de Honduras, paciente opcional, nombre del cliente obligatorio, RTN, médico, atención, totales: exento, gravado 15/18, ISV 15/18, total; estado; sesión de caja nullable), `fac.documento_linea` (servicio o artículo, cantidad, precio sin ISV, descuento en monto, impuesto y porcentaje vigentes al emitir, no cobrado), `fac.documento_pago`.
 - Funciones: `fac.fn_documento_emitir` (correlativo SAR o de recibo dentro de la transacción; CAI vigente y con rango; existencia según `FACTURAR_SIN_STOCK`; movimientos `VENTA`/`CONSUMO`; egreso de líneas no cobradas; pagos = total), `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula consumos y egresos de líneas no cobradas).
+- **Requisito de la Fase 3A:** `fac.fn_documento_emitir` incrementa `cfg.cai.facturas_emitidas` en la **misma transacción** de emisión, con el CAI ya bloqueado (`FOR UPDATE`) junto con su `numero_siguiente`. Esa columna decide si CFG-02 permite corregir el CAI (51119): sin ella, un CAI con facturas se podría corregir.
 
 ### Backend y frontend
 - Endpoints `/api/fac/documentos` (emitir, consultar con tope, anular), `/api/fac/documentos/{id}/impresion`.
@@ -261,6 +262,7 @@
 | Recibo requiere `RECIBO`; `RECIBO_CALCULA_ISV` | HTTP |
 | Líneas no cobradas: no suman, descuentan inventario y generan egreso al costo | Integración |
 | Documento emitido no se edita; se anula con motivo y permiso | HTTP |
+| Emitir una factura incrementa `facturas_emitidas` del CAI en la misma transacción; una emisión que falla no lo incrementa; después, CFG-02 rechaza corregir ese CAI (51119) | Integración |
 | Anulación SAR solo en el mismo mes; recibo sin límite; devuelve artículos; sale de ingresos | Integración |
 | `CAJA_OBLIGATORIA = NO`: se emite sin caja | Integración |
 | Hora de Honduras en la fecha del documento | Integración cerca de medianoche UTC |
