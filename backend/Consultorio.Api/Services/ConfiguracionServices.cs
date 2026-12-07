@@ -209,6 +209,7 @@ public sealed class ParametrosService(IConfiguracionRepository repositorio) : IP
             Descripcion = p.Descripcion,
             Tipo = p.Tipo,
             Opciones = p.Opciones ?? [],
+            Multiple = p.Multiple,
             Minimo = p.Minimo,
             Maximo = p.Maximo,
             Valor = p.Valor

@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 3B (migraciones V001 a V016).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 4A (migraciones V001 a V020).
 
 ## 1. Esquemas
 
@@ -208,11 +208,15 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 14 | `V014__cat_medicos_y_usuario_medico.sql` | 3B | `7fea59e8…` |
 | 15 | `V015__cat_formas_pago_gastos_proveedores.sql` | 3B | `ed771397…` |
 | 16 | `V016__seg_habilitar_mantenimientos.sql` | 3B | `d628f9ed…` |
+| 17 | `V017__cfg_agenda_dias.sql` | 4A | `0904fe89…` |
+| 18 | `V018__pac_pacientes.sql` | 4A | `af34a448…` |
+| 19 | `V019__pac_citas.sql` | 4A | `8aa05596…` |
+| 20 | `V020__seg_habilitar_pacientes_agenda.sql` | 4A | `0b6d9329…` |
 
 ### `public`
 
 - `schema_migrations (version PK, nombre, checksum char(64), fecha timestamptz)`.
-- Extensiones: `plpgsql`, `unaccent`, `pg_trgm`.
+- Extensiones: `plpgsql`, `unaccent`, `pg_trgm` y `btree_gist` (V019, para las restricciones de exclusión de `pac.cita`).
 
 ### `cfg`
 
@@ -261,6 +265,11 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | `cfg.fn_parametro_normalizar(...)` | Valida y normaliza según el tipo (51121) |
 | `cfg.fn_parametros_guardar(p_parametros jsonb, ...)` | Guarda varios juntos; 51122 si la agenda empieza después de terminar. La bitácora CFG-04 lleva solo los que cambiaron |
 | `seg.pantalla` | V011 habilita CFG-01 a CFG-04 |
+| `cfg.parametro.multiple` (V017) | Solo `OPCION`: el valor es una lista de opciones separadas por coma, en el orden de `opciones` (`ck_parametro_multiple`) |
+| Seed `AGENDA_DIAS` (V017) | `OPCION` múltiple `LU,MA,MI,JU,VI,SA,DO`; valor inicial `LU,MA,MI,JU,VI,SA` (F4A-9) |
+| `cfg.fn_parametro_normalizar` (V017) | Reemplazada: el `OPCION` múltiple quita repetidos, ordena y exige al menos una opción válida (51121) |
+| `cfg.fn_dia_codigo(p_fecha)`, `cfg.fn_dia_nombre(p_fecha)` | `LU` … `DO` y `lunes` … `domingo` (`IMMUTABLE`) |
+| `cfg.fn_agenda_atiende(p_fecha) → boolean` | ¿El día está en `AGENDA_DIAS`? |
 
 #### Fase 3A: cierre de mes, estructura (V012)
 
@@ -318,6 +327,31 @@ Reglas comunes:
 | `seg.pantalla` | V016 habilita MNT-01 a MNT-08 |
 
 Desactivar un médico no quita su vínculo con el usuario (F3B-1).
+
+### `pac` (Fase 4A)
+
+No aplica el bloqueo por mes cerrado (D7). Bitácora `PAC-01` (`CREAR`, `EDITAR`) y `PAC-02` (`CREAR`, `REPROGRAMAR`, `EDITAR`, `CANCELAR`, `ATENDER`) con `{antes, despues}`; editar sin cambios no registra nada.
+
+| Objeto | Descripción |
+|---|---|
+| `pac.paciente` (V018) | `tipo_identificacion` `IDENTIDAD` \| `PASAPORTE` y `numero_identificacion`, opcionales y juntos (`ck_paciente_identificacion`: identidad 13 dígitos sin guiones; pasaporte `[A-Z0-9]{1,20}`), únicos por tipo (`uq_paciente_identificacion`). `nombres`, `apellidos`, `fecha_nacimiento` (≥ 1900), `sexo` `F` \| `M`, `tipo_sangre` opcional (8 valores), `telefono`, `correo`, `direccion`, `contacto_emergencia_nombre` y `_telefono`, `rtn char(14)` opcional **no único** (F4A-4). **Sin `activo`: no se desactivan** (F4A-5) |
+| Índices de `pac.paciente` | `ix_paciente_nombre_completo` (GIN `gin_trgm_ops` sobre `fn_texto_clave(nombres ‖ ' ' ‖ apellidos)`) y `ix_paciente_duplicado` (`fn_texto_clave(nombres)`, `fn_texto_clave(apellidos)`, `fecha_nacimiento`) |
+| `pac.fn_identificacion_normalizar(p_tipo, p_numero)` | Sin espacios ni guiones, pasaporte en mayúsculas; `NULL` si no hay identificación. 51302 |
+| `pac.fn_identificacion_mostrar(p_tipo, p_numero)` | Identidad `0801-1990-12345`; pasaporte tal cual |
+| `pac.fn_paciente_listar(p_texto, p_limite, p_id default null)` | Búsqueda rápida: cada palabra dentro del nombre completo (sin mayúsculas ni tildes, `LIKE ALL`), o la identificación desde el inicio (con o sin guiones), o el teléfono (4 dígitos o más). Trae `identificacion` para mostrar y `total_filas` |
+| `pac.fn_paciente_validar(...)` | 51302, 51303, 51305, 51306, 51307, 51308 (identificación repetida). Con `p_confirmar_duplicado = false`, si hay pacientes con los mismos nombres, apellidos y fecha de nacimiento (claves de texto), lanza **51304 `CONFIRMAR:DUPLICADO` (409)** con su nombre, número y identificación (F4A-2) |
+| `pac.fn_paciente_crear/editar(..., p_confirmar_duplicado, ...)` | Normalizan espacios, correo en minúsculas, tipo de sangre en mayúsculas. Editar: `FOR UPDATE`, 51301 |
+| `pac.cita` (V019) | `paciente_id`, `medico_id`, `inicio` y `fin` `timestamp(0)` (hora de Honduras; el mismo día, de 5 a 240 minutos, `ck_cita_horas`), `motivo` opcional, `estado` `PROGRAMADA` \| `ATENDIDA` \| `CANCELADA`, `motivo_cancelacion` (obligatorio si y solo si cancelada, `ck_cita_cancelacion`) |
+| `ex_cita_medico`, `ex_cita_paciente` | `EXCLUDE USING gist (medico_id/paciente_id WITH =, tsrange(inicio, fin) WITH &&) WHERE estado = 'PROGRAMADA'`. Garantizan que dos programadas no se crucen aunque lleguen al mismo tiempo: la segunda transacción espera a la primera y, si esta se confirma, falla (23P01) |
+| `pac.fn_cita_listar(p_desde, p_hasta, p_medico_id, p_paciente_id, p_estado, p_limite, p_id default null)` | Citas que empiezan en el rango, con nombre e identificación del paciente y nombre del médico |
+| `pac.fn_cita_validar(p_cita_id, p_paciente_id, p_medico_id, p_inicio, p_duracion_minutos) → fin` | 51301, 51311 (médico inexistente o inactivo), 51312, 51313 (duración), 51314 (en el pasado, `cfg.fn_ahora()`), 51315 (día fuera de `AGENDA_DIAS`), 51316 (fuera de `AGENDA_HORA_INICIO`–`AGENDA_HORA_FIN`), 51317 (cruce con el médico), 51318 (cruce con el paciente) |
+| `pac.fn_cita_error_cruce(p_restriccion)` | Traduce el 23P01 de `ex_cita_medico`/`ex_cita_paciente` a 51317/51318 (lo atrapan crear y reprogramar) |
+| `pac.fn_cita_crear(...)` | Inicio truncado al minuto; valida y luego inserta |
+| `pac.fn_cita_bloquear_programada(p_id)` | `FOR UPDATE`; 51310 (no existe), 51319 (ya no está programada: atendida o cancelada no cambian, F4A-8) |
+| `pac.fn_cita_reprogramar(p_id, p_medico_id, p_inicio, p_duracion_minutos, p_motivo, ...)` | Si cambia el médico, el inicio o la duración, valida como una cita nueva (sin cruzarse consigo misma; bitácora `REPROGRAMAR`). Si solo cambia el motivo, no valida el horario (bitácora `EDITAR`). El paciente no cambia |
+| `pac.fn_cita_cancelar(p_id, p_motivo, ...)` | 51320 sin motivo |
+| `pac.fn_cita_atender(p_id, ...)` | 51321 si la cita es de un día futuro |
+| `seg.pantalla` | V020 habilita PAC-01 y PAC-02 |
 
 ### `seg`
 
@@ -452,6 +486,28 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51224 | `NO_ENCONTRADO` (404) | El proveedor no existe. | Funciones de `cat.proveedor` |
 | 51225 | — (422) | El RTN debe tener 14 dígitos, sin guiones. | `cat.fn_proveedor_validar` |
 | 51226 | — (422) | Ya existe un proveedor con el RTN X. | `cat.fn_proveedor_validar` (y `uq_proveedor_rtn`) |
+| 51301 | `NO_ENCONTRADO` (404) | El paciente no existe. | `pac.fn_paciente_editar`, `pac.fn_cita_validar` |
+| 51302 | — (422) | Identificación incompleta o con formato inválido (identidad 13 dígitos; pasaporte letras y números, hasta 20). | `pac.fn_identificacion_normalizar` |
+| 51303 | — (422) | Los nombres y los apellidos son obligatorios. | `pac.fn_paciente_validar` |
+| 51304 | `CONFIRMAR:DUPLICADO` (409) | Ya existe un paciente con los mismos nombres, apellidos y fecha de nacimiento: … ¿Guardar de todos modos? | `pac.fn_paciente_validar` |
+| 51305 | — (422) | Fecha de nacimiento obligatoria, no futura y desde 1900. | `pac.fn_paciente_validar` |
+| 51306 | — (422) | El RTN debe tener 14 dígitos, sin guiones. | `pac.fn_paciente_validar` |
+| 51307 | — (422) | Sexo, tipo de sangre o correo con un valor no válido. | `pac.fn_paciente_validar` |
+| 51308 | — (422) | Ya existe un paciente con la identidad/pasaporte X. | `pac.fn_paciente_validar` (y `uq_paciente_identificacion`) |
+| 51310 | `NO_ENCONTRADO` (404) | La cita no existe. | `pac.fn_cita_bloquear_programada` |
+| 51311 | — (422) | El médico no existe / está inactivo. | `pac.fn_cita_validar` |
+| 51312 | — (422) | La fecha y la hora de la cita son obligatorias. | `pac.fn_cita_validar` |
+| 51313 | — (422) | La duración de la cita debe estar entre 5 y 240 minutos. | `pac.fn_cita_validar` |
+| 51314 | — (422) | No se puede agendar una cita en una fecha u hora que ya pasó. | `pac.fn_cita_validar` |
+| 51315 | — (422) | No se atiende los <día>: elija otro día. | `pac.fn_cita_validar` |
+| 51316 | — (422) | La cita debe quedar dentro del horario de la agenda, de HH:MM a HH:MM. | `pac.fn_cita_validar` |
+| 51317 | — (422) | El médico ya tiene una cita de HH:MM a HH:MM ese día. | `pac.fn_cita_validar`, `pac.fn_cita_error_cruce` (`ex_cita_medico`) |
+| 51318 | — (422) | El paciente ya tiene una cita de HH:MM a HH:MM ese día con <médico>. | `pac.fn_cita_validar`, `pac.fn_cita_error_cruce` (`ex_cita_paciente`) |
+| 51319 | — (422) | La cita ya está atendida/cancelada: no se puede cambiar. | `pac.fn_cita_bloquear_programada` |
+| 51320 | — (422) | El motivo de la cancelación es obligatorio. | `pac.fn_cita_cancelar` |
+| 51321 | — (422) | Una cita de un día futuro no se puede marcar como atendida. | `pac.fn_cita_atender` |
+
+Errores de la API sin código (Fase 4A): el listado de citas exige `desde` y `hasta` (máximo 31 días) y la hora de la cita va sin zona horaria (hora de Honduras); si no, 400. `uq_paciente_identificacion` (23505) se traduce a mensaje de negocio.
 
 Errores de la API sin código (Fase 3B): la firma y el sello se validan en la API por sus bytes (PNG o JPEG, ≤ 512 KB) → 422; los formatos (longitudes, RTN, precio, rangos) se validan en los DTOs → 400 con la lista en `errors`.
 
@@ -459,7 +515,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|

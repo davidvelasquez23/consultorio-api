@@ -45,7 +45,9 @@ public sealed partial class ErrorHandlingMiddleware(RequestDelegate next, ILogge
         ["uq_categoria_gasto_nombre"] = "Ya existe una categoría de gasto con ese nombre.",
         ["uq_proveedor_nombre"] = "Ya existe un proveedor con ese nombre.",
         ["uq_proveedor_rtn"] = "Ya existe un proveedor con ese RTN.",
-        ["uq_usuario_medico_id"] = "Ese médico ya está ligado a otro usuario."
+        ["uq_usuario_medico_id"] = "Ese médico ya está ligado a otro usuario.",
+        // Fase 4A: pacientes (pac.fn_paciente_validar ya valida; esto cubre dos altas simultáneas)
+        ["uq_paciente_identificacion"] = "Ya existe un paciente con esa identificación."
     };
 
     [GeneratedRegex("^51[0-8][0-9]{2}$")]

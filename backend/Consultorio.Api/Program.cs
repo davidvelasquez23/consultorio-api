@@ -28,6 +28,7 @@ builder.Services.AddScoped<IPermisoRepository, PermisoRepository>();
 builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
 builder.Services.AddScoped<IConfiguracionRepository, ConfiguracionRepository>();
 builder.Services.AddScoped<ICatalogosRepository, CatalogosRepository>();
+builder.Services.AddScoped<IPacientesRepository, PacientesRepository>();
 
 // ---------- Servicios ----------
 builder.Services.AddSingleton<IContrasenaHasher, BCryptContrasenaHasher>();
@@ -50,6 +51,8 @@ builder.Services.AddScoped<IImpuestosService, ImpuestosService>();
 builder.Services.AddScoped<IFormasPagoService, FormasPagoService>();
 builder.Services.AddScoped<ICategoriasGastoService, CategoriasGastoService>();
 builder.Services.AddScoped<IProveedoresService, ProveedoresService>();
+builder.Services.AddScoped<IPacientesService, PacientesService>();
+builder.Services.AddScoped<IAgendaService, AgendaService>();
 
 // ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
 builder.Services.AddSingleton<CachePermisos>();

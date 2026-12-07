@@ -151,6 +151,8 @@ public sealed class ParametroDto
     /// <summary>OPCION, ENTERO u HORA.</summary>
     public string Tipo { get; init; } = "";
     public IReadOnlyList<string> Opciones { get; init; } = [];
+    /// <summary>Solo OPCION: el valor es una lista de opciones separadas por coma (AGENDA_DIAS).</summary>
+    public bool Multiple { get; init; }
     public int? Minimo { get; init; }
     public int? Maximo { get; init; }
     public string Valor { get; init; } = "";

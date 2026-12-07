@@ -212,6 +212,11 @@
 | Adjuntos PDF/JPG/PNG ≤ 10 MB; anulación con motivo conserva el archivo | HTTP |
 | Impresiones clínicas en bitácora y sin montos | HTTP |
 
+### Hecho en la Fase 4A y requisitos para la 4B
+- **Hecho (4A):** PAC-01 y PAC-02 (V017 a V020): `pac.paciente`, `pac.cita` con restricciones de exclusión, parámetro `AGENDA_DIAS`. Detalle en `docs/database.md` y `docs/progreso.md`.
+- **Una atención no requiere cita** (F4A-10): CLI-02 atiende pacientes sin cita.
+- Cuando la atención se crea desde una cita programada, la marca `ATENDIDA` en la misma transacción. Hoy eso lo hace `pac.fn_cita_atender` a mano (F4A-8); la 4B la reutiliza o la reemplaza.
+
 ---
 
 ## Fase 5 · Inventario (INV-01 a INV-05)
