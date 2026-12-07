@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plantilla de pruebas.local.runsettings (ignorado por Git). Copiarla con ese nombre para correr
+  las pruebas de concurrencia, que confirman datos propios marcados "[CONCURRENCIA]" y los borran
+  al terminar.
+  Lo lee la propia prueba (Infraestructura/Concurrencia.cs), porque xUnit v3 sobre
+  Microsoft.Testing.Platform no acepta la opción settings de dotnet test. Con la variable
+  CONSULTORIO_PRUEBAS_CONCURRENCIA definida en el proceso, esta manda sobre el archivo.
+  Sin este archivo (o con el valor en 0) esas pruebas se omiten y las demás corren.
+-->
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <CONSULTORIO_PRUEBAS_CONCURRENCIA>1</CONSULTORIO_PRUEBAS_CONCURRENCIA>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>
