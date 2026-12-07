@@ -64,14 +64,16 @@ COMMENT ON TABLE inv.movimiento IS
 
 -- ---------- Ajustes ----------
 CREATE TABLE inv.ajuste_correlativo (
-    numero_siguiente integer NOT NULL,
+    serie            smallint NOT NULL DEFAULT 1,
+    numero_siguiente integer  NOT NULL,
+    CONSTRAINT pk_ajuste_correlativo PRIMARY KEY (serie),
+    CONSTRAINT ck_ajuste_correlativo_serie CHECK (serie = 1),
     CONSTRAINT ck_ajuste_correlativo_numero CHECK (numero_siguiente >= 1)
 );
-CREATE UNIQUE INDEX uq_ajuste_correlativo_unico ON inv.ajuste_correlativo ((true));
-INSERT INTO inv.ajuste_correlativo (numero_siguiente) VALUES (1);
+INSERT INTO inv.ajuste_correlativo (serie, numero_siguiente) VALUES (1, 1);
 
 COMMENT ON TABLE inv.ajuste_correlativo IS
-    'Una fila: siguiente número de ajuste (una sola serie para todas las sucursales). Se toma FOR UPDATE en la '
+    'Una fila (serie 1): siguiente número de ajuste (una sola serie para todas las sucursales). Se toma FOR UPDATE en la '
     'transacción del ajuste: sin huecos.';
 
 CREATE TABLE inv.ajuste (
@@ -359,6 +361,7 @@ BEGIN
     -- 8) Correlativo de ajustes (una sola serie, sin huecos)
     UPDATE inv.ajuste_correlativo
        SET numero_siguiente = numero_siguiente + 1
+     WHERE serie = 1
     RETURNING numero_siguiente - 1 INTO v_numero;
 
     -- 9) Artículos FOR SHARE (no cambian su control ni su estado mientras tanto) y existencias FOR UPDATE
