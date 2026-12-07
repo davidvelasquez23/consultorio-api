@@ -13,7 +13,7 @@
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
 | 4C | Varias sucursales (CFG-06), operando con una | **Terminada (2026-12-07)**, en revisión |
-| 5 | Inventario (INV-01 a INV-05): 5A y 5B | Pendiente |
+| 5 | Inventario (INV-01 a INV-05): 5A y 5B | **5A terminada (2026-12-07)**, en revisión; 5B pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
@@ -870,4 +870,89 @@ Diseño aprobado por el usuario con sus 14 respuestas (especificación §4.10 y 
 - **CFG-06, "no desactivar una sucursal con una caja abierta"**: queda anotada en `fn_sucursal_cambiar_estado` y se aplica en la Fase 9, cuando exista la caja.
 - **Sobrecargas obsoletas**: se dejaron en la base, como decidió el usuario. La lista está en `database.md` §9 y se quitan en la Fase 10 con autorización.
 - **Las APIs que corren hoy tienen código viejo**: la local (proceso en ejecución) y la de Render (despliega desde `main`). Sin `sucursal_id` ya no pueden crear citas, atenciones, adjuntos ni CAI. Hay que reiniciar la API local con el código nuevo, y en Render fusionar a `main` cuando el usuario lo pida. Al reiniciar, los tokens anteriores (sin `suc`) dan 401: basta con volver a entrar.
+
+---
+
+## Fase 5A · 2026-12-07 · Existencias, ajustes, kárdex y alertas (INV-01, INV-03, INV-04, INV-05)
+
+El usuario aprobó dividir la Fase 5 en 5A y 5B. También decidió **no hacer traspasos entre sucursales**: INV-06 sale del plan y de la especificación, y los traspasos quedan para una versión futura (§8). Mientras tanto, la mercadería que pasa de una sucursal a otra se registra con dos ajustes (motivo "Movimiento entre sucursales").
+
+### Decisiones del usuario para la 5A
+
+1. Motivo del ajuste: una lista fija (Inventario inicial, Conteo físico, Merma o vencimiento, Movimiento entre sucursales, Otro) más una observación libre.
+2. Inventario inicial: solo suma, solo para artículos sin movimientos en esa sucursal, y al costo promedio que tenga el artículo.
+3. La fecha del ajuste es la de hoy y no se edita. El número va en una sola serie, sin huecos.
+4. Solo entran al inventario los artículos activos con control de inventario.
+5. La existencia mínima es la misma en todas las sucursales.
+
+### Decisiones provisionales para la 5B (pendientes de confirmar con el contador; están en la especificación §9, punto 12)
+
+6. La fecha de la compra es la de la factura del proveedor: pasada o de hoy, nunca futura, y en un mes abierto. El egreso toma esa misma fecha.
+7. El costo de la línea incluye el ISV pagado, es decir, lo que realmente se pagó.
+8. El proveedor y el número de factura son obligatorios. El par no se repite en otra compra vigente.
+9. Al anular una compra, el costo promedio **no** se revierte.
+10. Si la existencia total de la empresa está en 0 o negativa, el costo nuevo es el de la compra. Las muestras con costo 0 sí entran al promedio.
+
+### Documentación (`8cdfe96`)
+
+- Especificación §4.6: sin INV-06, con las reglas de los ajustes. Además, §4.10 sin traspasos, §8 con los traspasos como versión futura y §9 con el punto 12.
+- `plan.md`: la Fase 5 queda dividida en 5A y 5B.
+- Orden de bloqueos en CLAUDE.md y en la especificación: el nivel "compra o consumo" pasa a "compra, consumo o ajuste".
+
+### Base de datos (`d2718cb`, `2663877`)
+
+- **V032**:
+  - `inv.existencia` por (artículo, sucursal).
+  - `inv.movimiento`, inmutable.
+  - Correlativo de ajustes.
+  - `inv.ajuste` + `inv.ajuste_linea`, inmutables.
+  - Funciones de bloqueo y de aplicación de movimientos, que reutilizarán las fases 5B, 6 y 7.
+  - Ajustes, existencias, alertas, kárdex e impresiones.
+  - `cat.fn_articulo_tiene_movimientos` ya consulta los movimientos reales.
+  - Pantallas INV-01, 03, 04 y 05 habilitadas.
+- Primer intento rechazado por el candado del MCP: tenía un `UPDATE` sin `WHERE` sobre el correlativo (tabla de una fila). No se usó `/* autorizado */`. La tabla recibió una clave real (`serie = 1`) y el `UPDATE` filtra por ella. La migración no se había aplicado (todo o nada), así que se corrigió el archivo y se volvió a confirmar.
+- Aplicada con el MCP y verificada en el catálogo: 5 tablas, 18 funciones, 6 triggers, las pantallas, `tiene_movimientos` y `schema_migrations` en la versión 32.
+
+### Backend (`f100d23`)
+
+- Endpoints, todos en la sucursal de la sesión:
+  - `GET /api/inv/opciones`, `/existencias`, `/alertas` y `/articulos`;
+  - `GET /api/inv/ajustes`, `GET /api/inv/ajustes/{id}`, `POST /api/inv/ajustes` y `POST /api/inv/ajustes/{id}/impresion`;
+  - `GET /api/inv/kardex` (por omisión, el mes en curso) y `POST /api/inv/kardex/impresion`.
+- **Pruebas que ya no suponen una sola sucursal activa.** Durante la sesión apareció en la base la sucursal **"SEC · secundaria"** (id 150, establecimiento 123). La creó `admin` desde CFG-06 a las 12:06, con su entrada en la bitácora y 2 usuarios asignados. **No se tocó.** Con dos sucursales activas, el login del administrador pide elegir sucursal y crear un usuario sin indicarlas da 51013. Por eso fallaban 10 pruebas HTTP y 2 de usuarios. Cambios:
+  - `Http.TokenAsync` entra en la Principal si el login pide elegir;
+  - las pruebas que crean o editan usuarios por la API indican `sucursalIds`;
+  - la prueba del menú usa CFG-05 (deshabilitada hasta la Fase 9) en lugar de INV-01.
+
+### Frontend (`827c501`)
+
+- INV-01 Existencias: filtros por texto, categoría y estado, con un acceso al kárdex de cada artículo.
+- INV-05 Alertas: la misma tabla, solo con los artículos bajo mínimo o agotados.
+- INV-03 Ajustes:
+  - lista con filtros, detalle y nuevo ajuste;
+  - en el formulario se busca el artículo, se ve su existencia y lo que quedará, y se valida como en la base;
+  - impresión del ajuste.
+- INV-04 Kárdex: búsqueda del artículo, rango de fechas, saldo inicial y movimientos; impresión.
+- Impresiones en `/imprimir/inv/:tipo/:id`, con el encabezado de las impresiones clínicas. La sucursal sale solo si el usuario trabaja con varias.
+
+### Pruebas
+
+- Backend: **310 en total, 309 en verde y 1 omitida** (R2 real), con las de concurrencia activadas. Nuevas:
+  - `InventarioBaseTests` (10);
+  - `InventarioHttpTests` (3);
+  - `InventarioConcurrenciaTests` (2, en una colección sin paralelismo, porque el correlativo de ajustes es global).
+- Frontend: **108 de 108** (10 nuevas en `inv.test.js`); `lint` y `build` limpios.
+- La base quedó limpia: sin movimientos, existencias ni ajustes, y el correlativo en 1.
+- **Sin probar en el navegador:** la API local en ejecución tiene código viejo (Fase 4C pendiente de reinicio).
+
+### Criterios que tomé, para revisión
+
+- **"Bajo mínimo"** = existencia mayor que 0 y **menor** que la mínima. Con existencia igual a la mínima, el estado es normal. "Agotado" = existencia en 0 o menos. Si se prefiere "menor o igual", es un cambio de una línea.
+- **"Ningún ajuste deja la existencia en negativo"** se aplica a las líneas que **restan**. Una línea que suma sobre una existencia ya negativa (por ventas sin existencia de la Fase 6) se permite aunque no llegue a 0.
+- **Tope técnico** de 500 artículos por ajuste (51507). La especificación no fija ninguno.
+- La **fecha del movimiento** es la hora de registro, y el kárdex ordena por ella. En la 5B la compra tendrá su propia fecha (la de la factura), que se mostrará en el documento.
+- Los artículos con existencia que luego se desactivan siguen apareciendo en INV-01 (con la marca "Inactivo") hasta que su existencia llegue a 0. En alertas no aparecen.
+- **Fase 10:** los triggers de inmutabilidad también impiden borrar los datos de inventario de la construcción; la limpieza (con autorización) tendrá que desactivarlos en su transacción. Anotado en `database.md`.
+
+**Siguiente:** Fase 5B (INV-02 Compras), en otra sesión, cuando el usuario dé el OK.
 

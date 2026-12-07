@@ -167,8 +167,8 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 5 | CAI | `FOR UPDATE` sobre `cfg.cai` (correlativo SAR) |
 | 6 | Documento | `FOR UPDATE` sobre `fac.documento` (anulación) |
 | 7 | Salida de caja | `FOR UPDATE` sobre `fac.caja_salida` |
-| 8 | Compra o consumo | `FOR UPDATE` sobre `inv.compra` / `egr.consumo` |
-| 9 | Artículos | `FOR UPDATE` sobre `inv.existencia`, ordenados por `articulo_id` |
+| 8 | Compra, consumo o ajuste | `FOR UPDATE` sobre `inv.compra` / `egr.consumo`; el ajuste toma aquí el correlativo `inv.ajuste_correlativo` (una fila, `FOR UPDATE`) |
+| 9 | Artículos | `cat.articulo` `FOR SHARE` y luego `inv.existencia` `FOR UPDATE` de la sucursal (`inv.fn_existencias_bloquear`, que crea en 0 las que faltan), ambos ordenados por `articulo_id` |
 | 10 | Egreso | `FOR UPDATE` sobre `egr.egreso` |
 
 - La verificación de período abierto (`cfg.fn_periodo_verificar_abierto(fecha)`) toma el nivel 1 y comprueba el estado **dentro de la misma transacción** que modifica los datos.
@@ -224,6 +224,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 29 | `V029__cfg_cai_por_sucursal.sql` | 4C | `efb16141…` |
 | 30 | `V030__pac_cli_sucursal.sql` | 4C | `481556e9…` |
 | 31 | `V031__cfg_sucursal_estado_candado.sql` | 4C | `ebe91ccf…` |
+| 32 | `V032__inv_existencias_movimientos_ajustes.sql` | 5A | `a5aa00ed…` |
 
 ### `public`
 
@@ -438,6 +439,35 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 
 **Sobrecargas obsoletas (se conservan, decisión del usuario).** Quedan en la base y se quitan en la limpieza de la Fase 10 con autorización: `seg.fn_sesion_obtener(int,int)`, `seg.fn_login_registrar_exito(int,varchar)` (la nueva la llama por dentro), `cfg.fn_cai_crear` (9 args), `cfg.fn_cai_corregir` (11 args), `cfg.fn_cai_listar(int)`, `cfg.fn_tipo_documento_listar()`, `pac.fn_cita_crear` (7 args), `pac.fn_cita_listar` (7 args), `cli.fn_atencion_crear` (10 args), `cli.fn_adjunto_crear` (9 args). Las de creación ya fallan por el `NOT NULL` de `sucursal_id`; la API no usa ninguna.
 
+### `inv` (Fase 5A, V032)
+
+Especificación §4.6. Cantidades **enteras**. Existencia por (artículo, sucursal); el **costo promedio es global** y sigue en `cat.articulo.costo_promedio` (pendiente de confirmar con el contador): el ajuste no lo cambia; lo recalculará la compra (5B). Solo entran al inventario los artículos **activos con control de inventario**; la existencia mínima del artículo vale para todas las sucursales. **Sin traspasos** (decisión del usuario): se usan dos ajustes con el motivo "Movimiento entre sucursales". Bitácora `INV-03` (`CREAR`, `IMPRIMIR`) e `INV-04` (`IMPRIMIR` con `{desde, hasta}`, entidad `cat.articulo`).
+
+| Objeto | Descripción |
+|---|---|
+| `inv.existencia` | PK `(articulo_id, sucursal_id)`, `cantidad integer` (puede quedar negativa solo por una venta confirmada sin existencia, Fase 6), `fecha_modificacion`. Solo la cambia `inv.fn_movimiento_aplicar` |
+| `inv.movimiento` | **Inmutable** (51501, también `TRUNCATE`). `sucursal_id`, `articulo_id`, `tipo` (`COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`), `origen_tabla` (`inv.ajuste`, `inv.compra`, `fac.documento`, `egr.consumo`) + `origen_id`, `fecha` (hora de registro: orden del kárdex), `cantidad` con signo (≠ 0), `costo_unitario` del momento, `existencia_resultante` en la sucursal, `usuario_id` |
+| `inv.ajuste_correlativo` | Una fila (`serie = 1`): `numero_siguiente`. Una sola serie para todas las sucursales, **sin huecos** (se toma `FOR UPDATE` y se confirma con el ajuste) |
+| `inv.ajuste` + `inv.ajuste_linea` | **Inmutables** (51501; no se editan ni se anulan). Ajuste: `numero` único, `sucursal_id`, `fecha` (hoy), `motivo` (`INVENTARIO_INICIAL`, `CONTEO_FISICO`, `MERMA_VENCIMIENTO`, `MOVIMIENTO_SUCURSALES`, `OTRO`), `observacion(500)`, usuario. Línea: `orden`, `articulo_id` (una vez por ajuste), `cantidad` con signo (≠ 0, \|n\| ≤ 999 999), `costo_unitario` = costo promedio al registrar |
+| `inv.fn_inmutable_proteger()` | Trigger de las tres tablas inmutables → 51501 |
+| `cat.fn_articulo_tiene_movimientos(p_articulo_id)` | **Reemplazada:** `EXISTS` en `inv.movimiento` (cualquier sucursal). Con movimientos, MNT-03 ya no edita el costo ni el control (51214) |
+| `inv.fn_ajuste_motivos()`, `inv.fn_ajuste_motivo_nombre(codigo)` | Lista fija de motivos con su nombre y orden |
+| `inv.fn_existencias_bloquear(p_sucursal_id, p_articulos[])` | Nivel 9: crea en 0 las existencias que falten y las bloquea `FOR UPDATE` por `articulo_id`. La llama toda operación antes de aplicar movimientos (5B, 6 y 7 la reutilizan) |
+| `inv.fn_movimiento_aplicar(sucursal, articulo, tipo, cantidad, costo, origen_tabla, origen_id, usuario, p_permitir_negativo default false) → existencia` | Sobre una existencia ya bloqueada: 51512 si una **salida** la deja negativa (salvo `p_permitir_negativo`, para la venta confirmada sin existencia de la Fase 6); actualiza la existencia e inserta el movimiento |
+| `inv.fn_movimiento_documento(tabla, id)` | Texto del origen para el kárdex ("Ajuste N.º 12 · Conteo físico"). Las fases 5B, 6 y 7 la reemplazan para compras, documentos y consumos |
+| `inv.fn_ajuste_registrar(p_sucursal_id, p_motivo, p_observacion, p_lineas jsonb, ...) → integer` | INV-03 · `CREAR`. `p_lineas`: `[{"articulo_id", "cantidad"}]`. Orden: mes abierto de hoy (51123) → sucursal activa (51139) → validaciones (51502–51507, 51510) → correlativo → artículos `FOR SHARE` (51508 inexistente o inactivo, 51509 sin control) → existencias `FOR UPDATE` → inventario inicial sin movimientos en la sucursal (51511) → líneas al costo promedio y movimientos `AJUSTE` (51512). Todo o nada |
+| `inv.fn_ajuste_listar(p_sucursal_id, p_desde, p_hasta, p_motivo, p_limite, p_id default null)` | De la sucursal (con `p_id`, uno solo si es de ella): líneas, unidades que suman y que restan, `valor` (Σ cantidad × costo, 2 decimales), usuario y `total_filas` |
+| `inv.fn_ajuste_lineas(p_ajuste_id)`, `inv.fn_ajuste_json`, `inv.fn_ajuste_lineas_json` | Detalle con la existencia que dejó cada línea; foto de la bitácora |
+| `inv.fn_ajuste_imprimir(p_sucursal_id, p_id, ...)` | INV-03 · `IMPRIMIR`: 51513 si no es de la sucursal. Encabezado (`cli.fn_encabezado_impresion`), sucursal y ajuste con líneas |
+| `inv.fn_existencia_estado(cantidad, minima)` | `AGOTADO` (≤ 0), `BAJO_MINIMO` (> 0 y **menor** que la mínima) o `NORMAL` |
+| `inv.fn_existencia_listar(p_sucursal_id, p_texto, p_categoria_articulo_id, p_estado, p_limite, p_articulo_id default null)` | INV-01 / INV-05: artículos con control de inventario, activos o inactivos con existencia ≠ 0. `p_estado` `NORMAL` \| `BAJO_MINIMO` \| `AGOTADO` \| `ALERTA` (bajo mínimo o agotado, solo activos, primero los agotados) |
+| `inv.fn_kardex_validar`, `inv.fn_kardex_saldo_inicial(sucursal, articulo, desde)` | 51515 artículo inexistente, 51514 rango inválido; saldo = existencia que dejó el último movimiento anterior al rango |
+| `inv.fn_kardex(p_sucursal_id, p_articulo_id, p_desde, p_hasta, p_limite)` | INV-04: movimientos del rango por `movimiento_id`, con documento, entrada, salida, costo, existencia y usuario |
+| `inv.fn_kardex_imprimir(...)` | INV-04 · `IMPRIMIR`: hasta 5000 movimientos (`truncado`), saldos inicial y final |
+| `seg.pantalla` | V032 habilita INV-01, INV-03, INV-04 e INV-05 (INV-02 en la 5B) |
+
+**Fase 10:** los triggers de inmutabilidad también impiden borrar los datos de inventario de la construcción; la limpieza (con autorización) tendrá que desactivarlos en su propia transacción.
+
 ### `seg`
 
 | Objeto | Descripción |
@@ -637,6 +667,21 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51440 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `cli.fn_expediente_imprimir` |
 | 51441 | — (422) | El motivo es obligatorio (máximo 500 caracteres). | `cli.fn_historial_eliminar` |
 | 51442 | — (422) | El nombre escrito no coincide con el del paciente. | `cli.fn_historial_eliminar` |
+| 51501 | — (422) | Los movimientos y los ajustes de inventario no se modifican ni se borran. | `inv.fn_inmutable_proteger` (triggers de `inv.movimiento`, `inv.ajuste`, `inv.ajuste_linea`) |
+| 51502 | — (422) | Elija el motivo del ajuste. | `inv.fn_ajuste_registrar` |
+| 51503 | — (422) | La observación admite hasta 500 caracteres. | `inv.fn_ajuste_registrar` |
+| 51504 | — (422) | El ajuste debe tener al menos un artículo. / Línea N: formato no válido. | `inv.fn_ajuste_registrar` |
+| 51505 | — (422) | Línea N: la cantidad debe ser un número entero distinto de 0 (positivo suma, negativo resta), hasta 999999. | `inv.fn_ajuste_registrar` |
+| 51506 | — (422) | Línea N: el artículo ya está en otra línea del ajuste. | `inv.fn_ajuste_registrar` |
+| 51507 | — (422) | Un ajuste admite hasta 500 artículos. | `inv.fn_ajuste_registrar` |
+| 51508 | — (422) | Línea N: elija el artículo. / Línea N: el artículo no existe o está inactivo. | `inv.fn_ajuste_registrar` |
+| 51509 | — (422) | Línea N: X no controla inventario. | `inv.fn_ajuste_registrar` |
+| 51510 | — (422) | Línea N: el inventario inicial solo suma. | `inv.fn_ajuste_registrar` |
+| 51511 | — (422) | Línea N: X ya tiene movimientos en esta sucursal; el inventario inicial es solo para artículos sin movimientos. | `inv.fn_ajuste_registrar` |
+| 51512 | — (422) | No hay existencia suficiente de X: hay N y se necesitan M. | `inv.fn_movimiento_aplicar` |
+| 51513 | `NO_ENCONTRADO` (404) | El ajuste no existe en esta sucursal. | `inv.fn_ajuste_imprimir` |
+| 51514 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `inv.fn_kardex_validar` |
+| 51515 | `NO_ENCONTRADO` (404) | El artículo no existe. | `inv.fn_kardex_validar` |
 
 API de la revisión 2 de la 4B: `POST /api/cli/historial/eliminar` (`[Permiso("CLI-05","ELIMINAR")]`, sin caché) y `GET /api/cli/adjuntos/{id}/ver` (CLI-04 · `VER`; `Content-Disposition: inline`, `nosniff`, `no-store`). Si un archivo no se puede borrar del almacén, la respuesta lo cuenta en `archivosNoBorrados` y el log guarda solo la clave.
 
@@ -652,7 +697,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|
