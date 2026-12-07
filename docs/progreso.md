@@ -10,7 +10,7 @@
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
-| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06), en revisión; 3B pendiente |
+| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06); 3B pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
@@ -349,10 +349,19 @@ Alcance: CFG-01 a CFG-04, con la edición de los colores en CFG-01, y la estruct
 ### Pendientes y notas para revisión
 
 - **Pendiente con el contador (F3-7):** texto de la leyenda del pie de la factura SAR.
-- Los mínimos y máximos de los parámetros enteros (`CAI_ALERTA_DIAS` 1–365, `CAI_ALERTA_NUMEROS` 1–1 000 000, `CITA_DURACION_MINUTOS` 5–240) los propuse yo; conviene confirmarlos.
-- `facturas_emitidas` en `cfg.cai` decide si un CAI se puede corregir; la Fase 6 debe incrementarla al facturar.
+- Los mínimos y máximos de los parámetros enteros (`CAI_ALERTA_DIAS` 1–365, `CAI_ALERTA_NUMEROS` 1–1 000 000, `CITA_DURACION_MINUTOS` 5–240) los propuse yo; el usuario los confirmó en la revisión.
+- `facturas_emitidas` en `cfg.cai` decide si un CAI se puede corregir; quedó como requisito de la Fase 6 en `docs/plan.md` (se incrementa en la misma transacción de emisión).
 - "Ligar a un médico" (SEG-02) sigue pendiente para la Fase 3B, con `cat.medico`.
-- Las pantallas no se probaron en el navegador contra la API.
 - Vitest falla al cargar todas las suites si se ejecuta desde una ruta con la unidad en minúscula (`c:\…`); desde `C:\…` pasa. Es del entorno, no del código.
+
+## Fase 3A · Cierre (2026-12-06)
+
+- El usuario probó CFG-01 a CFG-04 en el navegador contra la API: funcionan.
+- Rangos de los parámetros enteros confirmados (1–365 días, 1–1 000 000 números, 5–240 minutos).
+- Correcciones visuales pedidas en la revisión (frontend):
+  - `103ac7e`: en CFG-01 los logos caben en su marco de vista previa y ya no tapan "Cambiar" y "Quitar". El logo del login no se tocó.
+  - `6570e3b`: regla para todas las tablas: encabezados fijos al hacer scroll (la tabla tiene alto máximo y scroll propio). Se notaba en la matriz de SEG-04. Toda tabla nueva debe usar el componente `Tabla`.
+- `facturas_emitidas` anotado como requisito de la Fase 6 en `docs/plan.md`.
+- Pendiente con el contador: texto de la leyenda del pie de la factura SAR (F3-7).
 
 **Fase 3A terminada.** Siguiente: Fase 3B (MNT-01 a MNT-08), cuando el usuario dé el OK.
