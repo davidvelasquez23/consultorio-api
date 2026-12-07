@@ -79,7 +79,12 @@ export function revisarSql(sql) {
   const motivos = new Set();
 
   if (/\bDROP\b/i.test(codigo)) motivos.add("DROP (incluido ALTER ... DROP)");
-  if (/\bTRUNCATE\b/i.test(codigo)) motivos.add("TRUNCATE");
+  // TRUNCATE como sentencia. No cuenta como evento de un trigger:
+  // BEFORE TRUNCATE, AFTER TRUNCATE o la lista de eventos (INSERT OR ... OR TRUNCATE).
+  for (const m of codigo.matchAll(/\bTRUNCATE\b/gi)) {
+    const anterior = codigo.slice(0, m.index).match(/([A-Za-z_]+)\s*$/)?.[1]?.toUpperCase();
+    if (!["BEFORE", "AFTER", "OR"].includes(anterior)) motivos.add("TRUNCATE");
+  }
 
   for (const m of codigo.matchAll(/\bDELETE\s+FROM\b/gi)) {
     if (!/\bWHERE\b/i.test(hastaFinDeSentencia(codigo, m.index))) motivos.add("DELETE sin WHERE");

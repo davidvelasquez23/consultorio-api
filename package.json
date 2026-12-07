@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "api": "dotnet run --project backend/Consultorio.Api"
+    "api": "dotnet run --project backend/Consultorio.Api",
+    "test:mcp": "node --test mcp/candado.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
