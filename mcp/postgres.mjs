@@ -17,6 +17,11 @@ import pg from "pg";
 import { z } from "zod";
 import { revisarSql, tieneControlDeTransaccion } from "./candado.mjs";
 
+// timestamp (sin zona) y date se devuelven como texto, tal cual los da PostgreSQL.
+// Si no, pg los interpreta con la zona de Windows y los muestra corridos (hora de Honduras con "Z").
+pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (v) => v);
+pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
+
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_FILAS = 500;
 
