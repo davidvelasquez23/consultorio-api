@@ -1,6 +1,6 @@
 # Blueprint de Render para Consultorio.Api (backend .NET en Docker).
 # La configuración no secreta vive en el proyecto (appsettings.json: JWT, seguridad, CORS).
-# Aquí solo se declaran los dos secretos, que nunca se guardan en el repositorio.
+# Aquí solo se declaran los secretos (sin valores), que nunca se guardan en el repositorio.
 services:
   - type: web
     name: consultorio-api
@@ -18,3 +18,13 @@ services:
         sync: false
       - key: Jwt__Clave              # Render genera una clave aleatoria segura
         generateValue: true
+      # Adjuntos clínicos en Cloudflare R2 (bucket privado). Sin estas cuatro, la API usa la carpeta
+      # local, que en Render no sirve (disco efímero y sin permiso de escritura).
+      - key: Almacen__R2__CuentaId   # Account ID de Cloudflare (32 caracteres hexadecimales)
+        sync: false
+      - key: Almacen__R2__Bucket
+        sync: false
+      - key: Almacen__R2__AccessKeyId
+        sync: false
+      - key: Almacen__R2__SecretAccessKey
+        sync: false

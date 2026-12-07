@@ -12,9 +12,11 @@ namespace Consultorio.Tests.Infraestructura;
 /// <summary>
 /// La API en memoria. Con <paramref name="db"/>, todas sus consultas van a la transacción de la
 /// prueba (se revierte al final). Sin ella, la prueba no debe tocar la base.
-/// El almacén de adjuntos es una carpeta temporal propia (<see cref="RutaAlmacen"/>), que se borra al final.
+/// El almacén de adjuntos es una carpeta temporal propia (<see cref="RutaAlmacen"/>), que se borra al final,
+/// u otro almacén (<paramref name="almacen"/>, por ejemplo R2 simulado).
 /// </summary>
-public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000) : WebApplicationFactory<Program>
+public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000, IAlmacenArchivos? almacen = null)
+    : WebApplicationFactory<Program>
 {
     public const string ClaveJwtPrueba = "clave-de-pruebas-de-al-menos-32-bytes-0123456789";
 
@@ -30,6 +32,8 @@ public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000) : We
         {
             if (db is not null)
                 services.Replace(ServiceDescriptor.Singleton<IDb>(db));
+            if (almacen is not null)
+                services.Replace(ServiceDescriptor.Singleton(almacen));
         });
     }
 

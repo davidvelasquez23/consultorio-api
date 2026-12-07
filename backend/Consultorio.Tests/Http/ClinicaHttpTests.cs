@@ -458,6 +458,37 @@ public sealed class ClinicaHttpTests
     }
 
     [Fact]
+    public async Task Con_R2_los_adjuntos_se_suben_se_ven_se_descargan_y_se_borran_al_eliminar_el_historial()
+    {
+        var r2 = new R2Simulado();
+        await using var db = await DbPrueba.AbrirAsync();
+        await using var api = new ApiFactory(db, almacen: r2.Almacen());
+        var paciente = await PacienteAsync(db);
+        var nombre = await db.ScalarAsync<string>("SELECT nombres || ' ' || apellidos FROM pac.paciente WHERE paciente_id = @paciente",
+            new { paciente });
+        var (cliente, token, _) = await ConPermisosAsync(db, api, null,
+            ("CLI-04", "VER"), ("CLI-04", "CREAR"), ("CLI-05", "VER"), ("CLI-05", "ELIMINAR"));
+
+        var id = (await DataAsync(await SubirAsync(cliente, token, paciente, Pdf))).GetProperty("adjuntoId").GetInt32();
+        Assert.Single(r2.Objetos);
+        Assert.Empty(api.ArchivosEnAlmacen()); // nada en la carpeta local
+
+        Assert.Equal(Pdf, await (await cliente.GetConTokenAsync($"/api/cli/adjuntos/{id}/archivo", token)).Content.ReadAsByteArrayAsync());
+        var ver = await cliente.GetConTokenAsync($"/api/cli/adjuntos/{id}/ver", token);
+        Assert.Equal(HttpStatusCode.OK, ver.StatusCode);
+        Assert.Equal(Pdf, await ver.Content.ReadAsByteArrayAsync());
+
+        // Si el registro en la base falla, el archivo recién subido se descarta de R2
+        Assert.False((await SubirAsync(cliente, token, int.MaxValue, Pdf)).IsSuccessStatusCode); // paciente inexistente
+        Assert.Single(r2.Objetos);
+
+        var r = await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, "/api/cli/historial/eliminar", token,
+            new { pacienteId = paciente, motivo = "Prueba con R2", nombreConfirmacion = nombre }));
+        Assert.Equal(0, r.GetProperty("archivosNoBorrados").GetInt32());
+        Assert.Empty(r2.Objetos);
+    }
+
+    [Fact]
     public async Task Imprimir_exige_IMPRIMIR_de_la_pantalla_de_origen()
     {
         await using var db = await DbPrueba.AbrirAsync();
