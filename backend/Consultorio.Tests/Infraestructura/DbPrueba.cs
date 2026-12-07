@@ -16,7 +16,7 @@ public static class ConexionPrueba
         var archivo = ConexionLocal.Buscar();
         if (archivo is null) return null;
         var cadena = new ConfigurationBuilder().AddJsonFile(archivo).Build().GetConnectionString("Consultorio");
-        return string.IsNullOrWhiteSpace(cadena) ? null : cadena;
+        return string.IsNullOrWhiteSpace(cadena) ? null : CadenaConexion.Normalizar(cadena);
     });
 
     public static string? Cadena => _cadena.Value;

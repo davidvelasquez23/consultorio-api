@@ -42,9 +42,9 @@ public sealed class BaseTests
         await using var db = await DbPrueba.AbrirAsync();
 
         var ex = await Assert.ThrowsAsync<PostgresException>(() =>
-            db.ExecuteAsync("SELECT cfg.fn_error('51999', 'Mensaje de prueba.', @tipo)", new { tipo }));
+            db.ExecuteAsync("SELECT cfg.fn_error('51099', 'Mensaje de prueba.', @tipo)", new { tipo }));
 
-        Assert.Equal("51999", ex.SqlState);
+        Assert.Equal("51099", ex.SqlState);
         Assert.Equal("Mensaje de prueba.", ex.MessageText);
         Assert.Equal(hintEsperado, string.IsNullOrEmpty(ex.Hint) ? null : ex.Hint);
     }
@@ -76,6 +76,16 @@ public sealed class BaseTests
 
         Assert.Equal("51001", upd.SqlState);
         Assert.Equal("51001", del.SqlState);
+    }
+
+    [Fact]
+    public async Task La_bitacora_no_se_vacia_con_TRUNCATE()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+
+        var ex = await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("TRUNCATE seg.bitacora"));
+
+        Assert.Equal("51001", ex.SqlState);
     }
 
     [Fact]

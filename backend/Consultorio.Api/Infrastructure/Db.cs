@@ -52,14 +52,15 @@ public sealed class ConexionDb(IConfiguration configuration) : IAsyncDisposable
     /// <summary>
     /// 1. <c>ConnectionStrings:Consultorio</c> (en local, de conexion.local.json);
     /// 2. <c>DATABASE_URL</c> (en Render, variable de entorno del servicio).
+    /// Cualquiera de las dos puede venir como URL postgres:// o en formato Npgsql.
     /// </summary>
     public static string Resolver(IConfiguration configuration)
     {
         var cadena = configuration.GetConnectionString("Consultorio");
-        if (!string.IsNullOrWhiteSpace(cadena)) return cadena;
+        if (!string.IsNullOrWhiteSpace(cadena)) return CadenaConexion.Normalizar(cadena);
 
         var url = configuration["DATABASE_URL"];
-        if (!string.IsNullOrWhiteSpace(url)) return CadenaConexion.DesdeUrl(url);
+        if (!string.IsNullOrWhiteSpace(url)) return CadenaConexion.Normalizar(url);
 
         throw new InvalidOperationException(
             "No hay conexión a la base configurada: en local, cree conexion.local.json a partir de " +
@@ -72,20 +73,36 @@ public sealed class ConexionDb(IConfiguration configuration) : IAsyncDisposable
     }
 }
 
-/// <summary>Convierte postgresql://usuario:clave@host:puerto/base?sslmode=... al formato de Npgsql.</summary>
+/// <summary>
+/// Cadena de conexión en cualquiera de los dos formatos:
+/// - URL de Render: <c>postgres://usuario:clave@host[:puerto]/base[?sslmode=...]</c>, que se convierte;
+/// - formato Npgsql: <c>Host=...;Database=...;...</c>, que se usa tal cual.
+/// Los errores nunca incluyen la cadena ni sus partes.
+/// </summary>
 public static class CadenaConexion
 {
+    public static bool EsUrl(string cadena) =>
+        cadena.TrimStart().StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
+        cadena.TrimStart().StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Si es una URL, la convierte a formato Npgsql; si no, la devuelve igual.</summary>
+    public static string Normalizar(string cadena) => EsUrl(cadena) ? DesdeUrl(cadena.Trim()) : cadena;
+
+    /// <summary>URL → formato Npgsql. Puerto 5432 si no viene; SSL Mode=Require salvo que la URL diga otro sslmode.</summary>
     public static string DesdeUrl(string url)
     {
-        var uri = new Uri(url);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host))
+            throw new InvalidOperationException("La URL de conexión a la base no tiene un formato válido.");
+
         var credenciales = uri.UserInfo.Split(':', 2);
         var b = new NpgsqlConnectionStringBuilder
         {
             Host = uri.Host,
-            Port = uri.IsDefaultPort || uri.Port <= 0 ? 5432 : uri.Port,
+            Port = uri.Port > 0 ? uri.Port : 5432,
             Database = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')),
             Username = Uri.UnescapeDataString(credenciales[0]),
             Password = credenciales.Length > 1 ? Uri.UnescapeDataString(credenciales[1]) : null,
+            SslMode = SslMode.Require,
             ApplicationName = "Consultorio.Api"
         };
 
