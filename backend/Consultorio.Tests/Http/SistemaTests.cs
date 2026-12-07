@@ -40,7 +40,12 @@ public sealed class SistemaTests
     {
         await using var db = await DbPrueba.AbrirAsync();
         await db.ExecuteAsync(
-            "UPDATE cfg.consultorio SET nombre = '[PRUEBA] Clínica', color_primario = '#112233', color_secundario = '#FFEEDD' WHERE consultorio_id IS NOT NULL");
+            // Sin logo de login: no depende de si el consultorio real ya subió uno (todo se revierte)
+            """
+            UPDATE cfg.consultorio SET nombre = '[PRUEBA] Clínica', color_primario = '#112233', color_secundario = '#FFEEDD',
+                   logo_login = NULL, logo_login_tipo_mime = NULL
+             WHERE consultorio_id IS NOT NULL
+            """);
         await using var api = new ApiFactory(db);
 
         var r = await api.CreateClient().GetAsync("/api/sistema/consultorio-publico");

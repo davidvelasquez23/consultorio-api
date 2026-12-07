@@ -13,8 +13,8 @@ public interface IUsuarioRepository
     Task<int> CambiarContrasenaAsync(int usuarioId, string hash, string? direccionIp);
     Task<IReadOnlyList<UsuarioFila>> ListarAsync(string? texto, int? rolId, bool? activo, int limite);
     Task<UsuarioFila?> ObtenerAsync(int usuarioId);
-    Task<int> CrearAsync(string nombreUsuario, string nombreCompleto, string? correo, int rolId, string hash, int usuarioAccionId, string? direccionIp);
-    Task EditarAsync(int usuarioId, string nombreCompleto, string? correo, int rolId, int usuarioAccionId, string? direccionIp);
+    Task<int> CrearAsync(string nombreUsuario, string nombreCompleto, string? correo, int rolId, int? medicoId, string hash, int usuarioAccionId, string? direccionIp);
+    Task EditarAsync(int usuarioId, string nombreCompleto, string? correo, int rolId, int? medicoId, int usuarioAccionId, string? direccionIp);
     Task CambiarEstadoAsync(int usuarioId, bool activo, int usuarioAccionId, string? direccionIp);
     Task ResetearContrasenaAsync(int usuarioId, string hash, int usuarioAccionId, string? direccionIp);
     Task<UsuarioActual?> ObtenerActualAsync(int usuarioId);
@@ -62,24 +62,32 @@ public sealed class UsuarioRepository(IDb db) : IUsuarioRepository
         db.QueryFirstOrDefaultAsync<UsuarioFila>(
             "SELECT *, 1::bigint AS total_filas FROM seg.fn_usuario_obtener(p_usuario_id => @usuarioId)", new { usuarioId });
 
-    public async Task<int> CrearAsync(string nombreUsuario, string nombreCompleto, string? correo, int rolId, string hash,
-        int usuarioAccionId, string? direccionIp) =>
+    /// <summary>Crea y liga el médico en una sola sentencia: todo o nada.</summary>
+    public async Task<int> CrearAsync(string nombreUsuario, string nombreCompleto, string? correo, int rolId, int? medicoId,
+        string hash, int usuarioAccionId, string? direccionIp) =>
         await db.QueryFirstOrDefaultAsync<int>(
             """
-            SELECT seg.fn_usuario_crear(p_nombre_usuario => @nombreUsuario, p_nombre_completo => @nombreCompleto,
-                p_correo => @correo, p_rol_id => @rolId, p_contrasena_hash => @hash,
-                p_usuario_accion_id => @usuarioAccionId, p_direccion_ip => @direccionIp)
+            SELECT seg.fn_usuario_medico_ligar(
+                seg.fn_usuario_crear(p_nombre_usuario => @nombreUsuario, p_nombre_completo => @nombreCompleto,
+                    p_correo => @correo, p_rol_id => @rolId, p_contrasena_hash => @hash,
+                    p_usuario_accion_id => @usuarioAccionId, p_direccion_ip => @direccionIp),
+                @medicoId, @usuarioAccionId, @direccionIp)
             """,
-            new { nombreUsuario, nombreCompleto, correo, rolId, hash, usuarioAccionId, direccionIp });
+            new { nombreUsuario, nombreCompleto, correo, rolId, medicoId, hash, usuarioAccionId, direccionIp });
 
-    public Task EditarAsync(int usuarioId, string nombreCompleto, string? correo, int rolId, int usuarioAccionId, string? direccionIp) =>
+    /// <summary>Edita y liga (o desliga) el médico en una sola sentencia: todo o nada, en ese orden.</summary>
+    public Task EditarAsync(int usuarioId, string nombreCompleto, string? correo, int rolId, int? medicoId, int usuarioAccionId,
+        string? direccionIp) =>
         db.ExecuteAsync(
             """
-            SELECT seg.fn_usuario_editar(p_usuario_id => @usuarioId, p_nombre_completo => @nombreCompleto,
-                p_correo => @correo, p_rol_id => @rolId, p_usuario_accion_id => @usuarioAccionId,
-                p_direccion_ip => @direccionIp)
+            WITH editado AS (
+                SELECT seg.fn_usuario_editar(p_usuario_id => @usuarioId, p_nombre_completo => @nombreCompleto,
+                    p_correo => @correo, p_rol_id => @rolId, p_usuario_accion_id => @usuarioAccionId,
+                    p_direccion_ip => @direccionIp)
+            )
+            SELECT seg.fn_usuario_medico_ligar(@usuarioId, @medicoId, @usuarioAccionId, @direccionIp) FROM editado
             """,
-            new { usuarioId, nombreCompleto, correo, rolId, usuarioAccionId, direccionIp });
+            new { usuarioId, nombreCompleto, correo, rolId, medicoId, usuarioAccionId, direccionIp });
 
     public Task CambiarEstadoAsync(int usuarioId, bool activo, int usuarioAccionId, string? direccionIp) =>
         db.ExecuteAsync(

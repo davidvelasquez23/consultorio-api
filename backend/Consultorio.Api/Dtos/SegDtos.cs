@@ -16,6 +16,9 @@ public sealed class UsuarioDto
     public bool DebeCambiarContrasena { get; init; }
     public bool Bloqueado { get; init; }
     public DateTime? FechaUltimoAcceso { get; init; }
+    /// <summary>Médico ligado (MNT-01), si hay.</summary>
+    public int? MedicoId { get; init; }
+    public string? Medico { get; init; }
 }
 
 public sealed class UsuarioCrearRequest
@@ -35,6 +38,10 @@ public sealed class UsuarioCrearRequest
 
     [Range(1, int.MaxValue, ErrorMessage = "Seleccione el rol.")]
     public int RolId { get; init; }
+
+    /// <summary>Médico ligado (opcional). Un médico se liga a un solo usuario y debe estar activo.</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "El médico no es válido.")]
+    public int? MedicoId { get; init; }
 }
 
 public sealed class UsuarioEditarRequest
@@ -49,6 +56,10 @@ public sealed class UsuarioEditarRequest
 
     [Range(1, int.MaxValue, ErrorMessage = "Seleccione el rol.")]
     public int RolId { get; init; }
+
+    /// <summary>Médico ligado (opcional). Un médico se liga a un solo usuario y debe estar activo.</summary>
+    [Range(1, int.MaxValue, ErrorMessage = "El médico no es válido.")]
+    public int? MedicoId { get; init; }
 }
 
 public sealed class EstadoRequest
@@ -68,6 +79,7 @@ public sealed class OpcionDto
 {
     public int Id { get; init; }
     public string Nombre { get; init; } = "";
+    public bool Activo { get; init; } = true;
 }
 
 // ---------- SEG-03 Roles ----------

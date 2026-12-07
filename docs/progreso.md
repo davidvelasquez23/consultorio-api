@@ -10,7 +10,7 @@
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
-| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06); 3B pendiente |
+| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
@@ -365,3 +365,129 @@ Alcance: CFG-01 a CFG-04, con la edición de los colores en CFG-01, y la estruct
 - Pendiente con el contador: texto de la leyenda del pie de la factura SAR (F3-7).
 
 **Fase 3A terminada.** Siguiente: Fase 3B (MNT-01 a MNT-08), cuando el usuario dé el OK.
+
+---
+
+## Fase 3B · Decisiones (2026-12-06)
+
+Alcance: MNT-01 a MNT-08 y "ligar a un médico" en SEG-02.
+
+| # | Decisión |
+|---|---|
+| F3B-1 | **Médico:** título opcional (Dr., Dra.; para las impresiones), nombre, especialidad (texto libre, opcional), número de colegiación (opcional, único si se llena), teléfono, firma y sello (PNG/JPEG ≤ 512 KB). Un usuario se liga a un solo médico y un médico a un solo usuario. No se liga un médico inactivo; desactivar un médico no quita el vínculo |
+| F3B-2 | **Servicio:** nombre único, precio sin ISV mayor que 0 (el servicio gratis lleva 100 % de descuento al facturar) e impuesto. Sin código |
+| F3B-3 | **Artículo:** código opcional (texto, único si se llena, sin importar mayúsculas), nombre único, presentación opcional (texto libre: tableta, frasco, caja…), categoría, precio sin ISV mayor que 0, costo promedio ≥ 0 (0 para muestras médicas), impuesto, control de inventario y existencia mínima (entero ≥ 0, solo con control de inventario). La búsqueda también busca por código. Sin unidad de medida |
+| F3B-4 | **Impuestos:** código fijo `EXENTO`, `ISV15`, `ISV18`, que decide la columna de los totales (exento, gravado 15, gravado 18) aunque cambie el porcentaje. El Exento queda en 0 % y su porcentaje no se edita. **No se crean ni se desactivan. Pendiente: el usuario lo confirma con el contador** |
+| F3B-5 | **Formas de pago:** seed Efectivo, Tarjeta y Transferencia. Solo "Efectivo" lleva `es_efectivo`; viene en el seed, la marca no se cambia y esa forma no se desactiva (la caja depende de ella). Además, siempre queda al menos una forma activa |
+| F3B-6 | **Categorías de gasto:** seed solo de las dos de sistema ("Compras de insumos" y "Consumo de insumos"), que no se editan ni se desactivan. Las demás las crea el usuario |
+| F3B-7 | **Proveedor:** nombre obligatorio y único (sin importar mayúsculas ni tildes); RTN opcional, 14 dígitos, único si se llena; teléfono y contacto en texto libre |
+| F3B-8 | **Nombres únicos** en todos los catálogos, sin importar mayúsculas ni tildes, también contra los inactivos |
+
+## Fase 3B · 2026-12-06
+
+Conexión confirmada con el MCP: `clinica_kw1m`.
+
+### Base de datos (`7a6ddcc`, `627a7b4`)
+
+- V013 a V016 aplicadas con `aplicar_migracion` y verificadas con `query`:
+  - 8 tablas en `cat`, 52 funciones en `cat`, y `cfg.fn_texto_clave`, `cfg.fn_texto_contiene`, `seg.fn_usuario_medico_ligar` y `seg.fn_usuario_medico_listar`.
+  - 14 índices únicos.
+  - Datos iniciales: impuestos Exento 0, ISV 15 % e ISV 18 %; formas de pago Efectivo (`es_efectivo`), Tarjeta y Transferencia; categorías de gasto de sistema `COMPRAS` y `CONSUMO`.
+  - MNT-01 a MNT-08 habilitadas: el menú del administrador tiene 16 pantallas.
+- V013 falló la primera vez: una función `LANGUAGE sql` usaba `cat.articulo` antes de crearla. No quedó nada aplicado. Se movió la función en un commit nuevo (`627a7b4`) y se aplicó.
+- Las reglas nuevas se verificaron en la base real con el MCP, en un bloque `DO` con `ASSERT` que termina en error a propósito (se revirtió todo). Pasaron:
+  - 51203 (nombre repetido sin mayúsculas ni tildes), 51205, 51207, 51209, 51210, 51215, 51220, 51223, 51226, 51012 y 51011;
+  - el vínculo se conserva al desactivar el médico;
+  - la búsqueda por código y la bitácora.
+- Al cerrar, la base quedó sin datos de prueba: `cat` solo con los datos iniciales, ningún usuario ligado y 0 registros de MNT en la bitácora.
+
+### Backend
+
+- `CatalogosRepository` y los servicios de cada catálogo (`Medicos`, `Servicios`, `Articulos`, `CategoriasArticulo`, `Impuestos`, `FormasPago`, `CategoriasGasto`, `Proveedores`).
+- Controladores en `/api/cat/medicos`, `servicios`, `articulos`, `categorias-articulo`, `impuestos`, `formas-pago`, `categorias-gasto` y `proveedores`, con `[Permiso]` en cada endpoint. Activar o desactivar (`PUT …/{id}/estado`) usa `EDITAR`.
+- `GET /api/cat/servicios/opciones` y `GET /api/cat/articulos/opciones` traen los impuestos y las categorías con el `VER` de su propia pantalla, sin exigir MNT-04 ni MNT-05.
+- Firma y sello en `PUT`/`DELETE /api/cat/medicos/{id}/imagenes/{firma|sello}`, validados con `Imagenes` (PNG o JPEG por sus bytes, hasta 512 KB). El listado no trae las imágenes; el detalle sí.
+- SEG-02:
+  - `medicoId` al crear y editar;
+  - columna "Médico" en el listado;
+  - `GET /api/seg/usuarios/medicos-ligables`, con el `VER` de SEG-02.
+  - Crear y ligar van en una sola sentencia SQL: si el médico no se puede ligar, el usuario no se crea. Editar y ligar también van juntos.
+- El middleware traduce los índices únicos nuevos (23505) a mensajes de negocio.
+
+### Frontend
+
+- Módulo `mnt` en su propio chunk (`Mnt.jsx`), con un componente común, `PantallaCatalogo`:
+  - filtros, aviso de tope y listado con `Tabla`;
+  - crear y editar en un modal;
+  - activar o desactivar con confirmación. El botón se deshabilita, con el motivo, en la categoría con artículos activos, en Efectivo y en las categorías de gasto del sistema.
+- MNT-01: título con sugerencias (Dr., Dra.) y vista "En las impresiones: …"; firma y sello en su propio modal.
+- MNT-03: código y presentación; filtro por categoría. Con movimientos, el costo y el control de inventario quedan deshabilitados; sin control de inventario, la mínima queda en 0.
+- MNT-05: solo se editan nombre y porcentaje; el del Exento está deshabilitado.
+- SEG-02: selector "Médico ligado". Los médicos ya ligados a otro usuario aparecen deshabilitados, con el nombre de ese usuario.
+
+### Pruebas
+
+| Conjunto | Resultado |
+|---|---|
+| Backend sin base | 53 de 53 en verde (`dotnet test --project backend/Consultorio.Tests`). La auditoría de endpoints cubre los nuevos: una sola declaración de acceso cada uno |
+| Backend con base | **130 omitidas: `conexion.local.json` no existe** en la raíz del backend (solo está la plantilla). Incluyen las 21 nuevas de reglas (`CatalogosBaseTests`) y las 8 HTTP nuevas (`CatalogosHttpTests`), que aún no se han ejecutado nunca |
+| Frontend | 57 de 57 (9 nuevas en `mnt.test.js`); `npm run lint` y `npm run build` limpios |
+
+Para compilar y probar usé `--artifacts-path obj/art`, porque había una API local corriendo (proceso 61816) que bloquea `bin/…/Consultorio.Api.exe`. No la detuve.
+
+### Pendientes y notas para revisión
+
+1. **Crear `conexion.local.json`** en `C:\proyectos\consultorios\consultorio backend\consultorio-api\` y correr `dotnet test --project backend/Consultorio.Tests`. La fase no se cierra hasta que pasen todas, incluidas las 29 nuevas que nunca se han ejecutado.
+2. **Pendiente con el contador (F3B-4):** que los impuestos no se desactiven. El usuario lo confirma.
+3. **Prueba de concurrencia con dos conexiones (desactivar una categoría mientras otra conexión activa un artículo de esa categoría): no la escribí.** Con la regla de rollback, los datos que crea una transacción no los ve la otra, y en `cat` no hay datos confirmados que sirvan para el caso. El orden de bloqueos (categoría `FOR SHARE`/`FOR UPDATE` → artículo) está en las funciones y documentado. Para probarlo habría que dejar datos marcados `[PRUEBA]` confirmados en la base. Decide el usuario.
+4. **Costo promedio en `cat.articulo`:** el plan de la Fase 5 lo ponía en `inv.existencia`. Lo dejé en el artículo porque MNT-03 lo edita antes de que haya inventario. Quedó como requisito de la Fase 5 en `docs/plan.md`, junto con reemplazar `cat.fn_articulo_tiene_movimientos`.
+5. **Agregado por mí:** el código fijo de las categorías de gasto de sistema (`COMPRAS`, `CONSUMO`), para que las compras y los consumos de las Fases 5 y 7 las encuentren sin depender del nombre.
+6. **Agregado por mí:** el bloqueo de 51213 cuando la mínima es mayor que 0 sin control de inventario; la pantalla la pone en 0 sola.
+7. `OpcionDto` (`roles-asignables`) trae ahora `activo`, para mostrar en artículos las categorías inactivas en el filtro.
+8. Las pantallas no se probaron en el navegador contra la API.
+
+---
+
+## Fase 3B · Cierre (2026-12-06)
+
+### `conexion.local.json` borrado: causa
+
+- **Ningún comando del agente lo borró.** Se revisaron las transcripciones de todas las sesiones de este repo: no hubo `git clean`, `git stash`, `git checkout -- …` ni borrados de ese archivo.
+- **Causa:** el commit `dedf5f8` ("con", 2026-12-06 21:02, en `main`) versionó `conexion.local.json` a pesar del `.gitignore`. Luego se fusionó en `main` y se subió a `origin/main`. `dav_cambios` no lo tiene. Al volver de `main` a `dav_cambios` (21:04 y 21:58 en el reflog), Git borró del disco el archivo que `main` versiona y `dav_cambios` no.
+- **Riesgo:** la cadena de conexión está en el historial de `main` y en el remoto. Decisión del usuario, pendiente:
+  - cambiar la contraseña de la base en Render;
+  - sacar el archivo de `main` y, si se quiere, de su historial.
+  - El agente no lo hace: implica commit o push a `main`.
+- Reglas nuevas en `CLAUDE.md`:
+  - prohibido `git clean -x/-X` y `git stash -u/-a`;
+  - revisar, antes de cambiar de rama, que la rama destino no versione archivos locales ignorados.
+
+### Concurrencia (`CatalogosConcurrenciaTests`)
+
+- El patrón nuevo para todas las fases está en `CLAUDE.md` y `docs/plan.md`.
+- Dos pruebas, con dos conexiones reales:
+  - **Activar un artículo mientras se desactiva su categoría.** Las funciones reales se bloquean entre sí (`FOR UPDATE` contra `FOR SHARE`). Si la desactivación se confirma mientras la activación espera, esta falla con 51210.
+  - **Desactivar la categoría mientras se activa un artículo.** La desactivación espera. Si la activación se confirma, la desactivación falla con 51207.
+- **Datos:** cada ejecución crea una categoría y un artículo marcados `[CONCURRENCIA] <guid>`, confirmados con `INSERT` directo, y los borra en el `finally`.
+- **Bitácora:** las funciones reales corren en transacciones que se revierten. El lado que confirma usa SQL directo con los mismos bloqueos, así que no se escribe bitácora (no se puede borrar).
+- **Cuándo corren:** solo con `CONSULTORIO_PRUEBAS_CONCURRENCIA=1`. Se toma de la variable del proceso o de `pruebas.local.runsettings` (ignorado por Git; plantilla `pruebas.local.example.runsettings`). La prueba lee el archivo ella misma, porque xUnit v3 sobre Microsoft.Testing.Platform no acepta `dotnet test --settings`.
+- Se corrió una vez: 2 de 2 en verde. Después, el MCP confirmó 0 categorías y 0 artículos `[CONCURRENCIA]`, y 0 registros de MNT-03 y MNT-04 en la bitácora.
+
+### Pruebas
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **185 de 185, ninguna omitida** (`dotnet test --project Consultorio.Tests` desde `backend/`), con `conexion.local.json` y las 2 de concurrencia activas |
+| Frontend | 57 de 57; `npm run lint` y `npm run build` limpios |
+| MCP (`npm run test:mcp`) | 11 de 11 |
+
+- **Dos pruebas de la Fase 3A fallaron la primera vez, por depender de los datos reales.** El consultorio ya tiene logo de login y un cambio de colores en la bitácora, hechos por el usuario en CFG-01.
+- Se corrigieron solo las pruebas, dentro de su transacción revertida:
+  - `SistemaTests` quita el logo antes de comprobar que sale nulo;
+  - `ConfiguracionHttpTests` cuenta los cambios de colores de la bitácora antes y después.
+- Las tres cosas agregadas por el agente (pendientes 4 a 6 de arriba) quedaron aprobadas por el usuario.
+- Sigue pendiente con el contador:
+  - que los impuestos no se desactiven (F3B-4);
+  - la leyenda del pie de la factura (F3-7).
+
+**Fase 3B terminada. Fase 3 terminada.** Siguiente: Fase 4 (pacientes, agenda y expediente), cuando el usuario dé el OK.

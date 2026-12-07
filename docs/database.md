@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 1 (migraciones V001 a V005).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 3B (migraciones V001 a V016).
 
 ## 1. Esquemas
 
@@ -204,6 +204,10 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 10 | `V010__cfg_tipos_documento_y_cai.sql` | 3A | `2b6975fa…` |
 | 11 | `V011__cfg_parametros.sql` | 3A | `10a9187d…` |
 | 12 | `V012__cfg_cierre_mes_estructura.sql` | 3A | `b5730094…` |
+| 13 | `V013__cat_impuestos_servicios_articulos.sql` | 3B | `fead2fae…` |
+| 14 | `V014__cat_medicos_y_usuario_medico.sql` | 3B | `7fea59e8…` |
+| 15 | `V015__cat_formas_pago_gastos_proveedores.sql` | 3B | `ed771397…` |
+| 16 | `V016__seg_habilitar_mantenimientos.sql` | 3B | `d628f9ed…` |
 
 ### `public`
 
@@ -265,6 +269,55 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | `cfg.cierre_mes` | `anio`, `mes` (únicos juntos), `estado` `CERRADO` \| `REABIERTO`, `version`, fecha y usuario de cierre y de reapertura. La pantalla CFG-05 llega en la Fase 9 |
 | `cfg.fn_periodo_clave(p_fecha) → integer` | `yyyymm` |
 | `cfg.fn_periodo_verificar_abierto(p_fecha)` | `pg_advisory_xact_lock_shared(hashtext('cfg.cierre_mes'), yyyymm)` (nivel 1 del orden de bloqueos) y 51123 si el mes está cerrado. Toda operación fechada (fac, caja, inv, egr) la llama primero |
+
+#### Fase 3B: textos (V013)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.fn_texto_clave(text) → text` | `IMMUTABLE`: minúsculas, sin tildes (`unaccent` con diccionario explícito) y espacios simples. Base de los índices únicos de nombres (F3B-8) |
+| `cfg.fn_texto_contiene(p_campos, p_texto) → boolean` | Búsqueda de los listados con `strpos` sobre las claves (sin comodines de `LIKE`); texto vacío = todo |
+
+### `cat` (Fase 3B)
+
+Reglas comunes:
+- Nombres únicos con `uq_<tabla>_nombre` sobre `cfg.fn_texto_clave(nombre)`, también contra los inactivos. Las funciones validan antes (51203) y el índice cubre dos altas simultáneas (23505, con mensaje en el middleware).
+- Cada catálogo tiene `fn_<x>_json` (foto para la bitácora), `fn_<x>_listar(p_texto, p_activo, p_limite, p_id default null)` con `total_filas` (con `p_id`, un solo registro con las mismas columnas), `fn_<x>_crear`, `fn_<x>_editar` y `fn_<x>_cambiar_estado`. Bitácora `MNT-0X` con `CREAR`, `EDITAR`, `ACTIVAR` o `DESACTIVAR` y `{antes, despues}`; editar sin cambios no registra nada.
+- Activar o desactivar es la acción `EDITAR` de la pantalla.
+
+| Objeto | Descripción |
+|---|---|
+| `cat.impuesto` (V013) | `codigo` `EXENTO` \| `ISV15` \| `ISV18` (decide la columna de los totales, F3B-4), `nombre`, `porcentaje numeric(5,2)` (Exento = 0; ISV > 0 y ≤ 100, `CHECK`), `orden`. **Sin `activo`: no se crean ni se desactivan.** Seed: Exento 0, ISV 15 % 15, ISV 18 % 18 |
+| `cat.fn_impuesto_listar()`, `cat.fn_impuesto_editar(...)` | Nombre y porcentaje, `FOR UPDATE`. 51201, 51202, 51203, 51204, 51205 |
+| `cat.fn_impuesto_verificar(p_impuesto_id)` | `FOR SHARE`; 51201 |
+| `cat.categoria_articulo` (V013) | `nombre`, `activo`. El listado trae `articulos_activos` |
+| `cat.fn_categoria_articulo_cambiar_estado(...)` | `FOR UPDATE` de la categoría; 51207 si tiene artículos activos |
+| `cat.fn_categoria_articulo_verificar(p_id, p_debe_estar_activa)` | `FOR SHARE`; 51206, 51210 |
+| `cat.servicio` (V013) | `nombre`, `precio numeric(14,2) > 0` (sin ISV), `impuesto_id`, `activo`. **Sin columnas de inventario:** nunca lo controla. 51208, 51209 |
+| `cat.articulo` (V013) | `codigo varchar(30)` opcional (`uq_articulo_codigo` sobre `lower(codigo)`), `nombre`, `presentacion varchar(50)` opcional, `categoria_articulo_id`, `impuesto_id`, `precio > 0`, `costo_promedio numeric(18,6) ≥ 0`, `controla_inventario`, `existencia_minima integer ≥ 0` (0 si no controla, `CHECK`), `activo`. **La existencia no está aquí** (Fase 5) |
+| `cat.fn_articulo_tiene_movimientos(p_articulo_id)` | Hoy devuelve `false`. **La Fase 5 la reemplaza** para consultar `inv.movimiento` |
+| `cat.fn_articulo_listar(p_texto, p_categoria_articulo_id, p_activo, p_limite, p_id)` | Busca por código, nombre o presentación; trae `categoria_activa` y `tiene_movimientos` |
+| `cat.fn_articulo_crear/editar/cambiar_estado` | Orden de bloqueos: categoría (`FOR SHARE`) → artículo (`FOR UPDATE`). Un artículo activo solo está en una categoría activa (51210). Costo y control de inventario solo sin movimientos (51214). 51211, 51212, 51213, 51215 |
+| `cat.medico` (V014) | `titulo` opcional (Dr., Dra.), `nombre`, `especialidad`, `numero_colegiacion` opcional (`uq_medico_numero_colegiacion` sobre `lower(...)`), `telefono`, `firma` y `sello` (`bytea` + `tipo_mime`, PNG/JPEG ≤ 512 KB, `CHECK`), `activo` |
+| `cat.fn_medico_nombre_mostrar(titulo, nombre)` | "Dra. Ana López", como se imprime |
+| `cat.fn_medico_listar(...)` | Sin las imágenes (`tiene_firma`, `tiene_sello`) y con el usuario ligado |
+| `cat.fn_medico_imagenes(p_id)`, `cat.fn_medico_imagen_guardar(p_id, p_tipo, p_imagen, p_tipo_mime, ...)` | `FIRMA` \| `SELLO`; `null` quita. 51218. La bitácora guarda `{tipo, bytes}`, nunca la imagen |
+| `cat.forma_pago` (V015) | `nombre`, `es_efectivo` (una sola: `uq_forma_pago_efectivo`), `activo`; `CHECK (NOT es_efectivo OR activo)`. Seed: Efectivo (`es_efectivo`), Tarjeta, Transferencia |
+| `cat.fn_forma_pago_crear/editar/cambiar_estado` | Las nuevas nunca son de efectivo; editar cambia solo el nombre. Estado: bloquea todas las formas (`FOR UPDATE` por id); 51219, 51220 (efectivo), 51221 (al menos una activa) |
+| `cat.categoria_gasto` (V015) | `codigo` (`COMPRAS` \| `CONSUMO` solo en las de sistema), `nombre`, `es_sistema`, `activo`; `CHECK`: las de sistema siempre activas. Seed: Compras de insumos, Consumo de insumos |
+| `cat.fn_categoria_gasto_bloquear_editable(p_id)` | 51222; 51223 si es de sistema (no se edita ni se desactiva) |
+| `cat.proveedor` (V015) | `nombre` único, `rtn char(14)` opcional (`^[0-9]{14}$`, `uq_proveedor_rtn`), `telefono`, `contacto`, `activo`. Búsqueda por nombre, RTN o contacto. 51224, 51225, 51226 |
+
+#### Fase 3B: usuario ligado a un médico (V014)
+
+| Objeto | Descripción |
+|---|---|
+| `seg.usuario.medico_id` | FK a `cat.medico`. `uq_usuario_medico_id` (parcial): un médico, un solo usuario |
+| `seg.fn_usuario_json` | Ahora incluye `medicoId` y `medico` |
+| `seg.fn_usuario_medico_ligar(p_usuario_id, p_medico_id, ...) → integer` | `null` desliga. Usuario `FOR UPDATE`, médico `FOR SHARE`. 51003, 51216, 51011 (médico inactivo), 51012 (ya ligado a otro). Bitácora SEG-02 `EDITAR` con `cambio = 'MEDICO'`. Devuelve el usuario para encadenarla con `fn_usuario_crear` en **una sola sentencia** (crear y ligar es todo o nada); al editar, la API la llama en la misma sentencia después de `fn_usuario_editar` |
+| `seg.fn_usuario_medico_listar()` | Vínculos usuario → médico (columna "Médico" de SEG-02) |
+| `seg.pantalla` | V016 habilita MNT-01 a MNT-08 |
+
+Desactivar un médico no quita su vínculo con el usuario (F3B-1).
 
 ### `seg`
 
@@ -344,6 +397,8 @@ Cada código: esquema, regla, `HINT` y función que lo lanza. Los errores del lo
 | 51008 | — (422) | El rol "X" está inactivo y no se puede asignar. / … active el rol o asigne otro antes de activar el usuario. | `seg.fn_rol_verificar_asignable`, `seg.fn_usuario_cambiar_estado` |
 | 51009 | — (422) | Los permisos del rol administrador no se editan: tiene todos los permisos. | `seg.fn_permisos_guardar` |
 | 51010 | — (422) | La lista de permisos no tiene el formato esperado. / La acción X no aplica a esa pantalla. | `seg.fn_permisos_guardar` |
+| 51011 | — (422) | El médico "X" está inactivo y no se puede ligar. | `seg.fn_usuario_medico_ligar` |
+| 51012 | — (422) | El médico "X" ya está ligado al usuario Y. | `seg.fn_usuario_medico_ligar` (y `uq_usuario_medico_id` en el middleware) |
 
 Errores de la API sin código (Fase 2): contraseña actual incorrecta, política de contraseñas (con la lista en `errors`) y contraseña igual a la actual → 422; sin permiso o con cambio de contraseña pendiente → 403. Los duplicados `uq_usuario_nombre_usuario` y `uq_rol_nombre` (23505) se traducen a mensaje de negocio.
 
@@ -371,11 +426,40 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51122 | — (422) | La hora de inicio de la agenda debe ser anterior a la hora de fin. | `cfg.fn_parametros_guardar` |
 | 51123 | — (422) | El mes MM/YYYY está cerrado. | `cfg.fn_periodo_verificar_abierto` |
 
+| 51201 | `NO_ENCONTRADO` (404) | El impuesto no existe. | `cat.fn_impuesto_editar`, `cat.fn_impuesto_verificar` |
+| 51202 | — (422) | El nombre es obligatorio. | Funciones de crear y editar de `cat` |
+| 51203 | — (422) | Ya existe un(a) X con ese nombre. | Funciones de crear y editar de `cat` (y los `uq_*_nombre` en el middleware) |
+| 51204 | — (422) | El porcentaje debe ser mayor que 0 y hasta 100, con dos decimales como máximo. | `cat.fn_impuesto_editar` |
+| 51205 | — (422) | El porcentaje del impuesto exento es 0 % y no se edita. | `cat.fn_impuesto_editar` |
+| 51206 | `NO_ENCONTRADO` (404) | La categoría de artículos no existe. | Funciones de `cat.categoria_articulo`, `cat.fn_categoria_articulo_verificar` |
+| 51207 | — (422) | No se puede desactivar la categoría "X": tiene N artículo(s) activo(s). | `cat.fn_categoria_articulo_cambiar_estado` |
+| 51208 | `NO_ENCONTRADO` (404) | El servicio no existe. | Funciones de `cat.servicio` |
+| 51209 | — (422) | El precio sin ISV debe ser mayor que 0, con dos decimales como máximo. | `cat.fn_servicio_validar`, `cat.fn_articulo_validar` |
+| 51210 | — (422) | La categoría "X" está inactiva: actívela o elija otra. | `cat.fn_categoria_articulo_verificar` (crear, activar o cambiar de categoría un artículo) |
+| 51211 | `NO_ENCONTRADO` (404) | El artículo no existe. | Funciones de `cat.articulo` |
+| 51212 | — (422) | El costo promedio no puede ser negativo (use 0 para muestras médicas). | `cat.fn_articulo_validar` |
+| 51213 | — (422) | Existencia mínima no válida, o con mínima sin controlar inventario. | `cat.fn_articulo_validar` |
+| 51214 | — (422) | El costo promedio y el control de inventario solo se editan mientras el artículo no tiene movimientos. | `cat.fn_articulo_editar` |
+| 51215 | — (422) | Ya existe un artículo con el código X. | `cat.fn_articulo_validar` (y `uq_articulo_codigo`) |
+| 51216 | `NO_ENCONTRADO` (404) | El médico no existe. | Funciones de `cat.medico`, `seg.fn_usuario_medico_ligar` |
+| 51217 | — (422) | Ya existe un médico con el número de colegiación X. | `cat.fn_medico_validar` (y `uq_medico_numero_colegiacion`) |
+| 51218 | — (422) | La imagen debe ser la firma o el sello / PNG o JPEG / de hasta 512 KB. | `cat.fn_medico_imagen_guardar` |
+| 51219 | `NO_ENCONTRADO` (404) | La forma de pago no existe. | Funciones de `cat.forma_pago` |
+| 51220 | — (422) | La forma de pago en efectivo no se desactiva: es la que cuenta en la caja. | `cat.fn_forma_pago_cambiar_estado` |
+| 51221 | — (422) | Debe quedar al menos una forma de pago activa. | `cat.fn_forma_pago_cambiar_estado` |
+| 51222 | `NO_ENCONTRADO` (404) | La categoría de gasto no existe. | `cat.fn_categoria_gasto_bloquear_editable` |
+| 51223 | — (422) | La categoría "X" es del sistema y no se edita ni se desactiva. | `cat.fn_categoria_gasto_bloquear_editable` |
+| 51224 | `NO_ENCONTRADO` (404) | El proveedor no existe. | Funciones de `cat.proveedor` |
+| 51225 | — (422) | El RTN debe tener 14 dígitos, sin guiones. | `cat.fn_proveedor_validar` |
+| 51226 | — (422) | Ya existe un proveedor con el RTN X. | `cat.fn_proveedor_validar` (y `uq_proveedor_rtn`) |
+
+Errores de la API sin código (Fase 3B): la firma y el sello se validan en la API por sus bytes (PNG o JPEG, ≤ 512 KB) → 422; los formatos (longitudes, RTN, precio, rangos) se validan en los DTOs → 400 con la lista en `errors`.
+
 Errores de la API sin código (Fase 3A): el logo se valida también en la API por sus bytes (PNG o JPEG, ≤ 512 KB) antes de llegar a la base → 422. `uq_cai_activo` (23505) se traduce a mensaje de negocio.
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|

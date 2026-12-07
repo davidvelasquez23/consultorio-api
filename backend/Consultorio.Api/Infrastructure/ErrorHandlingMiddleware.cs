@@ -32,7 +32,20 @@ public sealed partial class ErrorHandlingMiddleware(RequestDelegate next, ILogge
         ["uq_usuario_nombre_usuario"] = "Ya existe un usuario con ese nombre de usuario.",
         ["uq_rol_nombre"] = "Ya existe un rol con ese nombre.",
         ["uq_cai_cai"] = "Ese CAI ya está registrado.",
-        ["uq_cai_activo"] = "Otro usuario registró un CAI al mismo tiempo. Recargue la pantalla e intente de nuevo."
+        ["uq_cai_activo"] = "Otro usuario registró un CAI al mismo tiempo. Recargue la pantalla e intente de nuevo.",
+        // Fase 3B: catálogos (las funciones ya validan; esto cubre dos altas simultáneas)
+        ["uq_impuesto_nombre"] = "Ya existe un impuesto con ese nombre.",
+        ["uq_categoria_articulo_nombre"] = "Ya existe una categoría de artículos con ese nombre.",
+        ["uq_servicio_nombre"] = "Ya existe un servicio con ese nombre.",
+        ["uq_articulo_nombre"] = "Ya existe un artículo con ese nombre.",
+        ["uq_articulo_codigo"] = "Ya existe un artículo con ese código.",
+        ["uq_medico_nombre"] = "Ya existe un médico con ese nombre.",
+        ["uq_medico_numero_colegiacion"] = "Ya existe un médico con ese número de colegiación.",
+        ["uq_forma_pago_nombre"] = "Ya existe una forma de pago con ese nombre.",
+        ["uq_categoria_gasto_nombre"] = "Ya existe una categoría de gasto con ese nombre.",
+        ["uq_proveedor_nombre"] = "Ya existe un proveedor con ese nombre.",
+        ["uq_proveedor_rtn"] = "Ya existe un proveedor con ese RTN.",
+        ["uq_usuario_medico_id"] = "Ese médico ya está ligado a otro usuario."
     };
 
     [GeneratedRegex("^51[0-8][0-9]{2}$")]

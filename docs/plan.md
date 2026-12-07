@@ -86,7 +86,8 @@
 ### Backend
 - Estructura `backend/Consultorio.Api` + `backend/Consultorio.Tests` (xUnit v3 + `WebApplicationFactory`).
 - Conexión: en Render, de las variables del servicio; en local, de `conexion.local.json` (raíz del backend, ignorado por Git), solo para la API y las pruebas. Se retira `EnvLocal` (que hoy carga `.env`).
-- Pruebas que tocan la base: siempre con rollback, también las de concurrencia (dos conexiones). Si no existe `conexion.local.json`, se omiten y las demás corren.
+- Pruebas que tocan la base: siempre con rollback. Si no existe `conexion.local.json`, se omiten y las demás corren.
+- Pruebas de concurrencia (dos o más conexiones): crean y confirman sus propios datos con una marca única y los borran en un `finally`; lo confirmado no pasa por funciones que escriben bitácora. Solo corren con `CONSULTORIO_PRUEBAS_CONCURRENCIA=1` (variable o `pruebas.local.runsettings`, ignorado por Git). Detalle en `CLAUDE.md`.
 - Middleware de errores: traduce SQLSTATE `510xx–518xx` a la respuesta uniforme; 409 para confirmaciones, 423 para bloqueo; genérico para todo lo demás (sin detalles de la base). Log sin datos clínicos.
 - `TimeProvider` con zona IANA `America/Tegucigalpa`.
 - JWT con `VersionSesion`; en cada petición se verifica usuario y rol activos y la versión de sesión.
@@ -219,6 +220,9 @@
 - `inv.existencia` (por artículo: cantidad **entera** y costo promedio; todas las cantidades de inventario, compras, ajustes, consumos y líneas de artículos son enteras), `inv.movimiento` (inmutable: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`, con tabla y id de origen), `inv.compra` + `inv.compra_linea`, `inv.ajuste` + `inv.ajuste_linea` (número propio).
 - `egr.egreso` (estructura base, origen `MANUAL`/`COMPRA`/`CONSUMO`) para que la compra genere su egreso en la categoría de sistema "Compras de insumos".
 - Funciones: `inv.fn_compra_registrar`, `inv.fn_compra_anular`, `inv.fn_ajuste_registrar`, `inv.fn_movimiento_aplicar` (recalcula costo promedio solo en compra), respetando el orden global de bloqueos y el período abierto.
+- **Requisitos de la Fase 3B:**
+  - El costo promedio ya existe en `cat.articulo.costo_promedio` (`numeric(18,6)`, V013): la compra lo recalcula ahí, después de bloquear `inv.existencia` del artículo (nivel 8 del orden de bloqueos). `inv.existencia` lleva solo la cantidad, salvo que en esta fase se decida mover el costo, con su migración.
+  - Reemplazar `cat.fn_articulo_tiene_movimientos(p_articulo_id)` (V013 la deja devolviendo `false`) con `CREATE OR REPLACE` para que consulte `inv.movimiento`. De ella depende que MNT-03 bloquee la edición del costo y del control de inventario (51214).
 
 ### Backend y frontend
 - Endpoints `/api/inv/existencias`, `/compras`, `/ajustes`, `/kardex`, `/alertas`.
@@ -228,6 +232,7 @@
 | Regla | Prueba |
 |---|---|
 | Todo cambio de existencia es un movimiento inmutable con su origen | Integración |
+| Con un movimiento, MNT-03 ya no edita el costo ni el control de inventario (51214) y `tieneMovimientos` sale en `true` | Integración (con un movimiento real) |
 | Costo promedio ponderado: lo recalcula la compra, no el ajuste ni el consumo | Unitaria de cálculo + integración |
 | Costo 0 permitido (muestras) y sin egreso | Integración |
 | Anular compra exige existencia suficiente y anula su egreso | Integración |

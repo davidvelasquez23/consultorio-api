@@ -118,6 +118,9 @@ public sealed class ConfiguracionHttpTests
         await using var db = await DbPrueba.AbrirAsync();
         await using var api = new ApiFactory(db);
         var (cliente, token) = await AdminAsync(db, api);
+        const string ContarColores =
+            "SELECT count(*) FROM seg.bitacora WHERE pantalla_codigo = 'CFG-01' AND detalle->>'cambio' = 'COLORES'";
+        var antes = await db.ScalarAsync<long>(ContarColores); // la bitácora real ya puede tener cambios de colores
 
         var guardar = await cliente.EnviarAsync(HttpMethod.Put, "/api/cfg/consultorio/colores", token,
             new { colorPrimario = "#123abc", colorSecundario = "#fedcba" });
@@ -130,8 +133,7 @@ public sealed class ConfiguracionHttpTests
         var data = (await restaurar.JsonAsync()).GetProperty("data");
         Assert.Equal(ConsultorioService.ColorPrimarioPredeterminado, data.GetProperty("colorPrimario").GetString());
         Assert.Equal(ConsultorioService.ColorSecundarioPredeterminado, data.GetProperty("colorSecundario").GetString());
-        Assert.Equal(2, await db.ScalarAsync<long>(
-            "SELECT count(*) FROM seg.bitacora WHERE pantalla_codigo = 'CFG-01' AND detalle->>'cambio' = 'COLORES'"));
+        Assert.Equal(antes + 2, await db.ScalarAsync<long>(ContarColores));
     }
 
     [Fact]
