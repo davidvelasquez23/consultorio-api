@@ -78,7 +78,7 @@
 ### Base de datos
 - `V001__control_y_esquemas.sql`: `public.schema_migrations`; esquemas `seg cfg cat pac cli inv fac egr rep`; extensiones `unaccent` y `pg_trgm`; `cfg.fn_ahora()`; helper de errores `cfg.fn_error(codigo, mensaje, tipo)` (ver `docs/database.md` §6).
 - `V002__seg_login.sql`: `seg.rol`, `seg.usuario`, `seg.bitacora` en `snake_case`; funciones `seg.fn_login_obtener_usuario`, `seg.fn_login_registrar_exito`, `seg.fn_login_registrar_fallo` (contador, bloqueo de 15 min), `seg.fn_bitacora_registrar`.
-- `V003__cfg_consultorio_minimo.sql`: `cfg.consultorio` (nombre y logo de login, el resto de campos llega en la Fase 3) para que SEG-01 muestre nombre y logo.
+- `V003__cfg_consultorio_minimo.sql`: `cfg.consultorio` (nombre, logo de login, `color_primario` y `color_secundario` con sus valores predeterminados `#1F5F8B` y `#2A9D8F`, validados `#RRGGBB`; el resto de campos llega en la Fase 3) para que SEG-01 muestre nombre, logo y colores.
 - Seeds: roles iniciales (Administrador de sistema, Médico, Recepción, Cajero); administrador inicial con contraseña temporal entregada solo en la conversación (nunca en Git) y `debe_cambiar_contrasena = true` (D6).
 - **Antes de `V001`:** script `db/scripts/001__limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*` (D1, autorizado). Se ejecuta con el MCP solo después de un OK explícito en la sesión de la Fase 1.
 - Todo se aplica, registra y verifica con el MCP.
@@ -92,9 +92,10 @@
 - JWT con `VersionSesion`; en cada petición se verifica usuario y rol activos y la versión de sesión.
 - Límite de peticiones por IP en el login (`RateLimiter` de ASP.NET).
 - `ForwardedHeaders`, CORS desde configuración, `GET /health` (health check de Render).
-- Endpoints: `POST /api/auth/login`, `GET /api/auth/yo`, `GET /api/sistema/fecha` (hoy de Honduras; último mes cerrado = `null` hasta la Fase 9), `GET /api/sistema/consultorio-publico` (nombre y logo para la pantalla de login, sin token).
+- Endpoints: `POST /api/auth/login`, `GET /api/auth/yo`, `GET /api/sistema/fecha` (hoy de Honduras; último mes cerrado = `null` hasta la Fase 9), `GET /api/sistema/consultorio-publico` (nombre, logo y colores para la pantalla de login, sin token).
 
 ### Frontend
+- **Colores por variables CSS:** todos los colores salen de variables (`--color-primario`, `--color-secundario`, `--color-texto-primario`, `--color-texto-secundario` y las neutras). Ningún componente usa colores fijos. Al cargar, antes de mostrar el login, el frontend pide `consultorio-publico`, aplica los colores y calcula el texto (blanco o negro, el de mayor contraste). La pantalla para editarlos llega en la Fase 3 con CFG-01.
 - ESLint (config plana), React Router, estructura por módulos (`seg cfg mnt pac cli inv fac egr rep dsh`), cliente `api()` en `services/api.js` (token, manejo de 401/409/423), layout con menú lateral (vacío salvo lo del rol hasta la Fase 2).
 - SEG-01 Login: nombre y logo desde la base, mensaje genérico, aviso de cuenta bloqueada.
 - Sesión en `sessionStorage` (se copia a las pestañas de impresión).
@@ -109,6 +110,7 @@
 | Contraseñas con BCrypt | Unitaria del hasher |
 | Token con `VersionSesion`; usuario y rol activos en cada petición | HTTP: token con versión vieja → 401; usuario o rol desactivado → 401 |
 | Debe cambiar contraseña en el primer ingreso | HTTP: el login informa `debeCambiarContrasena` (la pantalla SEG-05 llega en la Fase 2) |
+| Colores del consultorio: valores predeterminados en la base y públicos para el login | Integración: `cfg.consultorio` rechaza un color que no sea `#RRGGBB`; HTTP: `consultorio-publico` sin token devuelve nombre y colores. Frontend: unitaria del cálculo del texto (blanco sobre oscuro, negro sobre claro) |
 | Hora de Honduras única | Integración: `cfg.fn_ahora()` = hora UTC − 6; `GET /api/sistema/fecha` coincide con la base |
 | Errores de negocio traducidos sin exponer la base | Unitaria del middleware: SQLSTATE 51xxx → mensaje; otro error → mensaje genérico, sin `PostgresException` en la respuesta |
 | Migraciones registradas una sola vez | Verificación con el MCP: cada `V0NN` aplicada tiene su fila en `schema_migrations` con el checksum del archivo en Git, y sus objetos existen en el catálogo |
@@ -149,7 +151,7 @@
 ## Fase 3 · Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08)
 
 ### Base de datos
-- `cfg.consultorio` completo (logos de login y factura en `bytea`, PNG/JPEG ≤ 512 KB), `cfg.cai`, `cfg.tipo_documento` (factura SAR y recibo interno, prefijo y correlativo), `cfg.tipo_documento_cambio` (historial de cambios del correlativo para REP-05), `cfg.parametro` (`FACTURAR_SIN_STOCK`, alertas del CAI, `MOSTRAR_LOGO_FACTURA`, `AGENDA_HORA_INICIO`, `AGENDA_HORA_FIN`, `CITA_DURACION_MINUTOS`, `RECIBO_CALCULA_ISV`, `CAJA_OBLIGATORIA`).
+- `cfg.consultorio` completo (logos de login y factura en `bytea`, PNG/JPEG ≤ 512 KB; los colores ya existen desde la Fase 1), `cfg.cai`, `cfg.tipo_documento` (factura SAR y recibo interno, prefijo y correlativo), `cfg.tipo_documento_cambio` (historial de cambios del correlativo para REP-05), `cfg.parametro` (`FACTURAR_SIN_STOCK`, alertas del CAI, `MOSTRAR_LOGO_FACTURA`, `AGENDA_HORA_INICIO`, `AGENDA_HORA_FIN`, `CITA_DURACION_MINUTOS`, `RECIBO_CALCULA_ISV`, `CAJA_OBLIGATORIA`).
 - `cfg.cierre_mes` (estructura) y `cfg.fn_periodo_verificar_abierto(fecha)` con su bloqueo compartido, para que desde la Fase 4 todas las operaciones fechadas lo usen. La pantalla CFG-05 llega en la Fase 9.
 - `cat.medico` (firma y sello en `bytea`), `cat.servicio`, `cat.articulo`, `cat.categoria_articulo`, `cat.impuesto` (seed: Exento, ISV 15 %, ISV 18 %), `cat.forma_pago` (con `es_efectivo`), `cat.categoria_gasto` (con `es_sistema`; seed: compras de insumos, consumo de insumos), `cat.proveedor`.
 - FK `seg.usuario.medico_id → cat.medico`.
@@ -160,6 +162,7 @@
 
 ### Frontend
 - CFG-01 a CFG-04, MNT-01 a MNT-08.
+- CFG-01 incluye los colores empresariales: selector de color, campo `#RRGGBB`, vista previa (menú, botón, encabezado) con el texto calculado, botón "Restaurar colores predeterminados". Se aplican al recargar la página.
 
 ### Reglas cubiertas y pruebas
 | Regla | Prueba |
@@ -168,6 +171,7 @@
 | CAI nuevo inactiva al anterior; rangos no se cruzan; solo se corrige el CAI activo sin facturas | Integración |
 | El correlativo del recibo solo sube y cada cambio queda en bitácora | Integración |
 | Imágenes PNG/JPEG ≤ 512 KB | HTTP |
+| Colores en `#RRGGBB`; restaurar vuelve a `#1F5F8B` / `#2A9D8F`; el cambio queda en bitácora; requiere CFG-01 · `EDITAR` | HTTP + integración |
 | Servicios nunca controlan inventario | Integración |
 | Artículo: costo y control de inventario editables solo sin movimientos; existencia nunca se edita aquí | Integración (con movimientos simulados en la Fase 5) |
 | Categoría de artículo no se desactiva con artículos activos | Integración |
@@ -193,7 +197,7 @@
 - Impresiones: endpoints de datos para IMP-01, IMP-02, IMP-03, con registro en bitácora y sin montos.
 
 ### Frontend
-- PAC-01, PAC-02 (día/semana, por médico), CLI-01 a CLI-05 (alergias visibles al abrir el expediente), impresiones IMP-01 a IMP-03 en otra pestaña (carta o media carta, `@page`).
+- PAC-01, PAC-02 (día/semana, por médico), CLI-01 a CLI-05 (alergias visibles al abrir el expediente), impresiones IMP-01 a IMP-03 en otra pestaña (carta o media carta, `@page`), con el encabezado en los colores del consultorio.
 
 ### Reglas cubiertas y pruebas
 | Regla | Prueba |
@@ -242,7 +246,7 @@
 
 ### Backend y frontend
 - Endpoints `/api/fac/documentos` (emitir, consultar con tope, anular), `/api/fac/documentos/{id}/impresion`.
-- FAC-01 (confirmación 409 por falta de existencia con `SIN_STOCK`; recibo con `RECIBO`; aviso de CAI por vencer o agotarse), FAC-02 hoja matricial de 80 columnas (CAI, rango, fecha límite, total en letras, original/copia, logo según parámetro), FAC-03 consulta y reimpresión, FAC-04 anulación.
+- FAC-01 (confirmación 409 por falta de existencia con `SIN_STOCK`; recibo con `RECIBO`; aviso de CAI por vencer o agotarse), FAC-02 hoja matricial de 80 columnas (CAI, rango, fecha límite, total en letras, original/copia, logo según parámetro; sin colores, por la impresora matricial), FAC-03 consulta y reimpresión, FAC-04 anulación.
 - Botón "Facturar" de CLI-02 habilitado; CLI-05 suma facturas y pagos.
 
 ### Reglas cubiertas y pruebas
@@ -294,7 +298,7 @@
 
 ### Backend y frontend
 - Endpoints `/api/rep/...` y `/api/dsh` (cada bloque según permisos del rol). Excel de REP-04 (librería según D10).
-- Pantallas REP-01 a REP-10 con impresión (encabezado del consultorio y filtros aplicados) y DSH-01.
+- Pantallas REP-01 a REP-10 con impresión (encabezado del consultorio en sus colores y filtros aplicados) y DSH-01.
 
 ### Reglas cubiertas y pruebas
 | Regla | Prueba |
@@ -319,7 +323,7 @@
 
 ### Backend y frontend
 - `GET /api/sistema/fecha` devuelve el último mes cerrado.
-- CFG-05 (estado, vista previa de REP-03, cerrar, reabrir el último con motivo, historial con su foto), notas aclaratorias e IMP-04 desde CLI-02, FAC-05 (abrir con fondo, salidas, cierre con lo contado, cuadre impreso, "CORTE PARCIAL — NO ES CIERRE").
+- CFG-05 (estado, vista previa de REP-03, cerrar, reabrir el último con motivo, historial con su foto), notas aclaratorias e IMP-04 desde CLI-02 (encabezado en los colores del consultorio), FAC-05 (abrir con fondo, salidas, cierre con lo contado, cuadre impreso, "CORTE PARCIAL — NO ES CIERRE").
 - El frontend deshabilita acciones en meses cerrados como ayuda visual.
 
 ### Reglas cubiertas y pruebas

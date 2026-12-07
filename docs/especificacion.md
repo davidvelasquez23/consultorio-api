@@ -119,9 +119,10 @@ Recorrido de una petición:
   -----------------------------------------------------------------------
   Código                  Pantalla                Qué hace
   ----------------------- ----------------------- -----------------------
-  SEG-01                  Login                   Nombre y logo del
-                                                  consultorio desde la
-                                                  base; mensaje genérico
+  SEG-01                  Login                   Nombre, logo y colores
+                                                  del consultorio desde
+                                                  la base; mensaje
+                                                  genérico
                                                   ante usuario o
                                                   contraseña incorrectos
 
@@ -174,7 +175,9 @@ desactivar un rol con usuarios activos.
                                                   factura), dirección,
                                                   teléfonos, correo, RTN,
                                                   leyendas; PNG o JPEG de
-                                                  hasta 512 KB
+                                                  hasta 512 KB. Colores
+                                                  empresariales (primario
+                                                  y secundario)
 
   CFG-02                  Parámetros SAR (CAI)    CAI, rango, fecha
                                                   límite,
@@ -208,7 +211,23 @@ cambios. - Parámetros (CFG-04): - `FACTURAR_SIN_STOCK` (`ADVERTIR` o
 `BLOQUEAR`); - las alertas del CAI; - `MOSTRAR_LOGO_FACTURA` (`NO` por
 defecto, por la impresora matricial); - `AGENDA_HORA_INICIO`,
 `AGENDA_HORA_FIN` y `CITA_DURACION_MINUTOS`; - `RECIBO_CALCULA_ISV`
-(`SI`); - `CAJA_OBLIGATORIA` (`NO`). - **Cierre de mes (simple):** - La
+(`SI`); - `CAJA_OBLIGATORIA` (`NO`). - **Colores empresariales (CFG-01):** -
+el consultorio puede cambiar su imagen con dos colores: el **primario**
+(menú y botones principales) y el **secundario** (encabezados y
+acentos); - se guardan en hexadecimal `#RRGGBB` y se eligen con un
+selector de color, con vista previa antes de guardar; - el color del
+texto sobre cada uno (blanco o negro) lo calcula el sistema, el de
+mayor contraste, para que siempre se lea bien; no se configura; - botón
+"Restaurar colores predeterminados" (primario `#1F5F8B`, secundario
+`#2A9D8F`); - el cambio queda en la bitácora y se aplica al recargar la
+página, también en el login (SEG-01), que los toma sin token junto con
+el nombre y el logo; - se usan en toda la aplicación y en los
+encabezados de las impresiones carta y media carta (IMP-01 a IMP-04 y
+reportes); la factura matricial (FAC-02) no usa colores; - permiso:
+CFG-01 · `EDITAR`; - en el frontend todos los colores salen de
+variables CSS (`--color-primario`, `--color-secundario`,
+`--color-texto-primario`, `--color-texto-secundario` y las neutras);
+ningún componente usa colores fijos. - **Cierre de mes (simple):** - La
 pantalla permite cerrar un mes terminado y permitido con una acción
 confirmada. - Los meses se cierran en orden cronológico; no se pueden
 saltar períodos. - Solo se puede reabrir el último mes cerrado y siempre
