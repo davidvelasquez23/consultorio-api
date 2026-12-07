@@ -216,6 +216,7 @@
 - **Hecho (4A):** PAC-01 y PAC-02 (V017 a V020): `pac.paciente`, `pac.cita` con restricciones de exclusión, parámetro `AGENDA_DIAS`. Detalle en `docs/database.md` y `docs/progreso.md`.
 - **Una atención no requiere cita** (F4A-10): CLI-02 atiende pacientes sin cita.
 - Cuando la atención se crea desde una cita programada, la marca `ATENDIDA` en la misma transacción. Hoy eso lo hace `pac.fn_cita_atender` a mano (F4A-8); la 4B la reutiliza o la reemplaza.
+- **Hecho (4B):** CLI-01 a CLI-05 e IMP-01 a IMP-03 (V021 a V025). `cli.fn_atencion_crear` reutiliza `pac.fn_cita_bloquear_programada` y `pac.fn_cita_atender` en su transacción. Decisiones F4B-1 a F4B-12 en `docs/progreso.md`.
 
 ---
 

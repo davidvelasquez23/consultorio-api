@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B pendiente |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B construida (2026-12-07), en revisión |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -655,7 +655,7 @@ Alcance: CLI-01 a CLI-05 e impresiones IMP-01 a IMP-03. Las notas aclaratorias y
 | # | Decisión |
 |---|---|
 | F4B-1 | **Una atención no requiere cita.** Si viene de una cita programada del mismo paciente, al guardarla la cita pasa a `ATENDIDA` en la misma transacción. Una cita tiene a lo sumo una atención |
-| F4B-2 | **Signos vitales, todos opcionales:** presión arterial (sistólica y diastólica), frecuencia cardíaca, frecuencia respiratoria, temperatura (°C), peso (kg), talla (cm), IMC (calculado), saturación de O₂ (%) y glucosa capilar (mg/dL). Solo se validan **rangos amplios de captura** para atrapar errores de digitación, no reglas clínicas: presión 40–300 / 20–200, FC 20–250, FR 5–80, temperatura 30–45, peso 0.5–400, talla 30–250, saturación 50–100, glucosa 10–1000. Los rangos están en un solo lugar (`cli.signo_vital_rango`), para poder ajustarlos |
+| F4B-2 | **Signos vitales, todos opcionales:** presión arterial (sistólica y diastólica), frecuencia cardíaca, frecuencia respiratoria, temperatura (°C), peso (kg), talla (cm), IMC (calculado), saturación de O₂ (%) y glucosa capilar (mg/dL). Solo se validan **rangos amplios de captura** para atrapar errores de digitación, no reglas clínicas: presión 40–300 / 20–200, FC 20–250, FR 5–80, temperatura 30–45, peso 0.5–400, talla 30–250, saturación 50–100, glucosa 10–1000. Los rangos están en un solo lugar (`cli.signo_vital`), para poder ajustarlos |
 | F4B-3 | **Línea de receta:** medicamento (texto libre o tomado de un artículo), presentación, dosis o indicaciones, duración y cantidad. Si se toma de un artículo, la línea guarda una copia del nombre y la presentación |
 | F4B-4 | **Las atenciones no se anulan.** `ANULAR` de CLI-02 queda para las constancias (Fase 9) |
 | F4B-5 | **Editar una atención:** solo el mismo día, y solo el médico que la hizo o el administrador |
@@ -666,3 +666,67 @@ Alcance: CLI-01 a CLI-05 e impresiones IMP-01 a IMP-03. Las notas aclaratorias y
 | F4B-10 | **El mes cerrado no aplica a datos clínicos** (atenciones, recetas, antecedentes y adjuntos) |
 | F4B-11 | **Adjuntos:** detrás de la interfaz `IAlmacenArchivos`. Por ahora, una carpeta local del backend (`almacen/`, configurable e ignorada por Git); en la Fase 10 se conecta a R2 o a un disco de Render sin cambiar pantallas ni base. En la base solo van los metadatos. Nunca se sirven públicamente: se descargan por la API con permiso |
 | F4B-12 | **La atención queda lista para la Fase 9:** las notas aclaratorias y las constancias se ligarán a `cli.atencion`; IMP-02 ya devuelve la lista de notas (vacía por ahora) |
+
+## Fase 4B · 2026-12-07
+
+Conexión confirmada con el MCP: `clinica_kw1m`.
+
+### Base de datos (`4fa9946`)
+
+- **V021 a V025** aplicadas con `aplicar_migracion` y verificadas con `query`. Checksums: `84477d00…`, `e482e230…`, `a7558f54…`, `35a3e672…`, `9c476cca…`.
+  - Tablas `cli.antecedente`, `cli.signo_vital` (9 filas), `cli.atencion`, `cli.receta`, `cli.receta_linea` y `cli.adjunto`; 33 funciones en `cli`; `seg.fn_usuario_es_administrador`.
+  - Triggers `tg_receta_proteger` y `tg_receta_linea_proteger`: la receta solo pasa de vigente a anulada.
+  - CLI-01 a CLI-05 habilitadas.
+- Antes del commit, cada migración se ensayó con el MCP en un bloque `DO` con `ASSERT` que termina en error a propósito (todo se revirtió). El ensayo encontró un error en el trigger de las líneas (PL/pgSQL no corta un `AND`, y `OLD` de la línea no tiene `estado`); se corrigió con `IF` anidados antes de aplicar.
+- La base quedó sin datos clínicos: 0 atenciones, recetas, antecedentes y adjuntos.
+
+### Backend (`1ad6692`)
+
+- `/api/cli/antecedentes`, `/api/cli/atenciones` (con `opciones`: médicos, médico ligado, si es administrador y los rangos de los signos), `/api/cli/recetas` (con búsqueda de artículos sin precios, tope 20), `/api/cli/adjuntos` (subida multipart, anulación y descarga) y `/api/cli/historial`.
+- Impresiones como `POST` (registran en la bitácora): `atenciones/{id}/impresion` (IMP-02), `recetas/{id}/impresion` (IMP-01) e `historial/impresion` (IMP-03).
+- Almacén de adjuntos detrás de `IAlmacenArchivos` (`AlmacenLocal`, `Almacen:Ruta`, carpeta `almacen/` ignorada por Git). La descarga lleva `nosniff` y `no-store`.
+
+### Frontend (`b129d64`, `0c4c3f8`)
+
+- Módulo `cli` en su propio chunk. CLI-01 a CLI-05 son pestañas del expediente de un paciente (`/cli/<código>?paciente=id`), cada una con su `VER`; sin paciente, se busca (con PAC-01 · `VER`).
+- Alerta de **alergias vigentes** siempre visible al abrir el expediente.
+- **Atenciones:** signos validados con los rangos que manda la API, IMC calculado, médico fijo si el usuario está ligado; detalle con sus recetas; editar solo si la API dice `puedeEditar`. "Facturar" e "Insumos usados" no se muestran todavía (fases 6 y 7).
+- **Recetas:** se crean desde la atención; líneas escritas o tomadas de los artículos; ver, reimprimir y anular con motivo.
+- **Adjuntos:** subida con aviso previo de tipo y tamaño, descarga con el token (nunca por URL pública), anulación con motivo.
+- **Historial:** rango (por omisión, el último año, que fija la API) e "Imprimir expediente".
+- **Impresiones** en una pestaña propia (`/imprimir/receta|atencion|expediente/:id`), fuera del layout: carta o media carta (`@page`), encabezado con el logo del login y los colores del consultorio (variables CSS), sin montos. Receta con la firma del médico o una línea para firmar, nombre y colegiación.
+- **Agenda:** en el detalle de la cita, "Atender" (CLI-02 · `CREAR`, cita de hoy o anterior) abre la atención de esa cita y "Expediente" abre el expediente. **PAC-01:** botón "Expediente" por paciente.
+
+### Pruebas
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **251 de 251 en verde, 0 omitidas**, incluidas las de concurrencia. Nuevas: `ClinicaBaseTests` (14), `ClinicaHttpTests` (9), `ClinicaConcurrenciaTests` (2: dos atenciones simultáneas desde la misma cita guardan una; dos recetas simultáneas tienen números distintos) y `AlmacenTests` |
+| Frontend | 90 de 90 (17 nuevas en `cli.test.js`); `npm run lint` y `npm run build` limpios |
+| Base | Sin datos de prueba después de correr todo (verificado con el MCP) |
+
+### Incidente: commit del frontend en `main` (local, corregido)
+
+- La copia de trabajo del frontend seguía en `main` desde el arreglo autorizado de la 4A, y el primer commit de la 4B (`b129d64`) quedó en `main` local. **No se hizo push.**
+- Se corrigió enseguida: `dav_cambios` se adelantó a `b129d64` (estaba justo un commit atrás, avance directo) y `main` volvió a `origin/main` (`3d3bd74`). En el disco solo había ignorados `dist/` y `node_modules/`; no se perdió nada.
+- Desde ahora reviso la rama de cada repo antes de cada commit.
+
+### Agregado por mí, para revisión
+
+1. El motivo de la consulta es obligatorio (51409); lo demás de la atención es opcional.
+2. La presión lleva los dos valores o ninguno (51413).
+3. Una receta anulada no se imprime (51428), igual que la regla de las constancias.
+4. Un adjunto anulado se puede seguir descargando (la especificación dice que el archivo se conserva).
+5. La búsqueda de pacientes del expediente usa PAC-01 · `VER`. Un rol sin ella abre el expediente desde la agenda o desde PAC-01.
+6. La búsqueda de artículos para recetas usa CLI-03 · `CREAR` y no muestra precios ni costos.
+7. Las impresiones son `POST` (cada impresión queda en la bitácora).
+8. Las impresiones no muestran el RTN del paciente.
+9. IMP-02 (nota de consulta) lleva el nombre del médico sin imagen de firma; la firma solo va en la receta (F4B-7).
+10. La alerta de alergias se ve con CLI-01 · `VER` (la lista sale de los antecedentes).
+11. La receta se crea solo desde la atención (como dice la especificación); en CLI-03 se lista, reimprime y anula.
+
+### Notas
+
+- El número de receta sale de una secuencia: las pruebas consumen números (revertidos), así que habrá huecos. Antes de producción (Fase 10) conviene reiniciar la secuencia si se quiere empezar en 1.
+- En la base hay datos reales creados por el usuario desde la aplicación (paciente "Jose Cuervo", médica "Ana Ruth", una cita); no se tocaron.
+- Las pantallas no se probaron en el navegador contra la API; se probaron las reglas puras, la API (HTTP) y la base.
