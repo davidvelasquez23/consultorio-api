@@ -196,29 +196,6 @@ AS $$
     WHERE c.categoria_articulo_id = p_id
 $$;
 
--- Listado con tope (p_id: uno solo). articulos_activos: para avisar antes de desactivar.
-CREATE FUNCTION cat.fn_categoria_articulo_listar(p_texto varchar, p_activo boolean, p_limite integer, p_id integer DEFAULT NULL)
-RETURNS TABLE (
-    categoria_articulo_id integer,
-    nombre                varchar,
-    activo                boolean,
-    articulos_activos     bigint,
-    total_filas           bigint
-)
-LANGUAGE sql
-STABLE
-AS $$
-    SELECT c.categoria_articulo_id, c.nombre, c.activo,
-           (SELECT count(*) FROM cat.articulo a WHERE a.categoria_articulo_id = c.categoria_articulo_id AND a.activo),
-           count(*) OVER ()
-    FROM cat.categoria_articulo c
-    WHERE (p_id IS NULL OR c.categoria_articulo_id = p_id)
-      AND (p_activo IS NULL OR c.activo = p_activo)
-      AND cfg.fn_texto_contiene(c.nombre, p_texto)
-    ORDER BY cfg.fn_texto_clave(c.nombre), c.categoria_articulo_id
-    LIMIT p_limite
-$$;
-
 CREATE FUNCTION cat.fn_categoria_articulo_validar_nombre(p_id integer, p_nombre varchar)
 RETURNS void
 LANGUAGE plpgsql
@@ -531,6 +508,30 @@ COMMENT ON TABLE cat.articulo IS
     'Artículos (MNT-03). Precio sin ISV. La existencia es de inventario (Fase 5) y nunca se edita aquí.';
 COMMENT ON COLUMN cat.articulo.costo_promedio IS
     'Costo promedio ponderado: lo recalcula la compra (Fase 5). Aquí se edita solo sin movimientos.';
+
+-- MNT-04: listado de categorías (aquí porque cuenta los artículos activos).
+-- Listado con tope (p_id: uno solo). articulos_activos: para avisar antes de desactivar.
+CREATE FUNCTION cat.fn_categoria_articulo_listar(p_texto varchar, p_activo boolean, p_limite integer, p_id integer DEFAULT NULL)
+RETURNS TABLE (
+    categoria_articulo_id integer,
+    nombre                varchar,
+    activo                boolean,
+    articulos_activos     bigint,
+    total_filas           bigint
+)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT c.categoria_articulo_id, c.nombre, c.activo,
+           (SELECT count(*) FROM cat.articulo a WHERE a.categoria_articulo_id = c.categoria_articulo_id AND a.activo),
+           count(*) OVER ()
+    FROM cat.categoria_articulo c
+    WHERE (p_id IS NULL OR c.categoria_articulo_id = p_id)
+      AND (p_activo IS NULL OR c.activo = p_activo)
+      AND cfg.fn_texto_contiene(c.nombre, p_texto)
+    ORDER BY cfg.fn_texto_clave(c.nombre), c.categoria_articulo_id
+    LIMIT p_limite
+$$;
 
 -- ¿El artículo tiene movimientos de inventario? Hasta la Fase 5 no existen movimientos;
 -- la Fase 5 reemplaza esta función (CREATE OR REPLACE) para consultar inv.movimiento.
