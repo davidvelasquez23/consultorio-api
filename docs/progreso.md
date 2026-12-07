@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B pendiente |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B terminada con los cambios de la revisión (2026-12-07), en revisión |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -645,3 +645,138 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - **Única falla, ya corregida:** `ConfiguracionHttpTests.Parametros_se_listan_por_grupo_y_un_valor_invalido_da_422` esperaba 9 parámetros, y `AGENDA_DIAS` (V017) es el décimo. Ahora espera 10 y comprueba que `AGENDA_DIAS` venga como `multiple`.
 - Después de las pruebas, la base quedó sin datos de prueba: 0 pacientes, 0 citas y 0 médicos. Siguen los 5 proveedores, `AGENDA_DIAS = LU,MA,MI,JU,VI,SA` y `CITA_DURACION_MINUTOS = 30`.
 - **Fase 4A terminada.** Sigue la 4B: expediente e impresiones.
+
+---
+
+## Fase 4B · Decisiones (2026-12-06)
+
+Alcance: CLI-01 a CLI-05 e impresiones IMP-01 a IMP-03. Las notas aclaratorias y las constancias (IMP-04) son de la Fase 9.
+
+| # | Decisión |
+|---|---|
+| F4B-1 | **Una atención no requiere cita.** Si viene de una cita programada del mismo paciente, al guardarla la cita pasa a `ATENDIDA` en la misma transacción. Una cita tiene a lo sumo una atención |
+| F4B-2 | **Signos vitales, todos opcionales:** presión arterial (sistólica y diastólica), frecuencia cardíaca, frecuencia respiratoria, temperatura (°C), peso (kg), talla (cm), IMC (calculado), saturación de O₂ (%) y glucosa capilar (mg/dL). Solo se validan **rangos amplios de captura** para atrapar errores de digitación, no reglas clínicas: presión 40–300 / 20–200, FC 20–250, FR 5–80, temperatura 30–45, peso 0.5–400, talla 30–250, saturación 50–100, glucosa 10–1000. Los rangos están en un solo lugar (`cli.signo_vital`), para poder ajustarlos |
+| F4B-3 | **Línea de receta:** medicamento (texto libre o tomado de un artículo), presentación, dosis o indicaciones, duración y cantidad. Si se toma de un artículo, la línea guarda una copia del nombre y la presentación |
+| F4B-4 | **Las atenciones no se anulan.** `ANULAR` de CLI-02 queda para las constancias (Fase 9) |
+| F4B-5 | **Editar una atención:** solo el mismo día, y solo el médico que la hizo o el administrador |
+| F4B-6 | **Impresiones:** carta o media carta, con el encabezado del consultorio (**logo del login**) y los colores del tema, sin montos |
+| F4B-7 | **Firma de la receta:** la imagen de la firma del médico si la tiene, con el nombre y el número de colegiación debajo. Si no tiene, una línea para firmar a mano |
+| F4B-8 | **IMP-03:** sin rango máximo; por defecto, el último año |
+| F4B-9 | **Bitácora de adjuntos:** se registran la subida, la anulación y **cada descarga** |
+| F4B-10 | **El mes cerrado no aplica a datos clínicos** (atenciones, recetas, antecedentes y adjuntos) |
+| F4B-11 | **Adjuntos:** detrás de la interfaz `IAlmacenArchivos`. Por ahora, una carpeta local del backend (`almacen/`, configurable e ignorada por Git); en la Fase 10 se conecta a R2 o a un disco de Render sin cambiar pantallas ni base. En la base solo van los metadatos. Nunca se sirven públicamente: se descargan por la API con permiso |
+| F4B-12 | **La atención queda lista para la Fase 9:** las notas aclaratorias y las constancias se ligarán a `cli.atencion`; IMP-02 ya devuelve la lista de notas (vacía por ahora) |
+
+## Fase 4B · 2026-12-07
+
+Conexión confirmada con el MCP: `clinica_kw1m`.
+
+### Base de datos (`4fa9946`)
+
+- **V021 a V025** aplicadas con `aplicar_migracion` y verificadas con `query`. Checksums: `84477d00…`, `e482e230…`, `a7558f54…`, `35a3e672…`, `9c476cca…`.
+  - Tablas `cli.antecedente`, `cli.signo_vital` (9 filas), `cli.atencion`, `cli.receta`, `cli.receta_linea` y `cli.adjunto`; 33 funciones en `cli`; `seg.fn_usuario_es_administrador`.
+  - Triggers `tg_receta_proteger` y `tg_receta_linea_proteger`: la receta solo pasa de vigente a anulada.
+  - CLI-01 a CLI-05 habilitadas.
+- Antes del commit, cada migración se ensayó con el MCP en un bloque `DO` con `ASSERT` que termina en error a propósito (todo se revirtió). El ensayo encontró un error en el trigger de las líneas (PL/pgSQL no corta un `AND`, y `OLD` de la línea no tiene `estado`); se corrigió con `IF` anidados antes de aplicar.
+- La base quedó sin datos clínicos: 0 atenciones, recetas, antecedentes y adjuntos.
+
+### Backend (`1ad6692`)
+
+- `/api/cli/antecedentes`, `/api/cli/atenciones` (con `opciones`: médicos, médico ligado, si es administrador y los rangos de los signos), `/api/cli/recetas` (con búsqueda de artículos sin precios, tope 20), `/api/cli/adjuntos` (subida multipart, anulación y descarga) y `/api/cli/historial`.
+- Impresiones como `POST` (registran en la bitácora): `atenciones/{id}/impresion` (IMP-02), `recetas/{id}/impresion` (IMP-01) e `historial/impresion` (IMP-03).
+- Almacén de adjuntos detrás de `IAlmacenArchivos` (`AlmacenLocal`, `Almacen:Ruta`, carpeta `almacen/` ignorada por Git). La descarga lleva `nosniff` y `no-store`.
+
+### Frontend (`b129d64`, `0c4c3f8`)
+
+- Módulo `cli` en su propio chunk. CLI-01 a CLI-05 son pestañas del expediente de un paciente (`/cli/<código>?paciente=id`), cada una con su `VER`; sin paciente, se busca (con PAC-01 · `VER`).
+- Alerta de **alergias vigentes** siempre visible al abrir el expediente.
+- **Atenciones:** signos validados con los rangos que manda la API, IMC calculado, médico fijo si el usuario está ligado; detalle con sus recetas; editar solo si la API dice `puedeEditar`. "Facturar" e "Insumos usados" no se muestran todavía (fases 6 y 7).
+- **Recetas:** se crean desde la atención; líneas escritas o tomadas de los artículos; ver, reimprimir y anular con motivo.
+- **Adjuntos:** subida con aviso previo de tipo y tamaño, descarga con el token (nunca por URL pública), anulación con motivo.
+- **Historial:** rango (por omisión, el último año, que fija la API) e "Imprimir expediente".
+- **Impresiones** en una pestaña propia (`/imprimir/receta|atencion|expediente/:id`), fuera del layout: carta o media carta (`@page`), encabezado con el logo del login y los colores del consultorio (variables CSS), sin montos. Receta con la firma del médico o una línea para firmar, nombre y colegiación.
+- **Agenda:** en el detalle de la cita, "Atender" (CLI-02 · `CREAR`, cita de hoy o anterior) abre la atención de esa cita y "Expediente" abre el expediente. **PAC-01:** botón "Expediente" por paciente.
+
+### Pruebas
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **251 de 251 en verde, 0 omitidas**, incluidas las de concurrencia. Nuevas: `ClinicaBaseTests` (14), `ClinicaHttpTests` (9), `ClinicaConcurrenciaTests` (2: dos atenciones simultáneas desde la misma cita guardan una; dos recetas simultáneas tienen números distintos) y `AlmacenTests` |
+| Frontend | 90 de 90 (17 nuevas en `cli.test.js`); `npm run lint` y `npm run build` limpios |
+| Base | Sin datos de prueba después de correr todo (verificado con el MCP) |
+
+### Incidente: commit del frontend en `main` (local, corregido)
+
+- La copia de trabajo del frontend seguía en `main` desde el arreglo autorizado de la 4A, y el primer commit de la 4B (`b129d64`) quedó en `main` local. **No se hizo push.**
+- Se corrigió enseguida: `dav_cambios` se adelantó a `b129d64` (estaba justo un commit atrás, avance directo) y `main` volvió a `origin/main` (`3d3bd74`). En el disco solo había ignorados `dist/` y `node_modules/`; no se perdió nada.
+- Desde ahora reviso la rama de cada repo antes de cada commit.
+
+### Agregado por mí, para revisión
+
+1. El motivo de la consulta es obligatorio (51409); lo demás de la atención es opcional.
+2. La presión lleva los dos valores o ninguno (51413).
+3. Una receta anulada no se imprime (51428), igual que la regla de las constancias.
+4. Un adjunto anulado se puede seguir descargando (la especificación dice que el archivo se conserva).
+5. La búsqueda de pacientes del expediente usa PAC-01 · `VER`. Un rol sin ella abre el expediente desde la agenda o desde PAC-01.
+6. La búsqueda de artículos para recetas usa CLI-03 · `CREAR` y no muestra precios ni costos.
+7. Las impresiones son `POST` (cada impresión queda en la bitácora).
+8. Las impresiones no muestran el RTN del paciente.
+9. IMP-02 (nota de consulta) lleva el nombre del médico sin imagen de firma; la firma solo va en la receta (F4B-7).
+10. La alerta de alergias se ve con CLI-01 · `VER` (la lista sale de los antecedentes).
+11. La receta se crea solo desde la atención (como dice la especificación); en CLI-03 se lista, reimprime y anula.
+
+### Notas
+
+- El número de receta sale de una secuencia: las pruebas consumen números (revertidos), así que habrá huecos. Antes de producción (Fase 10) conviene reiniciar la secuencia si se quiere empezar en 1.
+- En la base hay datos reales creados por el usuario desde la aplicación (paciente "Jose Cuervo", médica "Ana Ruth", una cita); no se tocaron.
+- Las pantallas no se probaron en el navegador contra la API; se probaron las reglas puras, la API (HTTP) y la base.
+
+### Revisión del usuario (2026-12-07)
+
+| # | Punto | Resultado |
+|---|---|---|
+| 1, 2, 5, 6 | Motivo obligatorio; presión completa; receta solo desde la atención; sin RTN en impresiones | Aprobados |
+| 3 | Adjunto anulado descargable | Aprobado. En la lista se ve marcado **Anulado** con su motivo (ya era así) |
+| 4 | Buscar pacientes desde el expediente | **Cambiado:** con VER en PAC-01 **o en cualquier pantalla CLI**. Nuevo `GET /api/cli/pacientes` y `/{id}` (solo lectura) con el atributo nuevo `[PermisoEnAlguna]`; la auditoría de endpoints lo reconoce. El expediente usa estos endpoints para la búsqueda y para el encabezado del paciente |
+| 7 | Firma en la nota de consulta | **Cambiado:** IMP-02 lleva la firma del médico igual que la receta (imagen si la tiene; si no, línea para firmar), con nombre y colegiación. V026 (`7db782cd…`), ensayada con el MCP, aplicada y verificada |
+
+- **Hook local en los dos repos** que rechaza commits en `main` (`.githooks/pre-commit` con `core.hooksPath`), documentado en los `CLAUDE.md`. Probado en un repositorio temporal: en `main` se rechaza con el mensaje (salida 1) y en otra rama pasa.
+- **Fase 10** (`docs/plan.md`): se anotaron la desactivación del hook al fusionar a `main` y la secuencia de recetas.
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **253 de 253 en verde, 0 omitidas** (2 nuevas: búsqueda de pacientes por permiso; nota de consulta de un médico sin firma) |
+| Frontend | 90 de 90; `npm run lint` y `npm run build` limpios |
+
+### Revisión 2 del usuario (2026-12-07): A a F
+
+| # | Pedido | Hecho |
+|---|---|---|
+| A | Eliminar historial clínico | Acción nueva CLI-05 · `ELIMINAR` (por omisión solo el administrador; se asigna en SEG-04), validada siempre en la base sin caché. `cli.fn_historial_eliminar`: motivo (51441), nombre completo escrito (51442, comparado con `cfg.fn_texto_clave`), paciente y atenciones bloqueados, borra antecedentes, atenciones, recetas con líneas y adjuntos; la API borra los archivos después de confirmar. Paciente, citas y lo fiscal quedan. Bitácora con motivo y conteos. Excepción documentada en la especificación (§4.5 y §6). Notas para las fases 6, 7 y 9 en `plan.md` |
+| B | Imprimir receta desde la atención | En el detalle de la atención (y en el historial), cada receta vigente tiene "Imprimir receta" |
+| C | Imprimir atención | IMP-02 ampliada: todas las recetas (anuladas en una línea "Receta n.º X anulada: motivo"), adjuntos vigentes (nombre, tipo, fecha) y firma. Casilla "Solo la nota". En el historial, cada atención se ve y se imprime. IMP-03 muestra las recetas anuladas en una línea |
+| D | Ver adjuntos | "Ver" abre el archivo en otra pestaña con la sesión (`GET /api/cli/adjuntos/{id}/ver`, inline), CLI-04 · `VER`, bitácora `VER` |
+| E, F | Hook y secuencia de recetas | Hechos en la revisión anterior |
+
+- **V027** (`7adb00cb…`): el `/* autorizado */` se usó solo en la sentencia que quita y vuelve a crear `ck_pantalla_accion_accion`, como se autorizó. Ensayada con el MCP, aplicada y verificada (119 acciones, 37 funciones `cli`).
+- **Bitácora sin contenido clínico** (opción b): desde V027 antecedentes, atenciones, recetas y adjuntos guardan solo ids, estado y motivo. Verificado con el MCP: **6 entradas anteriores tienen contenido clínico** (antecedente `CREAR` ×2, atención `CREAR` ×1, receta `CREAR` ×1 con sus líneas, adjunto `CREAR` ×1 y `DESCARGAR` ×1 con el nombre del archivo). Las de `IMPRIMIR` no lo tienen. La bitácora es inmutable (51001): se conservan.
+- Datos reales del usuario (2 antecedentes, 1 atención, 1 receta, 1 adjunto, del 2026-12-07) intactos al terminar; las pruebas no dejaron datos.
+
+### Agregado por mí, para revisión
+
+1. Si un archivo no se puede borrar del almacén, el historial se elimina igual (ya confirmado en la base); la respuesta lo cuenta (`archivosNoBorrados`), la pantalla avisa y el log guarda solo la clave.
+2. "Ver" un adjunto anulado también se permite, igual que descargarlo.
+3. El nombre para confirmar se compara sin mayúsculas, tildes ni espacios de más (como la búsqueda).
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **258 de 258 en verde, 0 omitidas** (nuevas: eliminar historial en base, HTTP y concurrencia; ELIMINAR sin caché; bitácora sin contenido; ver adjunto; IMP-02 completa) |
+| Frontend | 94 de 94; `npm run lint` y `npm run build` limpios |
+
+
+### Datos de prueba del expediente (2026-12-07, pedido del usuario)
+
+- `db/scripts/002__datos_demo_expediente.sql`, confirmado y ejecutado con el MCP. Tres pacientes inventados, con dirección "(Datos de prueba)": María Fernanda López Castillo (2337), Luis Alberto Mejía Rivera (2338) y Sofía Valentina Hernández Paz (2339). Médico: Dra. Ana Ruth (106).
+- En total, 10 antecedentes (uno no vigente), 8 atenciones fechadas de junio a noviembre de 2026 y 8 recetas, una de ellas anulada (n.º 107 a 114). No hay adjuntos, porque su archivo tendría que existir en el almacén.
+- Se insertaron con SQL directo, para poder fechar en el pasado, y por eso no hay entradas en la bitácora. Antes de producción (Fase 10) hay que decidir si se quitan; borrarlos requiere autorización.
+- Observado en la bitácora: el usuario eliminó desde la aplicación el historial de Jose Cuervo (2026-12-07 08:08, motivo "creare otro"). Fue la función nueva funcionando; mis scripts no lo tocaron.

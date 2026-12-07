@@ -93,6 +93,7 @@ existió una versión en SQL Server en este repo.
 ## Git
 
 - Rama de trabajo: `dav_cambios` en ambos repos. Nunca commit ni push a `main`.
+- **Hook local que rechaza commits en `main`** (en los dos repos): `.githooks/pre-commit` está versionado, pero solo se activa con la configuración local `git config core.hooksPath .githooks` (ya puesta en las copias de trabajo actuales; en un clon nuevo hay que ponerla). Si la rama actual es `main`, el commit se rechaza con un mensaje y los cambios quedan en la copia de trabajo. `.gitattributes` fija LF para `.githooks/*`. No se salta con `--no-verify`. En la Fase 10 se desactiva para fusionar a `main` (ver `docs/plan.md`).
 - Commits separados por repo y por paso lógico. Si un cambio toca ambos repos, usar el mismo prefijo: `fase<N>(<pantalla>): ...`.
 - **No hacer push** salvo que yo lo pida (Render despliega automáticamente desde `main`).
 - Nunca subir `.env`, `conexion.local.json`, `.mcp.json` con credenciales, `appsettings.*.json` con secretos ni `.claude/settings.local.json`.

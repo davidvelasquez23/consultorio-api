@@ -212,6 +212,13 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 18 | `V018__pac_pacientes.sql` | 4A | `af34a448…` |
 | 19 | `V019__pac_citas.sql` | 4A | `8aa05596…` |
 | 20 | `V020__seg_habilitar_pacientes_agenda.sql` | 4A | `0b6d9329…` |
+| 21 | `V021__cli_antecedentes_atencion.sql` | 4B | `84477d00…` |
+| 22 | `V022__cli_recetas.sql` | 4B | `e482e230…` |
+| 23 | `V023__cli_adjuntos.sql` | 4B | `a7558f54…` |
+| 24 | `V024__cli_historial_impresiones.sql` | 4B | `35a3e672…` |
+| 25 | `V025__seg_habilitar_expediente.sql` | 4B | `9c476cca…` |
+| 26 | `V026__cli_firma_nota_consulta.sql` | 4B (revisión) | `7db782cd…` |
+| 27 | `V027__cli_eliminar_historial_bitacora_impresion.sql` | 4B (revisión 2) | `7adb00cb…` |
 
 ### `public`
 
@@ -352,6 +359,41 @@ No aplica el bloqueo por mes cerrado (D7). Bitácora `PAC-01` (`CREAR`, `EDITAR`
 | `pac.fn_cita_cancelar(p_id, p_motivo, ...)` | 51320 sin motivo |
 | `pac.fn_cita_atender(p_id, ...)` | 51321 si la cita es de un día futuro |
 | `seg.pantalla` | V020 habilita PAC-01 y PAC-02 |
+
+### `cli` (Fase 4B)
+
+No aplica el bloqueo por mes cerrado (F4B-10). Nada se borra: los antecedentes se marcan no vigentes, las recetas y los adjuntos se anulan con motivo y las atenciones no se anulan (F4B-4). **Única excepción:** `cli.fn_historial_eliminar` (CLI-05 · `ELIMINAR`, V027). Bitácora: `CLI-01` (`CREAR`, `EDITAR`), `CLI-02` (`CREAR`, `EDITAR`, `IMPRIMIR`), `CLI-03` (`CREAR`, `ANULAR`, `IMPRIMIR`), `CLI-04` (`CREAR`, `ANULAR`, `DESCARGAR`, `VER`) y `CLI-05` (`IMPRIMIR` con `{desde, hasta}` y `ELIMINAR`, sobre `pac.paciente`).
+
+**Bitácora sin contenido clínico (V027):** `fn_antecedente_json` → `{pacienteId, vigente}`, `fn_atencion_json` → `{pacienteId, medicoId, citaId}`, `fn_receta_json` → `{numero, atencionId, estado, motivoAnulacion}`, `fn_adjunto_json` → `{pacienteId, atencionId, estado, motivoAnulacion}`. Para saber si una edición cambió algo se comparan `fn_antecedente_contenido` y `fn_atencion_contenido` (la fila sin auditoría), que no se guardan. Antes de V027 quedaron 6 entradas con contenido clínico (antecedente `CREAR` ×2, atención `CREAR` ×1, receta `CREAR` ×1 con líneas, adjunto `CREAR` ×1 y `DESCARGAR` ×1 con el nombre del archivo); la bitácora es inmutable y se conservan.
+
+| Objeto | Descripción |
+|---|---|
+| `seg.fn_usuario_es_administrador(p_usuario_id)` (V021) | ¿El usuario tiene el rol de sistema activo? Lo usan editar atención y su `puede_editar` |
+| `cli.antecedente` (V021) | `tipo` `ALERGIA` \| `CRONICA` \| `CIRUGIA` \| `MEDICAMENTO`, `descripcion(300)`, `notas(500)`, `vigente`, auditoría |
+| `cli.fn_antecedente_listar(p_paciente_id, p_id default null)`, `_crear`, `_editar` | Validan con `cli.fn_antecedente_validar` (51402, 51403). Crear 51301; editar 51401 y registra solo si hubo cambios |
+| `cli.signo_vital` (V021) | **Única fuente de los rangos de captura (F4B-2):** `codigo` (= columna de `cli.atencion`), `nombre`, `unidad`, `minimo`, `maximo`, `decimales`, `orden`. 9 filas: presión sistólica 40–300 y diastólica 20–200, FC 20–250, FR 5–80, temperatura 30–45 (1 decimal), peso 0.5–400 (2), talla 30–250 (1), saturación 50–100, glucosa capilar 10–1000. La API los entrega en `GET /api/cli/atenciones/opciones` y el frontend valida con ellos |
+| `cli.fn_signos_validar(jsonb)`, `cli.fn_signo(jsonb, codigo)` | 51405 (no es número, fuera de rango o con más decimales), 51413 (presión incompleta) |
+| `cli.atencion` (V021) | `paciente_id`, `medico_id`, `cita_id` opcional y único (`uq_atencion_cita`), `fecha` (`cfg.fn_ahora()`), `motivo(1000)` obligatorio, los 9 signos, `imc numeric(5,1)` **generada** (`peso / (talla/100)²`), `examen(4000)`, `diagnostico(1000)` (CIE-10 en texto libre), `tratamiento(4000)`, auditoría. `ck_atencion_presion`: sistólica y diastólica juntas |
+| `cli.fn_atencion_signos(id)` | Signos tomados `[{codigo, nombre, valor, unidad}]` con el IMC al final (impresiones) |
+| `cli.fn_atencion_listar(p_paciente_id, p_limite, p_id, p_usuario_id)` | Más reciente primero; `puede_editar` = es de hoy y el usuario es su médico o administrador |
+| `cli.fn_atencion_crear(p_paciente_id, p_medico_id, p_cita_id, p_motivo, p_signos, p_examen, p_diagnostico, p_tratamiento, ...)` | Orden: bloquea la cita (`pac.fn_cita_bloquear_programada`: 51310/51319), 51408 cita de otro paciente, 51301, médico ligado fijo (51407 si se pide otro), 51406 médico faltante o inactivo, validaciones (51409, 51405, 51413), `pac.fn_cita_atender` (51321 día futuro) e inserción. Todo en la misma transacción (F4B-1) |
+| `cli.fn_atencion_editar(p_id, ...)` | `FOR UPDATE`; 51410, 51411 (no es del mismo día), 51412 `NO_AUTORIZADO` (ni su médico ni administrador). Paciente, médico y cita no cambian |
+| `cli.receta` + `cli.receta_linea` (V022) | `numero` por `cli.receta_numero_seq` (único; puede tener huecos), `atencion_id`, `fecha`, `estado` `VIGENTE` \| `ANULADA` con motivo, fecha y usuario (`ck_receta_anulacion`). Línea: `orden`, `articulo_id` opcional, `medicamento(200)`, `presentacion(100)`, `indicaciones(500)`, `duracion(100)`, `cantidad` 1–9999 opcional |
+| Triggers `tg_receta_proteger`, `tg_receta_linea_proteger` | `cli.fn_receta_proteger`: solo se permite pasar de `VIGENTE` a `ANULADA`; cualquier otro cambio o borrado (y todo cambio en las líneas) da 51427. Excepción (V027): el borrado se permite cuando `cli.eliminando_historial` = `si`, que fija solo `fn_historial_eliminar` en su transacción |
+| `cli.fn_receta_crear(p_atencion_id, p_lineas jsonb, ...)` | 51410, 51420 sin líneas, 51421 sin medicamento o texto largo, 51422 artículo inexistente o inactivo, 51423 sin indicaciones, 51429 cantidad. Con artículo, **copia su nombre y presentación** (F4B-3) |
+| `cli.fn_receta_anular(p_id, p_motivo, ...)`, `cli.fn_receta_listar(p_paciente_id, p_atencion_id, p_limite, p_id)` | 51424, 51425, 51426 |
+| `cli.adjunto` (V023) | Solo metadatos (F4B-11): `paciente_id`, `atencion_id` opcional, `nombre_archivo(255)`, `tipo_mime` PDF/JPEG/PNG, `tamano_bytes` 1–10 485 760, `clave` única en el almacén, `descripcion(300)`, `estado` `VIGENTE` \| `ANULADO` con motivo |
+| `cli.fn_adjunto_crear(...)`, `_anular`, `_listar` (sin la clave), `_descargar(p_id, ...)` | 51301, 51431 atención de otro paciente, 51432 tipo o nombre, 51433 tamaño; anular 51430, 51434, 51435. Descargar devuelve la clave y **registra cada descarga** (F4B-9); un anulado también se descarga |
+| `cli.fn_adjunto_abrir(p_id, p_accion, ...)` (V027) | `p_accion` `DESCARGAR` \| `VER`: registra la acción en la bitácora (CLI-04) y devuelve clave, nombre, tipo y tamaño. `fn_adjunto_descargar` la llama con `DESCARGAR` |
+| `cli.fn_historial_eliminar(p_paciente_id, p_motivo, p_nombre, ...)` (V027) | **Borrado real** (CLI-05 · `ELIMINAR`). 51301, 51441 motivo obligatorio (≤ 500), 51442 el nombre no coincide (`cfg.fn_texto_clave` de nombres + apellidos). Bloquea el paciente y sus atenciones `FOR UPDATE`; borra líneas de receta, recetas, adjuntos, atenciones y antecedentes; registra `{motivo, borrados:{antecedentes, atenciones, recetas, lineasReceta, adjuntos}}` sin contenido; devuelve los conteos y las `claves` de los archivos, que la API borra del almacén después de confirmar. No toca paciente, citas (la atendida queda sin atención ligada) ni nada fiscal o de inventario |
+| `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite)` (V024) | Eventos `ATENCION` y `RECETA` del rango, más reciente primero, con `total_filas`. Las fases 6, 7 y 9 agregan facturas, pagos, insumos, notas y constancias |
+| `cli.fn_encabezado_impresion()`, `fn_paciente_impresion` (sin RTN), `fn_medico_impresion(id, p_firma)`, `fn_alergias`, `fn_atencion_impresion` | Piezas de las impresiones. Encabezado: nombre, dirección, teléfonos, correo, **logo del login** y colores (F4B-6). `fn_atencion_impresion` trae `notas: []`, lista para la Fase 9 (F4B-12) |
+| `cli.fn_receta_imprimir(p_id, ...)` | IMP-01: 51424, 51428 (anulada no se imprime). Médico con firma (F4B-7) |
+| `cli.fn_atencion_imprimir(p_id, ...)` | IMP-02: paciente, alergias vigentes, atención, `medico` **con firma** (V026), y desde V027 `recetas` (todas por número: `{numero, estado, motivoAnulacion, lineas}`, líneas solo de las vigentes) y `adjuntos` (solo vigentes: `{nombreArchivo, tipoMime, fecha}`). "Solo la nota" es del frontend |
+| `cli.fn_expediente_imprimir(p_paciente_id, p_desde, p_hasta, ...)` | IMP-03: 51301, 51440 (rango inválido). Antecedentes, atenciones del rango con sus recetas, y adjuntos. Sin montos |
+| `seg.pantalla` | V025 habilita CLI-01 a CLI-05 |
+
+Almacén de adjuntos: `IAlmacenArchivos` en la API (`AlmacenLocal`, carpeta `Almacen:Ruta`, por omisión `almacen/`, ignorada por Git). Claves `adjuntos/yyyy/MM/<guid>.<pdf|jpg|png>`, generadas y validadas por la API. La API reconoce el tipo por el contenido (no por el nombre), guarda el archivo antes de registrarlo y lo descarta si el registro falla.
 
 ### `seg`
 
@@ -506,6 +548,43 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51319 | — (422) | La cita ya está atendida/cancelada: no se puede cambiar. | `pac.fn_cita_bloquear_programada` |
 | 51320 | — (422) | El motivo de la cancelación es obligatorio. | `pac.fn_cita_cancelar` |
 | 51321 | — (422) | Una cita de un día futuro no se puede marcar como atendida. | `pac.fn_cita_atender` |
+| 51401 | `NO_ENCONTRADO` (404) | El antecedente no existe. | `cli.fn_antecedente_editar` |
+| 51402 | — (422) | El tipo de antecedente debe ser alergia, enfermedad crónica, cirugía o medicamento. | `cli.fn_antecedente_validar` |
+| 51403 | — (422) | La descripción del antecedente es obligatoria. | `cli.fn_antecedente_validar` |
+| 51405 | — (422) | <Signo> debe ser un número / debe estar entre X y Y <unidad> / va sin decimales / admite hasta N decimales. | `cli.fn_signos_validar` |
+| 51406 | — (422) | Elija el médico que atiende. / El médico no existe o está inactivo. | `cli.fn_atencion_crear` |
+| 51407 | — (422) | Su usuario está ligado a un médico: la atención queda a su nombre. | `cli.fn_atencion_crear` |
+| 51408 | — (422) | La cita es de otro paciente. | `cli.fn_atencion_crear` |
+| 51409 | — (422) | El motivo de la consulta es obligatorio. | `cli.fn_atencion_validar_textos` |
+| 51410 | `NO_ENCONTRADO` (404) | La atención no existe. | `cli.fn_atencion_editar`, `cli.fn_receta_crear`, `cli.fn_atencion_imprimir` |
+| 51411 | — (422) | La atención solo se edita el mismo día. Para aclarar algo, use una nota aclaratoria. | `cli.fn_atencion_editar` |
+| 51412 | `NO_AUTORIZADO` (403) | Solo el médico que hizo la atención o el administrador pueden editarla. | `cli.fn_atencion_editar` |
+| 51413 | — (422) | La presión arterial lleva los dos valores: sistólica y diastólica. | `cli.fn_signos_validar` |
+| 51420 | — (422) | La receta debe tener al menos un medicamento. | `cli.fn_receta_crear` |
+| 51421 | — (422) | Línea N: escriba el medicamento o elíjalo de los artículos. / el texto es demasiado largo. | `cli.fn_receta_crear` |
+| 51422 | — (422) | Línea N: el artículo no existe o está inactivo. | `cli.fn_receta_crear` |
+| 51423 | — (422) | Línea N: escriba la dosis o las indicaciones. | `cli.fn_receta_crear` |
+| 51424 | `NO_ENCONTRADO` (404) | La receta no existe. | `cli.fn_receta_anular`, `cli.fn_receta_imprimir` |
+| 51425 | — (422) | La receta ya está anulada. | `cli.fn_receta_anular` |
+| 51426 | — (422) | El motivo de la anulación es obligatorio. | `cli.fn_receta_anular` |
+| 51427 | — (422) | La receta no se edita ni se borra; si tiene un error, anúlela y haga otra. | `cli.fn_receta_proteger` (triggers) |
+| 51428 | — (422) | La receta está anulada: no se imprime. | `cli.fn_receta_imprimir` |
+| 51429 | — (422) | Línea N: la cantidad debe ser un número entero de 1 a 9999. | `cli.fn_receta_crear` |
+| 51430 | `NO_ENCONTRADO` (404) | El adjunto no existe. | `cli.fn_adjunto_anular`, `cli.fn_adjunto_descargar` |
+| 51431 | — (422) | La atención no existe o es de otro paciente. | `cli.fn_adjunto_crear` |
+| 51432 | — (422) | El archivo debe ser PDF, JPG o PNG. / El archivo no tiene nombre. | `cli.fn_adjunto_crear` |
+| 51433 | — (422) | El archivo no puede estar vacío ni pesar más de 10 MB. | `cli.fn_adjunto_crear` |
+| 51434 | — (422) | El adjunto ya está anulado. | `cli.fn_adjunto_anular` |
+| 51435 | — (422) | El motivo de la anulación es obligatorio. | `cli.fn_adjunto_anular` |
+| 51440 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `cli.fn_expediente_imprimir` |
+| 51441 | — (422) | El motivo es obligatorio (máximo 500 caracteres). | `cli.fn_historial_eliminar` |
+| 51442 | — (422) | El nombre escrito no coincide con el del paciente. | `cli.fn_historial_eliminar` |
+
+API de la revisión 2 de la 4B: `POST /api/cli/historial/eliminar` (`[Permiso("CLI-05","ELIMINAR")]`, sin caché) y `GET /api/cli/adjuntos/{id}/ver` (CLI-04 · `VER`; `Content-Disposition: inline`, `nosniff`, `no-store`). Si un archivo no se puede borrar del almacén, la respuesta lo cuenta en `archivosNoBorrados` y el log guarda solo la clave.
+
+API del paciente en el expediente (revisión de la 4B): `GET /api/cli/pacientes?texto` y `GET /api/cli/pacientes/{id}`, solo lectura, con `[PermisoEnAlguna]`: VER en PAC-01 o en cualquier pantalla CLI; si no, 403.
+
+Errores de la API sin código (Fase 4B): el archivo del adjunto se valida en la API por su contenido (vacío, tipo, más de 10 MB) → 422, antes de guardarlo; la petición multipart tiene un tope de 12 MB. Un adjunto registrado cuyo archivo falta en el almacén → 404. Recetas sin `pacienteId` ni `atencionId`, e historial con `hasta` anterior a `desde` → 400. `uq_atencion_cita` (23505) se traduce a "Esa cita ya tiene una atención.".
 
 Errores de la API sin código (Fase 4A): el listado de citas exige `desde` y `hasta` (máximo 31 días) y la hora de la cita va sin zona horaria (hora de Honduras); si no, 400. `uq_paciente_identificacion` (23505) se traduce a mensaje de negocio.
 
@@ -515,7 +594,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 119 acciones (V027 agrega `ELIMINAR` en CLI-05). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|
@@ -526,7 +605,7 @@ Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 a
 | Expediente clínico | CLI-02 Atención | VER, CREAR, EDITAR, ANULAR, IMPRIMIR |
 | Expediente clínico | CLI-03 Recetas | VER, CREAR, ANULAR, IMPRIMIR |
 | Expediente clínico | CLI-04 Adjuntos | VER, CREAR, ANULAR |
-| Expediente clínico | CLI-05 Historial | VER, IMPRIMIR |
+| Expediente clínico | CLI-05 Historial | VER, IMPRIMIR, ELIMINAR (borrar el historial clínico) |
 | Facturación y caja | FAC-01 Facturación | VER, CREAR, RECIBO, SIN_STOCK |
 | Facturación y caja | FAC-03 Consulta y reimpresión | VER, IMPRIMIR |
 | Facturación y caja | FAC-04 Anulación | VER, ANULAR |

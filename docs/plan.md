@@ -216,6 +216,7 @@
 - **Hecho (4A):** PAC-01 y PAC-02 (V017 a V020): `pac.paciente`, `pac.cita` con restricciones de exclusión, parámetro `AGENDA_DIAS`. Detalle en `docs/database.md` y `docs/progreso.md`.
 - **Una atención no requiere cita** (F4A-10): CLI-02 atiende pacientes sin cita.
 - Cuando la atención se crea desde una cita programada, la marca `ATENDIDA` en la misma transacción. Hoy eso lo hace `pac.fn_cita_atender` a mano (F4A-8); la 4B la reutiliza o la reemplaza.
+- **Hecho (4B):** CLI-01 a CLI-05 e IMP-01 a IMP-03 (V021 a V025). `cli.fn_atencion_crear` reutiliza `pac.fn_cita_bloquear_programada` y `pac.fn_cita_atender` en su transacción. Decisiones F4B-1 a F4B-12 en `docs/progreso.md`.
 
 ---
 
@@ -254,6 +255,7 @@
 - `fac.documento` (tipo, CAI, número, fecha de Honduras, paciente opcional, nombre del cliente obligatorio, RTN, médico, atención, totales: exento, gravado 15/18, ISV 15/18, total; estado; sesión de caja nullable), `fac.documento_linea` (servicio o artículo, cantidad, precio sin ISV, descuento en monto, impuesto y porcentaje vigentes al emitir, no cobrado), `fac.documento_pago`.
 - Funciones: `fac.fn_documento_emitir` (correlativo SAR o de recibo dentro de la transacción; CAI vigente y con rango; existencia según `FACTURAR_SIN_STOCK`; movimientos `VENTA`/`CONSUMO`; egreso de líneas no cobradas; pagos = total), `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula consumos y egresos de líneas no cobradas).
 - **Requisito de la Fase 3A:** `fac.fn_documento_emitir` incrementa `cfg.cai.facturas_emitidas` en la **misma transacción** de emisión, con el CAI ya bloqueado (`FOR UPDATE`) junto con su `numero_siguiente`. Esa columna decide si CFG-02 permite corregir el CAI (51119): sin ella, un CAI con facturas se podría corregir.
+- **Requisito de la Fase 4B (eliminar historial clínico, V027):** si `fac.documento` liga una atención, la FK debe permitir que la atención se borre y el documento se conserve sin el vínculo (`ON DELETE SET NULL`, o `cli.fn_historial_eliminar` lo pone en `NULL` antes de borrar). El documento fiscal nunca se borra. Prueba: eliminar el historial de un paciente con factura ligada deja la factura intacta.
 
 ### Backend y frontend
 - Endpoints `/api/fac/documentos` (emitir, consultar con tope, anular), `/api/fac/documentos/{id}/impresion`.
@@ -285,6 +287,7 @@
 ### Base de datos
 - `egr.egreso` completo (gasto manual con proveedor, documento, comprobante adjunto; reemplazos conservados), `egr.egreso_comprobante` (historial de archivos), `egr.consumo` + `egr.consumo_linea`.
 - Funciones: `egr.fn_gasto_registrar/editar/anular`, `egr.fn_consumo_registrar/anular`.
+- **Requisito de la Fase 4B (eliminar historial clínico, V027):** igual que las facturas, un consumo (o movimiento de inventario, Fase 5/6) ligado a una atención se conserva y pierde el vínculo. Con su prueba.
 
 ### Backend y frontend
 - Endpoints `/api/egr/gastos`, `/api/egr/consumos`.
@@ -331,6 +334,7 @@
 ### Base de datos
 - `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes`).
 - `cli.nota_aclaratoria`, `cli.constancia` (constancia o incapacidad; número por secuencia; anulación con motivo).
+- **Requisito de la Fase 4B (eliminar historial clínico, V027):** las notas aclaratorias y constancias son clínicas: `cli.fn_historial_eliminar` debe borrarlas también (y contarlas en la bitácora), y su bitácora guarda solo ids, estado y motivo. Con su prueba.
 - `fac.caja_sesion`, `fac.caja_salida`, `fac.caja_cierre_detalle` (contado por forma de pago); funciones de abrir, salida (con gasto opcional, códigos `517xx`), anular salida, cerrar, corte parcial; integración con emisión y anulación de documentos (devolución de efectivo).
 
 ### Backend y frontend
@@ -367,6 +371,8 @@
 - **Limpieza de datos de prueba** con un script en `db/scripts/`, revisado, autorizado y ejecutado con el MCP; después rige "nada se borra".
 - **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
 - Revisión de logs sin datos clínicos (10.7).
+- **Hook que rechaza commits en `main`** (`.githooks/pre-commit`, Fase 4B): se desactiva al fusionar a `main`, con la autorización del usuario. En cada repo, `git config --unset core.hooksPath` antes de la fusión, y `git config core.hooksPath .githooks` al volver a `dav_cambios`. (Una fusión sin conflictos no ejecuta `pre-commit`; una con conflictos sí, al hacer el commit de la fusión.)
+- **Secuencia de recetas** (`cli.receta_numero_seq`, Fase 4B): las pruebas consumen números (se revierten, pero la secuencia no), así que la numeración tiene huecos. Antes de usar el sistema, decidir si se reinicia para que la primera receta real sea la 1 (`ALTER SEQUENCE … RESTART`, como migración y solo si `cli.receta` está vacía).
 
 ---
 

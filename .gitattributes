@@ -1,0 +1,2 @@
+# Hooks locales: siempre LF (sh no acepta CRLF)
+.githooks/* text eol=lf

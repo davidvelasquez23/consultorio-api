@@ -8,7 +8,7 @@ namespace Consultorio.Tests.Unitarias;
 
 /// <summary>
 /// Regla: la API valida el permiso en cada endpoint. Cada acción declara exactamente uno de:
-/// [Permiso], [CualquierUsuario] o [AllowAnonymous] (en el método o en su controlador).
+/// [Permiso], [PermisoEnAlguna], [CualquierUsuario] o [AllowAnonymous] (en el método o en su controlador).
 /// </summary>
 public sealed class EndpointsTests
 {
@@ -31,7 +31,7 @@ public sealed class EndpointsTests
     public void Cada_endpoint_declara_su_permiso_o_que_es_publico()
     {
         var problemas = Endpoints()
-            .Select(m => (m, n: new[] { Tiene<PermisoAttribute>(m), Tiene<CualquierUsuarioAttribute>(m), Tiene<AllowAnonymousAttribute>(m) }.Count(x => x)))
+            .Select(m => (m, n: new[] { Tiene<PermisoAttribute>(m), Tiene<PermisoEnAlgunaAttribute>(m), Tiene<CualquierUsuarioAttribute>(m), Tiene<AllowAnonymousAttribute>(m) }.Count(x => x)))
             .Where(x => x.n != 1)
             .Select(x => $"{x.m.DeclaringType!.Name}.{x.m.Name}: {(x.n == 0 ? "sin declarar" : "más de una declaración")}")
             .ToList();

@@ -85,6 +85,20 @@ public sealed class CachePermisosTests
     }
 
     [Fact]
+    public async Task ELIMINAR_siempre_consulta_la_base_sin_cache()
+    {
+        var (servicio, repo, _) = Crear();
+        repo.EnBase.Add(("CLI-05", "ELIMINAR"));
+
+        Assert.True(await servicio.TieneAsync(1, "CLI-05", "ELIMINAR"));
+        repo.EnBase.Remove(("CLI-05", "ELIMINAR"));
+        Assert.False(await servicio.TieneAsync(1, "CLI-05", "ELIMINAR"));
+
+        Assert.Equal(2, repo.ConsultasDirectas);
+        Assert.Equal(0, repo.CargasDelRol);
+    }
+
+    [Fact]
     public async Task Invalidar_el_rol_recarga_de_inmediato_y_no_toca_otros_roles()
     {
         var (servicio, repo, _) = Crear();
