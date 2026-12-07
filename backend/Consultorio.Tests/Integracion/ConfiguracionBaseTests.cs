@@ -23,12 +23,14 @@ public sealed class ConfiguracionBaseTests
 
     private const string CrearCai =
         """
-        SELECT cfg.fn_cai_crear(@cai, @est, '001', '01', @inicial, @final,
+        SELECT cfg.fn_cai_crear(@suc, @cai, @est, '001', '01', @inicial, @final,
                                 (cfg.fn_ahora()::date + @dias), NULL, NULL)
         """;
 
-    private static Task<int> CrearCaiAsync(DbPrueba db, string est, int inicial, int final, int dias = 60, string? cai = null) =>
-        db.ScalarAsync<int>(CrearCai, new { cai = cai ?? CaiAleatorio(), est, inicial, final, dias });
+    /// <summary>CAI en la sucursal de prueba con ese establecimiento (el CAI lleva el de su sucursal).</summary>
+    private static async Task<int> CrearCaiAsync(DbPrueba db, string est, int inicial, int final, int dias = 60, string? cai = null) =>
+        await db.ScalarAsync<int>(CrearCai,
+            new { suc = await db.SucursalConEstablecimientoAsync(est), cai = cai ?? CaiAleatorio(), est, inicial, final, dias });
 
     // ---------- Formatos ----------
 
@@ -60,7 +62,8 @@ public sealed class ConfiguracionBaseTests
         Assert.Equal([(primero, false), (segundo, true)], filas.Select(f => (f.Id, f.Activo)));
         Assert.Equal(cai.ToUpperInvariant(), filas[1].Cai);
         Assert.Equal(101, filas[1].Siguiente); // arranca en el inicial
-        Assert.Equal(1, await db.ScalarAsync<long>("SELECT count(*) FROM cfg.cai WHERE activo"));
+        Assert.Equal(1, await db.ScalarAsync<long>("SELECT count(*) FROM cfg.cai WHERE activo AND sucursal_id = @suc",
+            new { suc = await db.SucursalConEstablecimientoAsync(est) }));
         Assert.Equal(1, await db.ScalarAsync<long>(
             "SELECT count(*) FROM seg.bitacora WHERE pantalla_codigo = 'CFG-02' AND accion = 'CREAR' AND entidad_id = @segundo",
             new { segundo }));
@@ -79,8 +82,8 @@ public sealed class ConfiguracionBaseTests
 
         // Otro punto de emisión: el mismo rango sí se permite
         await db.ExecuteAsync(
-            "SELECT cfg.fn_cai_crear(@cai, @est, '002', '01', 1, 100, cfg.fn_ahora()::date + 30, NULL, NULL)",
-            new { cai = CaiAleatorio(), est });
+            "SELECT cfg.fn_cai_crear(@suc, @cai, @est, '002', '01', 1, 100, cfg.fn_ahora()::date + 30, NULL, NULL)",
+            new { suc = await db.SucursalConEstablecimientoAsync(est), cai = CaiAleatorio(), est });
     }
 
     [Theory]
@@ -103,8 +106,8 @@ public sealed class ConfiguracionBaseTests
         Assert.Equal("51107", (await Assert.ThrowsAsync<PostgresException>(() => CrearCaiAsync(db, est, 10, 5))).SqlState);
         Assert.Equal("51109", (await Assert.ThrowsAsync<PostgresException>(() => CrearCaiAsync(db, est, 1, 5, dias: -1))).SqlState);
         Assert.Equal("51106", (await FallaAsync(db,
-            "SELECT cfg.fn_cai_crear(@cai, '1', '001', '01', 1, 5, cfg.fn_ahora()::date, NULL, NULL)",
-            new { cai = CaiAleatorio() })).SqlState);
+            "SELECT cfg.fn_cai_crear(@suc, @cai, '1', '001', '01', 1, 5, cfg.fn_ahora()::date, NULL, NULL)",
+            new { suc = await db.SucursalConEstablecimientoAsync(est), cai = CaiAleatorio() })).SqlState);
         // Fecha límite hoy sí se permite
         await CrearCaiAsync(db, est, 1, 5, dias: 0);
     }
@@ -118,27 +121,28 @@ public sealed class ConfiguracionBaseTests
         var activo = await CrearCaiAsync(db, est, 101, 200);
         const string corregir =
             """
-            SELECT cfg.fn_cai_corregir(@id, @cai, @est, '001', '01', @inicial, 300, @siguiente,
+            SELECT cfg.fn_cai_corregir(@suc, @id, @cai, @est, '001', '01', @inicial, 300, @siguiente,
                                        cfg.fn_ahora()::date + 10, NULL, NULL)
             """;
+        var suc = await db.SucursalConEstablecimientoAsync(est);
 
         // El inactivo no se corrige
         Assert.Equal("51118", (await FallaAsync(db, corregir,
-            new { id = anterior, cai = CaiAleatorio(), est, inicial = 1, siguiente = 1 })).SqlState);
+            new { suc, id = anterior, cai = CaiAleatorio(), est, inicial = 1, siguiente = 1 })).SqlState);
 
         // El activo sí: rango y número siguiente dentro del rango
-        await db.ExecuteAsync(corregir, new { id = activo, cai = CaiAleatorio(), est, inicial = 101, siguiente = 150 });
+        await db.ExecuteAsync(corregir, new { suc, id = activo, cai = CaiAleatorio(), est, inicial = 101, siguiente = 150 });
         Assert.Equal((300, 150), await db.QueryFirstOrDefaultAsync<(int, int)>(
             "SELECT rango_final, numero_siguiente FROM cfg.cai WHERE cai_id = @activo", new { activo }));
 
         // Número siguiente fuera del rango
         Assert.Equal("51108", (await FallaAsync(db, corregir,
-            new { id = activo, cai = CaiAleatorio(), est, inicial = 101, siguiente = 99 })).SqlState);
+            new { suc, id = activo, cai = CaiAleatorio(), est, inicial = 101, siguiente = 99 })).SqlState);
 
         // Con facturas emitidas ya no (la emisión de la Fase 6 sube este contador)
         await db.ExecuteAsync("UPDATE cfg.cai SET facturas_emitidas = 1 WHERE cai_id = @activo", new { activo });
         Assert.Equal("51119", (await FallaAsync(db, corregir,
-            new { id = activo, cai = CaiAleatorio(), est, inicial = 101, siguiente = 150 })).SqlState);
+            new { suc, id = activo, cai = CaiAleatorio(), est, inicial = 101, siguiente = 150 })).SqlState);
     }
 
     [Fact]
@@ -150,8 +154,8 @@ public sealed class ConfiguracionBaseTests
         var activo = await CrearCaiAsync(db, est, 101, 200);
 
         var ex = await FallaAsync(db,
-            "SELECT cfg.fn_cai_corregir(@activo, @cai, @est, '001', '01', 50, 200, 101, cfg.fn_ahora()::date + 10, NULL, NULL)",
-            new { activo, cai = CaiAleatorio(), est });
+            "SELECT cfg.fn_cai_corregir(@suc, @activo, @cai, @est, '001', '01', 50, 200, 101, cfg.fn_ahora()::date + 10, NULL, NULL)",
+            new { suc = await db.SucursalConEstablecimientoAsync(est), activo, cai = CaiAleatorio(), est });
 
         Assert.Equal("51115", ex.SqlState);
     }
@@ -183,7 +187,8 @@ public sealed class ConfiguracionBaseTests
             "SELECT count(*) FROM seg.bitacora WHERE pantalla_codigo = 'CFG-03' AND entidad_id = @recibo AND direccion_ip = '10.0.0.1'",
             new { recibo }));
         Assert.Equal($"RX-{actual + 10:000000}", await db.ScalarAsync<string>(
-            "SELECT proximo_numero FROM cfg.fn_tipo_documento_listar() WHERE codigo = 'RECIBO'"));
+            "SELECT proximo_numero FROM cfg.fn_tipo_documento_listar(@suc) WHERE codigo = 'RECIBO'",
+            new { suc = await db.SucursalPrincipalAsync() }));
     }
 
     [Fact]
@@ -206,9 +211,61 @@ public sealed class ConfiguracionBaseTests
         await using var db = await DbPrueba.AbrirAsync();
         var est = EstablecimientoPrueba();
         await CrearCaiAsync(db, est, 501, 600);
+        var suc = await db.SucursalConEstablecimientoAsync(est);
 
         Assert.Equal($"{est}-001-01-00000501", await db.ScalarAsync<string>(
-            "SELECT proximo_numero FROM cfg.fn_tipo_documento_listar() WHERE codigo = 'FACTURA'"));
+            "SELECT proximo_numero FROM cfg.fn_tipo_documento_listar(@suc) WHERE codigo = 'FACTURA'", new { suc }));
+        // Otra sucursal sin CAI no tiene número de factura; el recibo es una sola serie para todas
+        var otra = await db.CrearSucursalAsync();
+        Assert.Null(await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT proximo_numero FROM cfg.fn_tipo_documento_listar(@otra) WHERE codigo = 'FACTURA'", new { otra }));
+        Assert.Equal(
+            await db.ScalarAsync<string>("SELECT proximo_numero FROM cfg.fn_tipo_documento_listar(@suc) WHERE codigo = 'RECIBO'", new { suc }),
+            await db.ScalarAsync<string>("SELECT proximo_numero FROM cfg.fn_tipo_documento_listar(@otra) WHERE codigo = 'RECIBO'", new { otra }));
+    }
+
+    // ---------- CAI por sucursal (Fase 4C) ----------
+
+    [Fact]
+    public async Task Cada_sucursal_tiene_su_CAI_activo_con_su_establecimiento()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var estA = EstablecimientoPrueba();
+        string estB;
+        do estB = EstablecimientoPrueba(); while (estB == estA);
+        var a = await CrearCaiAsync(db, estA, 1, 100);
+        var b = await CrearCaiAsync(db, estB, 1, 100);
+
+        // Registrar un CAI en B no inactiva el de A
+        Assert.Equal([(a, true), (b, true)], await db.QueryAsync<(int, bool)>(
+            "SELECT cai_id, activo FROM cfg.cai WHERE cai_id IN (@a, @b) ORDER BY cai_id", new { a, b }));
+
+        // El establecimiento del CAI es el de su sucursal
+        var ex = await FallaAsync(db,
+            "SELECT cfg.fn_cai_crear(@suc, @cai, @est, '001', '01', 101, 105, cfg.fn_ahora()::date, NULL, NULL)",
+            new { suc = await db.SucursalConEstablecimientoAsync(estA), cai = CaiAleatorio(), est = estB });
+        Assert.Equal("51124", ex.SqlState);
+
+        // Desde otra sucursal, el CAI de A no existe: no se corrige
+        ex = await FallaAsync(db,
+            "SELECT cfg.fn_cai_corregir(@suc, @a, @cai, @est, '001', '01', 1, 100, 1, cfg.fn_ahora()::date + 10, NULL, NULL)",
+            new { suc = await db.SucursalConEstablecimientoAsync(estB), a, cai = CaiAleatorio(), est = estA });
+        Assert.Equal("51117", ex.SqlState);
+
+        // Cada sucursal lista solo sus CAI
+        Assert.Equal([a], await db.QueryAsync<int>("SELECT cai_id FROM cfg.fn_cai_listar(@suc, 100)",
+            new { suc = await db.SucursalConEstablecimientoAsync(estA) }));
+    }
+
+    [Fact]
+    public async Task No_se_registra_un_CAI_en_una_sucursal_inactiva()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var est = EstablecimientoPrueba();
+        var suc = await db.SucursalConEstablecimientoAsync(est);
+        await db.ExecuteAsync("UPDATE cfg.sucursal SET activo = false WHERE sucursal_id = @suc", new { suc });
+
+        Assert.Equal("51139", (await Assert.ThrowsAsync<PostgresException>(() => CrearCaiAsync(db, est, 1, 10))).SqlState);
     }
 
     // ---------- Parámetros ----------

@@ -36,7 +36,7 @@ public sealed class ClinicaBaseTests
     }
 
     private const string CrearAtencion =
-        "SELECT cli.fn_atencion_crear(@paciente, @medico, @cita, @motivo, @signos::jsonb, NULL, NULL, NULL, @usuario, NULL)";
+        "SELECT cli.fn_atencion_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, @cita, @motivo, @signos::jsonb, NULL, NULL, NULL, @usuario, NULL)";
 
     private static object Atencion(int paciente, int? medico, int? usuario, int? cita = null, string motivo = "Control",
         string? signos = null) =>
@@ -50,8 +50,8 @@ public sealed class ClinicaBaseTests
     private static Task<int> CitaAsync(DbPrueba db, int paciente, int medico, DateTime inicio, string estado = "PROGRAMADA") =>
         db.ScalarAsync<int>(
             """
-            INSERT INTO pac.cita (paciente_id, medico_id, inicio, fin, estado, motivo_cancelacion)
-            VALUES (@paciente, @medico, @inicio, @fin, @estado, CASE WHEN @estado = 'CANCELADA' THEN 'Prueba' END)
+            INSERT INTO pac.cita (sucursal_id, paciente_id, medico_id, inicio, fin, estado, motivo_cancelacion)
+            VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, @inicio, @fin, @estado, CASE WHEN @estado = 'CANCELADA' THEN 'Prueba' END)
             RETURNING cita_id
             """,
             new { paciente, medico, inicio, fin = inicio.AddMinutes(30), estado });
@@ -326,7 +326,7 @@ public sealed class ClinicaBaseTests
         var paciente = await PacienteAsync(db);
         var otro = await PacienteAsync(db);
         var atencion = await AtencionAsync(db, paciente, await MedicoAsync(db), null);
-        const string Crear = "SELECT cli.fn_adjunto_crear(@paciente, @atencion, 'lab.pdf', @tipo, @tamano, @clave, NULL, NULL, NULL)";
+        const string Crear = "SELECT cli.fn_adjunto_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @atencion, 'lab.pdf', @tipo, @tamano, @clave, NULL, NULL, NULL)";
         object Datos(int p, int? a = null, string tipo = "application/pdf", int tamano = 1000) =>
             new { paciente = p, atencion = a, tipo, tamano, clave = "adjuntos/2026/12/" + Guid.NewGuid().ToString("N") + ".pdf" };
 
@@ -381,12 +381,12 @@ public sealed class ClinicaBaseTests
         var ant = await db.ScalarAsync<int>("SELECT cli.fn_antecedente_crear(@paciente, 'ALERGIA', @secreto, @secreto, NULL, NULL)",
             new { paciente, secreto });
         var atencion = await db.ScalarAsync<int>(
-            "SELECT cli.fn_atencion_crear(@paciente, @medico, NULL, @secreto, NULL, @secreto, @secreto, @secreto, NULL, NULL)",
+            "SELECT cli.fn_atencion_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, NULL, @secreto, NULL, @secreto, @secreto, @secreto, NULL, NULL)",
             new { paciente, medico = await MedicoAsync(db), secreto });
         var receta = await RecetaAsync(db, atencion, $$"""[{"medicamento":"{{secreto}}","indicaciones":"{{secreto}}"}]""");
         await db.ExecuteAsync("SELECT cli.fn_receta_anular(@receta, 'Dosis equivocada', NULL, NULL)", new { receta });
         var adjunto = await db.ScalarAsync<int>(
-            "SELECT cli.fn_adjunto_crear(@paciente, NULL, @nombre, 'application/pdf', 10, @clave, @secreto, NULL, NULL)",
+            "SELECT cli.fn_adjunto_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, NULL, @nombre, 'application/pdf', 10, @clave, @secreto, NULL, NULL)",
             new { paciente, nombre = secreto + ".pdf", clave = $"adjuntos/2026/12/{Guid.NewGuid():N}.pdf", secreto });
         await db.ExecuteAsync("SELECT * FROM cli.fn_adjunto_abrir(@adjunto, 'VER', NULL, NULL)", new { adjunto });
         await db.ExecuteAsync("SELECT * FROM cli.fn_adjunto_descargar(@adjunto, NULL, NULL)", new { adjunto });
@@ -428,7 +428,7 @@ public sealed class ClinicaBaseTests
         await db.ExecuteAsync("SELECT cli.fn_receta_anular(@anulada, 'Error', NULL, NULL)", new { anulada });
         await db.ExecuteAsync("SELECT cli.fn_antecedente_crear(@paciente, 'CRONICA', 'Diabetes', NULL, NULL, NULL)", new { paciente });
         var clave = $"adjuntos/2026/12/{Guid.NewGuid():N}.pdf";
-        await db.ExecuteAsync("SELECT cli.fn_adjunto_crear(@paciente, @atencion, 'lab.pdf', 'application/pdf', 10, @clave, NULL, NULL, NULL)",
+        await db.ExecuteAsync("SELECT cli.fn_adjunto_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @atencion, 'lab.pdf', 'application/pdf', 10, @clave, NULL, NULL, NULL)",
             new { paciente, atencion, clave });
         var atencionOtro = await AtencionAsync(db, otro, medico, null);
 

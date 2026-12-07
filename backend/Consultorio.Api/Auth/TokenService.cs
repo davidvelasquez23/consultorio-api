@@ -13,18 +13,22 @@ public static class ClaimsConsultorio
     public const string RolId = "rid";
     public const string Rol = "rol";
     public const string VersionSesion = "ver";
+    /// <summary>Sucursal activa de la sesión (Fase 4C). La API la verifica en la base en cada petición.</summary>
+    public const string Sucursal = "suc";
 }
 
 public interface ITokenService
 {
-    (string Token, DateTime ExpiraEn) Generar(int usuarioId, string nombreUsuario, int rolId, string rol, int versionSesion);
+    (string Token, DateTime ExpiraEn) Generar(int usuarioId, string nombreUsuario, int rolId, string rol, int versionSesion,
+        int sucursalId);
 }
 
 public sealed class TokenService(IOptions<JwtOptions> opciones, TimeProvider reloj) : ITokenService
 {
     private readonly JwtOptions _opt = opciones.Value;
 
-    public (string Token, DateTime ExpiraEn) Generar(int usuarioId, string nombreUsuario, int rolId, string rol, int versionSesion)
+    public (string Token, DateTime ExpiraEn) Generar(int usuarioId, string nombreUsuario, int rolId, string rol, int versionSesion,
+        int sucursalId)
     {
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var expira = ahora.AddHours(_opt.HorasExpiracion);
@@ -45,7 +49,8 @@ public sealed class TokenService(IOptions<JwtOptions> opciones, TimeProvider rel
                 new Claim(ClaimsConsultorio.NombreUsuario, nombreUsuario),
                 new Claim(ClaimsConsultorio.RolId, rolId.ToString()),
                 new Claim(ClaimsConsultorio.Rol, rol),
-                new Claim(ClaimsConsultorio.VersionSesion, versionSesion.ToString())
+                new Claim(ClaimsConsultorio.VersionSesion, versionSesion.ToString()),
+                new Claim(ClaimsConsultorio.Sucursal, sucursalId.ToString())
             ])
         };
 

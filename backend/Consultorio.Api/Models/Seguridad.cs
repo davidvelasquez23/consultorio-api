@@ -47,6 +47,15 @@ public static class CodigosSeguridad
     public const string BitacoraLoginBloqueado = "LOGIN_BLOQUEADO";
 }
 
+/// <summary>Fila de seg.fn_usuario_sucursales: sucursal en que puede trabajar el usuario.</summary>
+public sealed class SucursalUsuarioFila
+{
+    public int SucursalId { get; init; }
+    public string Codigo { get; init; } = "";
+    public string Nombre { get; init; } = "";
+    public bool Ultima { get; init; }
+}
+
 /// <summary>Fila de seg.fn_sesion_obtener.</summary>
 public sealed class SesionDb
 {

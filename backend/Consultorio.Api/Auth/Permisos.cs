@@ -23,9 +23,10 @@ public static class Acciones
 
 /// <summary>
 /// Datos de la sesión verificados en la base en cada petición (seg.fn_sesion_obtener).
-/// El rol sale de la base, no del token.
+/// El rol sale de la base, no del token. La sucursal sale del token y la base verifica que siga
+/// asignada al usuario y activa (Fase 4C).
 /// </summary>
-public sealed record SesionActual(int UsuarioId, int RolId, bool DebeCambiarContrasena, bool EsAdministrador)
+public sealed record SesionActual(int UsuarioId, int RolId, bool DebeCambiarContrasena, bool EsAdministrador, int SucursalId)
 {
     private const string Clave = "consultorio.sesion";
 

@@ -19,6 +19,8 @@ public sealed class UsuarioDto
     /// <summary>Médico ligado (MNT-01), si hay.</summary>
     public int? MedicoId { get; init; }
     public string? Medico { get; init; }
+    /// <summary>Sucursales asignadas y activas (Fase 4C). El administrador tiene todas sin asignarlas.</summary>
+    public IReadOnlyList<int> SucursalIds { get; init; } = [];
 }
 
 public sealed class UsuarioCrearRequest
@@ -42,6 +44,12 @@ public sealed class UsuarioCrearRequest
     /// <summary>Médico ligado (opcional). Un médico se liga a un solo usuario y debe estar activo.</summary>
     [Range(1, int.MaxValue, ErrorMessage = "El médico no es válido.")]
     public int? MedicoId { get; init; }
+
+    /// <summary>
+    /// Sucursales del usuario (Fase 4C). Sin enviarlas, con una sola sucursal activa se asigna esa; con varias
+    /// hay que elegir al menos una (51013).
+    /// </summary>
+    public int[]? SucursalIds { get; init; }
 }
 
 public sealed class UsuarioEditarRequest
@@ -60,6 +68,12 @@ public sealed class UsuarioEditarRequest
     /// <summary>Médico ligado (opcional). Un médico se liga a un solo usuario y debe estar activo.</summary>
     [Range(1, int.MaxValue, ErrorMessage = "El médico no es válido.")]
     public int? MedicoId { get; init; }
+
+    /// <summary>
+    /// Sucursales del usuario (Fase 4C). Sin enviarlas, con una sola sucursal activa se asigna esa; con varias
+    /// hay que elegir al menos una (51013).
+    /// </summary>
+    public int[]? SucursalIds { get; init; }
 }
 
 public sealed class EstadoRequest

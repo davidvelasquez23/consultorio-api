@@ -167,6 +167,8 @@ public sealed class AgendaService(IPacientesRepository repositorio, ICatalogosRe
         DuracionMinutos = (int)(f.Fin - f.Inicio).TotalMinutes,
         Motivo = f.Motivo,
         Estado = f.Estado,
-        MotivoCancelacion = f.MotivoCancelacion
+        MotivoCancelacion = f.MotivoCancelacion,
+        SucursalId = f.SucursalId,
+        Sucursal = f.SucursalNombre
     };
 }

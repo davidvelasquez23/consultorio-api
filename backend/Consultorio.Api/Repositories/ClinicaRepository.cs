@@ -43,7 +43,7 @@ public interface IClinicaRepository
     Task<string> ImprimirExpedienteAsync(int pacienteId, DateTime desde, DateTime hasta, int usuarioAccionId, string? ip);
 }
 
-public sealed class ClinicaRepository(IDb db) : IClinicaRepository
+public sealed class ClinicaRepository(IDb db, ISucursalSesion sesion) : IClinicaRepository
 {
     // ---------- CLI-01 ----------
 
@@ -74,11 +74,12 @@ public sealed class ClinicaRepository(IDb db) : IClinicaRepository
     public async Task<int> CrearAtencionAsync(AtencionCrearRequest r, int usuarioAccionId, string? ip) =>
         await db.QueryFirstOrDefaultAsync<int>(
             """
-            SELECT cli.fn_atencion_crear(@PacienteId, @MedicoId, @CitaId, @Motivo, @signos::jsonb, @Examen, @Diagnostico,
-                                         @Tratamiento, @usuarioAccionId, @ip)
+            SELECT cli.fn_atencion_crear(@sucursalId, @PacienteId, @MedicoId, @CitaId, @Motivo, @signos::jsonb, @Examen,
+                                         @Diagnostico, @Tratamiento, @usuarioAccionId, @ip)
             """,
             new
             {
+                sucursalId = sesion.Requerida(),
                 r.PacienteId, r.MedicoId, r.CitaId, r.Motivo, signos = SignosJson(r.Signos), r.Examen, r.Diagnostico,
                 r.Tratamiento, usuarioAccionId, ip
             });
@@ -138,10 +139,10 @@ public sealed class ClinicaRepository(IDb db) : IClinicaRepository
         string clave, string? descripcion, int usuarioAccionId, string? ip) =>
         await db.QueryFirstOrDefaultAsync<int>(
             """
-            SELECT cli.fn_adjunto_crear(@pacienteId, @atencionId, @nombreArchivo, @tipoMime, @tamanoBytes, @clave, @descripcion,
-                                        @usuarioAccionId, @ip)
+            SELECT cli.fn_adjunto_crear(@sucursalId, @pacienteId, @atencionId, @nombreArchivo, @tipoMime, @tamanoBytes, @clave,
+                                        @descripcion, @usuarioAccionId, @ip)
             """,
-            new { pacienteId, atencionId, nombreArchivo, tipoMime, tamanoBytes, clave, descripcion, usuarioAccionId, ip });
+            new { sucursalId = sesion.Requerida(), pacienteId, atencionId, nombreArchivo, tipoMime, tamanoBytes, clave, descripcion, usuarioAccionId, ip });
 
     public Task AnularAdjuntoAsync(int id, string motivo, int usuarioAccionId, string? ip) =>
         db.ExecuteAsync("SELECT cli.fn_adjunto_anular(@id, @motivo, @usuarioAccionId, @ip)", new { id, motivo, usuarioAccionId, ip });

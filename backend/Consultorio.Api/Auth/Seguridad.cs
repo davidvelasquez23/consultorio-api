@@ -13,7 +13,8 @@ namespace Consultorio.Api.Auth;
 /// JWT, autorización y límite de peticiones del login.
 /// - Todo endpoint exige token salvo los marcados con [AllowAnonymous].
 /// - En cada petición con token se verifica en la base que el usuario y el rol sigan activos y
-///   que la versión de sesión del token sea la vigente (seg.fn_sesion_obtener). El rol y si debe
+///   que la versión de sesión del token sea la vigente, y que su sucursal siga asignada y activa
+///   (seg.fn_sesion_obtener). El rol y si debe
 ///   cambiar la contraseña se toman de la base (<see cref="SesionActual"/>), no del token.
 /// </summary>
 public static class Seguridad
@@ -64,21 +65,22 @@ public static class Seguridad
                     {
                         var principal = ctx.Principal!;
                         if (!int.TryParse(principal.FindFirst(ClaimsConsultorio.UsuarioId)?.Value, out var usuarioId) ||
-                            !int.TryParse(principal.FindFirst(ClaimsConsultorio.VersionSesion)?.Value, out var version))
+                            !int.TryParse(principal.FindFirst(ClaimsConsultorio.VersionSesion)?.Value, out var version) ||
+                            !int.TryParse(principal.FindFirst(ClaimsConsultorio.Sucursal)?.Value, out var sucursalId))
                         {
-                            ctx.Fail("Token sin usuario o sin versión de sesión.");
+                            ctx.Fail("Token sin usuario, sin versión de sesión o sin sucursal.");
                             return;
                         }
 
                         var usuarios = ctx.HttpContext.RequestServices.GetRequiredService<IUsuarioRepository>();
-                        var sesion = await usuarios.ObtenerSesionAsync(usuarioId, version);
+                        var sesion = await usuarios.ObtenerSesionAsync(usuarioId, version, sucursalId);
                         if (sesion is not { Valida: true })
                         {
                             ctx.Fail("Sesión no vigente.");
                             return;
                         }
 
-                        new SesionActual(usuarioId, sesion.RolId, sesion.DebeCambiarContrasena, sesion.EsAdministrador)
+                        new SesionActual(usuarioId, sesion.RolId, sesion.DebeCambiarContrasena, sesion.EsAdministrador, sucursalId)
                             .Guardar(ctx.HttpContext);
                     },
                     OnChallenge = async ctx =>

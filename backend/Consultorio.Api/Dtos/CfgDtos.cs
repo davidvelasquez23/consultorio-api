@@ -169,3 +169,51 @@ public sealed class ParametrosGuardarRequest
     [Required(ErrorMessage = "Debe enviar la lista de parámetros.")]
     public List<ParametroValorDto> Parametros { get; init; } = [];
 }
+
+// ---------- CFG-06 Sucursales ----------
+
+public sealed class SucursalDto
+{
+    public int SucursalId { get; init; }
+    public string Codigo { get; init; } = "";
+    public string Nombre { get; init; } = "";
+    public string? Direccion { get; init; }
+    public string? Telefono { get; init; }
+    /// <summary>Establecimiento SAR: el de los CAI de la sucursal.</summary>
+    public string Establecimiento { get; init; } = "";
+    public bool Activo { get; init; }
+    /// <summary>Con CAI registrados el establecimiento ya no cambia.</summary>
+    public bool TieneCai { get; init; }
+    /// <summary>Usuarios activos asignados (sin contar a los administradores, que las tienen todas).</summary>
+    public int Usuarios { get; init; }
+}
+
+public sealed class SucursalGuardarRequest
+{
+    [Required(ErrorMessage = "El código es obligatorio.")]
+    [RegularExpression("^\\s*[A-Za-z0-9]{2,10}\\s*$", ErrorMessage = "El código lleva de 2 a 10 letras o números, sin espacios.")]
+    public string Codigo { get; init; } = "";
+
+    [Required(ErrorMessage = "El nombre es obligatorio.")]
+    [StringLength(100, ErrorMessage = "El nombre no puede tener más de 100 caracteres.")]
+    public string Nombre { get; init; } = "";
+
+    [StringLength(300, ErrorMessage = "La dirección no puede tener más de 300 caracteres.")]
+    public string? Direccion { get; init; }
+
+    [StringLength(100, ErrorMessage = "El teléfono no puede tener más de 100 caracteres.")]
+    public string? Telefono { get; init; }
+
+    [Required(ErrorMessage = "El establecimiento es obligatorio.")]
+    [RegularExpression("^[0-9]{3}$", ErrorMessage = "El establecimiento SAR lleva 3 dígitos.")]
+    public string Establecimiento { get; init; } = "";
+}
+
+/// <summary>La sucursal de la sesión, para CFG-02: el CAI lleva su establecimiento.</summary>
+public sealed class SucursalSesionDto
+{
+    public int SucursalId { get; init; }
+    public string Codigo { get; init; } = "";
+    public string Nombre { get; init; } = "";
+    public string Establecimiento { get; init; } = "";
+}

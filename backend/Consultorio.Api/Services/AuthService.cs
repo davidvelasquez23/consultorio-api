@@ -10,8 +10,9 @@ namespace Consultorio.Api.Services;
 public interface IAuthService
 {
     Task<LoginResponse> LoginAsync(LoginRequest request, string? direccionIp);
-    Task<UsuarioActualDto> ObtenerActualAsync(int usuarioId);
-    Task<LoginResponse> CambiarContrasenaAsync(int usuarioId, CambiarContrasenaRequest request, string? direccionIp);
+    Task<UsuarioActualDto> ObtenerActualAsync(int usuarioId, int sucursalId);
+    Task<LoginResponse> CambiarContrasenaAsync(int usuarioId, int sucursalId, CambiarContrasenaRequest request, string? direccionIp);
+    Task<LoginResponse> CambiarSucursalAsync(int usuarioId, int versionSesion, CambiarSucursalRequest request, string? direccionIp);
 }
 
 /// <summary>
@@ -22,6 +23,8 @@ public interface IAuthService
 /// - Login exitoso: la base reinicia el contador.
 /// - Usuario o rol inactivo: solo se informa si la contraseña es correcta (403).
 /// - Todo queda en la bitácora: LOGIN, LOGIN_FALLIDO, LOGIN_BLOQUEADO.
+/// - Sucursal (Fase 4C): con una sola entra directo; con varias y sin elegir, responde la lista (sin token ni
+///   LOGIN en la bitácora) y el cliente repite el login con una; sin ninguna activa no entra (51016).
 /// </summary>
 public sealed class AuthService(IUsuarioRepository usuarios, IContrasenaHasher hasher, ITokenService tokens) : IAuthService
 {
@@ -84,25 +87,50 @@ public sealed class AuthService(IUsuarioRepository usuarios, IContrasenaHasher h
                 StatusCodes.Status403Forbidden);
         }
 
-        // 5. Login exitoso (la base reinicia el contador; si otra petición bloqueó la cuenta, lanza 51002)
-        await usuarios.RegistrarExitoAsync(usuario.UsuarioId, direccionIp);
+        // 5. Sucursal: la elegida (debe estar permitida: 51015), la única, o pedir que elija
+        var sucursalId = await usuarios.ResolverSucursalLoginAsync(usuario.UsuarioId, request.SucursalId);
+        if (sucursalId is null)
+            return new LoginResponse
+            {
+                RequiereSucursal = true,
+                Sucursales = (await usuarios.SucursalesAsync(usuario.UsuarioId)).Select(Mapear).ToList()
+            };
+
+        // 6. Login exitoso (la base reinicia el contador; si otra petición bloqueó la cuenta, lanza 51002)
+        await usuarios.RegistrarExitoAsync(usuario.UsuarioId, sucursalId.Value, direccionIp);
         var (token, expira) = tokens.Generar(usuario.UsuarioId, usuario.NombreUsuario, usuario.RolId,
-            usuario.RolNombre, usuario.VersionSesion);
+            usuario.RolNombre, usuario.VersionSesion, sucursalId.Value);
 
         return new LoginResponse
         {
             Token = token,
             ExpiraEn = expira,
-            Usuario = await ObtenerActualAsync(usuario.UsuarioId)
+            Usuario = await ObtenerActualAsync(usuario.UsuarioId, sucursalId.Value)
         };
     }
 
-    public async Task<UsuarioActualDto> ObtenerActualAsync(int usuarioId)
+    /// <summary>
+    /// Cambia la sucursal de la sesión sin cerrarla: token nuevo con la misma versión de sesión
+    /// (los demás tokens siguen valiendo). Queda en la bitácora (CAMBIAR_SUCURSAL).
+    /// </summary>
+    public async Task<LoginResponse> CambiarSucursalAsync(int usuarioId, int versionSesion, CambiarSucursalRequest request,
+        string? direccionIp)
+    {
+        await usuarios.CambiarSucursalAsync(usuarioId, request.SucursalId, direccionIp);
+        var u = await ObtenerActualAsync(usuarioId, request.SucursalId);
+        var (token, expira) = tokens.Generar(u.UsuarioId, u.NombreUsuario, u.RolId, u.Rol, versionSesion, request.SucursalId);
+        return new LoginResponse { Token = token, ExpiraEn = expira, Usuario = u };
+    }
+
+    public async Task<UsuarioActualDto> ObtenerActualAsync(int usuarioId, int sucursalId)
     {
         var u = await usuarios.ObtenerActualAsync(usuarioId)
                 ?? throw new ReglaNegocioException("El usuario no existe.", StatusCodes.Status404NotFound);
+        var sucursales = (await usuarios.SucursalesAsync(usuarioId)).Select(Mapear).ToList();
         return new UsuarioActualDto
         {
+            Sucursal = sucursales.FirstOrDefault(s => s.SucursalId == sucursalId),
+            Sucursales = sucursales,
             UsuarioId = u.UsuarioId,
             NombreUsuario = u.NombreUsuario,
             NombreCompleto = u.NombreCompleto,
@@ -119,7 +147,7 @@ public sealed class AuthService(IUsuarioRepository usuarios, IContrasenaHasher h
     /// de la actual). La base sube version_sesion: el token anterior y las demás sesiones dejan de
     /// valer. Devuelve un token nuevo.
     /// </summary>
-    public async Task<LoginResponse> CambiarContrasenaAsync(int usuarioId, CambiarContrasenaRequest request,
+    public async Task<LoginResponse> CambiarContrasenaAsync(int usuarioId, int sucursalId, CambiarContrasenaRequest request,
         string? direccionIp)
     {
         var hashActual = await usuarios.ObtenerHashAsync(usuarioId)
@@ -136,14 +164,17 @@ public sealed class AuthService(IUsuarioRepository usuarios, IContrasenaHasher h
             throw new ReglaNegocioException(MsgContrasenaIgual);
 
         var version = await usuarios.CambiarContrasenaAsync(usuarioId, hasher.Hash(request.ContrasenaNueva), direccionIp);
-        var u = await ObtenerActualAsync(usuarioId);
-        var (token, expira) = tokens.Generar(u.UsuarioId, u.NombreUsuario, u.RolId, u.Rol, version);
+        var u = await ObtenerActualAsync(usuarioId, sucursalId);
+        var (token, expira) = tokens.Generar(u.UsuarioId, u.NombreUsuario, u.RolId, u.Rol, version, sucursalId);
         return new LoginResponse { Token = token, ExpiraEn = expira, Usuario = u };
     }
 
     public const string MsgContrasenaActualIncorrecta = "La contraseña actual no es correcta.";
     public const string MsgPoliticaContrasena = "La contraseña nueva no cumple la política de contraseñas.";
     public const string MsgContrasenaIgual = "La contraseña nueva debe ser distinta de la actual.";
+
+    private static SucursalOpcionDto Mapear(SucursalUsuarioFila s) =>
+        new() { SucursalId = s.SucursalId, Codigo = s.Codigo, Nombre = s.Nombre, Ultima = s.Ultima };
 
     private static ReglaNegocioException CredencialesInvalidas() =>
         new(MsgCredencialesInvalidas, StatusCodes.Status401Unauthorized);
