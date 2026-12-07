@@ -5,33 +5,53 @@ using Consultorio.Api.Repositories;
 using Consultorio.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 
-// Variables del .env de la raíz del repositorio (DATABASE_URL, Jwt__Clave). No pisa las ya definidas.
-EnvLocal.Cargar();
-
 var builder = WebApplication.CreateBuilder(args);
 
-// ---------- Opciones ----------
-builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.Seccion));
-builder.Services.Configure<SeguridadOptions>(builder.Configuration.GetSection(SeguridadOptions.Seccion));
-var jwt = builder.Configuration.GetSection(JwtOptions.Seccion).Get<JwtOptions>() ?? new JwtOptions();
-TokenService.CrearClave(jwt.Clave); // falla al arrancar si la clave JWT no está configurada
+// ---------- Conexión ----------
+// En local, solo en desarrollo: conexion.local.json (raíz del repo backend, ignorado por Git).
+// En Render: DATABASE_URL de las variables de entorno del servicio.
+if (builder.Environment.IsDevelopment() && ConexionLocal.Buscar() is { } archivoConexion)
+    builder.Configuration.AddJsonFile(archivoConexion, optional: true, reloadOnChange: false);
 
 // ---------- Infraestructura ----------
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<ISqlExecutor, SqlExecutor>();
+builder.Services.AddSingleton<RelojHonduras>();
+builder.Services.AddSingleton<ConexionDb>();
+builder.Services.AddSingleton<IDb, Db>();
+builder.Services.AddHealthChecks();
 
 // ---------- Repositorios ----------
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
+builder.Services.AddScoped<ISistemaRepository, SistemaRepository>();
+builder.Services.AddScoped<IRolRepository, RolRepository>();
+builder.Services.AddScoped<IPermisoRepository, PermisoRepository>();
 builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
+builder.Services.AddScoped<IConfiguracionRepository, ConfiguracionRepository>();
 
 // ---------- Servicios ----------
 builder.Services.AddSingleton<IContrasenaHasher, BCryptContrasenaHasher>();
 builder.Services.AddSingleton<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<ISistemaService, SistemaService>();
+builder.Services.AddScoped<IUsuariosService, UsuariosService>();
+builder.Services.AddScoped<IRolesService, RolesService>();
+builder.Services.AddScoped<IPermisosService, PermisosService>();
+builder.Services.AddScoped<IBitacoraService, BitacoraService>();
+builder.Services.AddScoped<IConsultorioService, ConsultorioService>();
+builder.Services.AddScoped<ICaiService, CaiService>();
+builder.Services.AddScoped<ITiposDocumentoService, TiposDocumentoService>();
+builder.Services.AddScoped<IParametrosService, ParametrosService>();
 
-// ---------- CORS (front React + Vite) ----------
+// ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
+builder.Services.AddSingleton<CachePermisos>();
+builder.Services.AddScoped<IPermisoService, PermisoService>();
+
+// ---------- Seguridad: JWT, autorización por defecto, límite del login ----------
+builder.Services.AgregarSeguridad(builder.Configuration, builder.Environment);
+
+// ---------- CORS (orígenes desde configuración) ----------
 const string PoliticaCors = "Frontend";
-var origenes = builder.Configuration.GetSection("Cors:Origenes").Get<string[]>() ?? ["http://localhost:5173"];
+var origenes = builder.Configuration.GetSection("Cors:Origenes").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddPolicy(PoliticaCors, p => p
     .WithOrigins(origenes)
     .AllowAnyHeader()
@@ -76,13 +96,21 @@ builder.Services.AddControllers(o =>
 
 var app = builder.Build();
 
+// Encabezados reenviados (IP real y https detrás del proxy de Render): los activa
+// ASPNETCORE_FORWARDEDHEADERS_ENABLED=true en el Dockerfile, antes de este pipeline.
 app.UseMiddleware<ErrorHandlingMiddleware>();
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
     app.UseHttpsRedirection();
 }
+app.UseRouting();
 app.UseCors(PoliticaCors);
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+app.MapHealthChecks("/health").AllowAnonymous();
 app.MapControllers();
 
 app.Run();

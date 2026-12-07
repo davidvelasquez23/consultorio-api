@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Consultorio.Api", "Consultorio.Api\Consultorio.Api.csproj", "{0A3AF946-EEB0-4671-AF39-1102FBE9433E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Consultorio.Tests", "Consultorio.Tests\Consultorio.Tests.csproj", "{002530BD-CA75-4CD7-B694-C46991704049}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -27,6 +29,18 @@ Global
 		{0A3AF946-EEB0-4671-AF39-1102FBE9433E}.Release|x64.Build.0 = Release|Any CPU
 		{0A3AF946-EEB0-4671-AF39-1102FBE9433E}.Release|x86.ActiveCfg = Release|Any CPU
 		{0A3AF946-EEB0-4671-AF39-1102FBE9433E}.Release|x86.Build.0 = Release|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Debug|x64.Build.0 = Debug|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Debug|x86.Build.0 = Debug|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Release|Any CPU.Build.0 = Release|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Release|x64.ActiveCfg = Release|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Release|x64.Build.0 = Release|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Release|x86.ActiveCfg = Release|Any CPU
+		{002530BD-CA75-4CD7-B694-C46991704049}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

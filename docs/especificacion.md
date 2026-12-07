@@ -1,0 +1,933 @@
+# Especificación del Sistema de Gestión de Consultorio Médico
+
+> Especificación funcional y plan de construcción para Claude Code.
+> **Proyecto nuevo, construido desde cero.** No existe un sistema anterior
+> ni hay nada que migrar.
+>
+> - Backend: .NET 10 Web API + Dapper + Npgsql.
+> - Frontend: React + Vite.
+> - Base de datos: PostgreSQL en Render, base `clinica_kw1m`.
+> - Todo se publica en Render y se construye directamente sobre esa base.
+>   El servicio es de producción, pero el sistema todavía no está en uso.
+
+## 1. Fases de construcción
+
+Cada fase se construye en su propia sesión de Claude Code y se cierra
+con pruebas en verde, documentación al día y un commit. El avance se
+registra en `docs/progreso.md`.
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 0 | Revisión de los repos y de la base; `docs/plan.md`, `docs/database.md` y `docs/progreso.md`; decisiones técnicas | Pendiente |
+| 1 | Base del proyecto (backend y frontend), migraciones, hora de Honduras, manejo de errores, login (SEG-01) y JWT | Pendiente |
+| 2 | Seguridad: SEG-02 a SEG-06, permisos y menú dinámico | Pendiente |
+| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
+| 5 | Inventario (INV-01 a INV-05) | Pendiente |
+| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
+| 7 | Egresos (EGR-01, EGR-02) | Pendiente |
+| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
+| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
+| 10 | Puesta en producción en Render (ver la sección 10) | Pendiente |
+
+Los listados con tope se aplican desde la primera pantalla que tenga un
+listado, no en una fase aparte.
+
+## 2. Visión general
+
+Aplicación web para administrar un consultorio médico en Honduras. El
+paciente es el eje: cada cita, consulta, receta, factura, consumo de
+insumos y constancia queda ligado a él.
+
+  -----------------------------------------------------------------------
+  \#                      Módulo                  Pantallas
+  ----------------------- ----------------------- -----------------------
+  1                       Seguridad               SEG-01 a SEG-06
+
+  2                       Configuración general   CFG-01 a CFG-05
+
+  3                       Mantenimientos          MNT-01 a MNT-08
+                          (catálogos)             
+
+  4                       Pacientes y agenda      PAC-01, PAC-02
+
+  5                       Expediente clínico e    CLI-01 a CLI-05, IMP-01
+                          impresiones             a IMP-04
+
+  6                       Inventario              INV-01 a INV-05
+
+  7                       Facturación y caja      FAC-01 a FAC-05
+
+  8                       Egresos                 EGR-01, EGR-02
+
+  9                       Reportes                REP-01 a REP-10
+
+  10                      Dashboard               DSH-01
+  -----------------------------------------------------------------------
+
+El menú lateral izquierdo muestra solo las pantallas que el rol del
+usuario tiene permitidas, y la API vuelve a validar el permiso en cada
+endpoint.
+
+## 3. Arquitectura
+
+| Capa | Tecnología | Cómo se usa |
+|---|---|---|
+| Frontend | React (Vite) y React Router | Una carpeta por módulo; un chunk por módulo cargado con `React.lazy`; rutas `/<módulo>/<código>`; URL de la API en `VITE_API_URL` |
+| Backend | .NET 10 Web API | Controladores delgados → servicios → repositorios Dapper; JWT; `[Permiso("PANTALLA","ACCION")]` en cada endpoint |
+| Datos | Dapper + Npgsql | Consultas parametrizadas; las operaciones críticas se ejecutan en transacción y llaman a funciones PL/pgSQL |
+| Base | PostgreSQL en Render (`clinica_kw1m`) | Esquemas `seg`, `cfg`, `cat`, `pac`, `cli`, `inv`, `fac`, `egr`, `rep`; nombres en `snake_case`. Nada se borra: los registros cambian de estado |
+| Migraciones | Archivos SQL versionados en `db/migrations/` | `V001__descripcion.sql`, `V002__...`; tabla de control de migraciones aplicadas; primero se hace commit y luego se aplica en la base |
+| Impresión | HTML + CSS `@page` | Carta o media carta para lo clínico y los reportes; hoja matricial de 80 columnas para la factura |
+
+Recorrido de una petición:
+
+    Pantalla React ─► services/*.js (api(), token) ─► Controller ─► [Permiso] ─► Service ─► Repository (Dapper)
+          ▲                                                                                     │
+          └──────────── { success, data, message, errors } ◄── middleware de errores ◄── PostgreSQL (transacción / función PL/pgSQL)
+
+-   **Respuesta uniforme:** `{ success, data, message, errors }`.
+-   **Errores de negocio:** las funciones de la base lanzan el error con
+    su código de negocio (rangos 510xx--518xx, ver la sección 7) y un
+    mensaje para el usuario. El middleware de la API lo reconoce y lo
+    devuelve en la respuesta uniforme. Cualquier otro error de la base
+    se registra y se responde con un mensaje genérico: nunca se exponen
+    excepciones ni detalles internos.
+-   **Confirmaciones:** un error que se resuelve confirmando (por
+    ejemplo, facturar sin existencia) responde 409. La pantalla pide la
+    confirmación y reenvía la petición.
+-   **Hora de Honduras:**
+    -   en la base, una sola función `cfg.fn_ahora()` que devuelve la
+        hora en la zona `America/Tegucigalpa`; todas las fechas de
+        negocio salen de ahí;
+    -   en el backend, `TimeProvider` con la zona `America/Tegucigalpa`
+        (identificador IANA, porque Render corre en Linux);
+    -   el frontend toma "hoy" y el último mes cerrado de
+        `GET /api/sistema/fecha`, no del reloj del navegador.
+-   **Listados con tope:** devuelven un máximo de N filas (`LIMIT`) y el
+    total, con el contrato `{ items, totalFilas, limite, truncado }`; la
+    pantalla avisa "Mostrando N de M; ajusta los filtros".
+-   **Lógica transaccional en la base:** correlativos, inventario, caja y
+    bloqueo de meses cerrados se resuelven en funciones PL/pgSQL dentro
+    de la transacción, con bloqueos (`SELECT ... FOR UPDATE` o
+    advisory locks) en un orden global fijo (ver la sección 6).
+
+## 4. Módulos y pantallas
+
+### 4.1 Seguridad
+
+  -----------------------------------------------------------------------
+  Código                  Pantalla                Qué hace
+  ----------------------- ----------------------- -----------------------
+  SEG-01                  Login                   Nombre, logo y colores
+                                                  del consultorio desde
+                                                  la base; mensaje
+                                                  genérico
+                                                  ante usuario o
+                                                  contraseña incorrectos
+
+  SEG-02                  Usuarios                Crear, editar, activar
+                                                  o desactivar, asignar
+                                                  rol, contraseña
+                                                  temporal, ligar a un
+                                                  médico
+
+  SEG-03                  Roles                   Administrador (de
+                                                  sistema), Médico,
+                                                  Recepción, Cajero y los
+                                                  que se agreguen
+
+  SEG-04                  Permisos                Matriz rol × pantalla ×
+                                                  acción, solo con las
+                                                  acciones aplicables a
+                                                  cada pantalla
+
+  SEG-05                  Cambio de contraseña    Obligatorio en el
+                                                  primer ingreso y tras
+                                                  un reseteo; devuelve un
+                                                  token nuevo y cierra
+                                                  las demás sesiones
+
+  SEG-06                  Bitácora                Paginada; quién hizo
+                                                  qué, cuándo y desde qué
+                                                  IP, con el detalle
+                                                  antes y después
+  -----------------------------------------------------------------------
+
+Reglas: - 5 contraseñas incorrectas seguidas bloquean la cuenta 15
+minutos (423). Un login exitoso reinicia el contador. - Política de
+contraseñas: 8 o más caracteres, con mayúscula, minúscula y número, y
+distinta de la actual. Se guardan con BCrypt. - El token lleva
+`VersionSesion`. En cada petición se verifica que el usuario y el rol
+sigan activos. - Los permisos se cachean 5 minutos. `ANULAR` siempre se
+valida sin caché. - Acciones: `VER`, `CREAR`, `EDITAR`, `ANULAR` e
+`IMPRIMIR`. Hay dos acciones especiales en FAC-01: `RECIBO` (recibo
+interno) y `SIN_STOCK` (confirmar la venta sin existencia). - No se
+puede desactivar al último administrador, desactivarse a sí mismo ni
+desactivar un rol con usuarios activos.
+
+### 4.2 Configuración general
+
+  -----------------------------------------------------------------------
+  Código                  Pantalla                Qué hace
+  ----------------------- ----------------------- -----------------------
+  CFG-01                  Datos del consultorio   Nombre, logos (login y
+                                                  factura), dirección,
+                                                  teléfonos, correo, RTN,
+                                                  leyendas; PNG o JPEG de
+                                                  hasta 512 KB. Colores
+                                                  empresariales (primario
+                                                  y secundario)
+
+  CFG-02                  Parámetros SAR (CAI)    CAI, rango, fecha
+                                                  límite,
+                                                  establecimiento, punto
+                                                  de emisión, tipo y
+                                                  correlativo
+
+  CFG-03                  Tipos de documento      Factura SAR y recibo
+                                                  interno, con prefijo y
+                                                  correlativo propios
+
+  CFG-04                  Parámetros generales    Facturar sin stock,
+                                                  alertas del CAI, logo
+                                                  en la factura, agenda,
+                                                  ISV en recibos y caja
+                                                  obligatoria
+
+  CFG-05                  Cierre de mes           Estado, vista previa de
+                                                  REP-03, cerrar, reabrir
+                                                  el último con motivo e
+                                                  historial con su foto
+  -----------------------------------------------------------------------
+
+Reglas: - Número SAR `000-001-01-00000001`. El recibo interno usa su
+propia serie (`RI-000001`) y nunca consume números del rango SAR. - Un
+CAI nuevo deja inactivo al anterior, que se conserva para reimprimir.
+Solo se corrige el CAI activo y sin facturas emitidas. Los rangos no se
+cruzan. - El correlativo del recibo solo sube, y cada cambio queda en la
+bitácora. REP-05 indica cuando un salto coincide con uno de esos
+cambios. - Parámetros (CFG-04): - `FACTURAR_SIN_STOCK` (`ADVERTIR` o
+`BLOQUEAR`); - las alertas del CAI; - `MOSTRAR_LOGO_FACTURA` (`NO` por
+defecto, por la impresora matricial); - `AGENDA_HORA_INICIO`,
+`AGENDA_HORA_FIN` y `CITA_DURACION_MINUTOS`; - `RECIBO_CALCULA_ISV`
+(`SI`); - `CAJA_OBLIGATORIA` (`NO`). - **Colores empresariales (CFG-01):** -
+el consultorio puede cambiar su imagen con dos colores: el **primario**
+(menú y botones principales) y el **secundario** (encabezados y
+acentos); - se guardan en hexadecimal `#RRGGBB` y se eligen con un
+selector de color, con vista previa antes de guardar; - el color del
+texto sobre cada uno (blanco o negro) lo calcula el sistema, el de
+mayor contraste, para que siempre se lea bien; no se configura; - botón
+"Restaurar colores predeterminados" (primario `#1F5F8B`, secundario
+`#2A9D8F`); - el cambio queda en la bitácora y se aplica al recargar la
+página, también en el login (SEG-01), que los toma sin token junto con
+el nombre y el logo; - se usan en toda la aplicación y en los
+encabezados de las impresiones carta y media carta (IMP-01 a IMP-04 y
+reportes); la factura matricial (FAC-02) no usa colores; - permiso:
+CFG-01 · `EDITAR`; - en el frontend todos los colores salen de
+variables CSS (`--color-primario`, `--color-secundario`,
+`--color-texto-primario`, `--color-texto-secundario` y las neutras);
+ningún componente usa colores fijos. - **Cierre de mes (simple):** - La
+pantalla permite cerrar un mes terminado y permitido con una acción
+confirmada. - Los meses se cierran en orden cronológico; no se pueden
+saltar períodos. - Solo se puede reabrir el último mes cerrado y siempre
+se exige un motivo. - Al cerrar se guarda la fecha/hora, el usuario, la
+versión y una fotografía de REP-03. - Al reabrir se registra fecha/hora,
+usuario y motivo. No se borra ni modifica el cierre histórico. - Si se
+vuelve a cerrar el mes, se crea una nueva versión y una nueva
+fotografía; las anteriores se conservan. - En un mes cerrado no se
+registra, edita ni anula ninguna operación fechada dentro de ese mes,
+con una sola excepción: en un gasto manual se pueden cambiar siempre
+el comprobante adjunto y la descripción. - No agregar conciliaciones, aprobaciones, etapas de
+cierre ni validaciones contables complejas. - EGR-01, INV-02, FAC-04,
+EGR-02 y cualquier otra función que modifique operaciones fechadas
+deben respetar el bloqueo en la base de datos; el frontend también puede
+deshabilitar acciones como ayuda visual.
+
+**Diseño de datos del cierre de mes:**
+
+
+-   `cfg.cierre_mes`: estado actual por año/mes, versión actual, fecha
+    del último cierre y usuario.
+-   `cfg.cierre_mes_historial`: una fila inmutable por acción. En
+    acciones `CIERRE` guardar la fotografía de REP-03 en una columna
+    `JSONB`; en `REAPERTURA` guardar el motivo.
+-   No crear tablas separadas para validaciones, aprobaciones o
+    indicadores.
+-   No agregar conciliaciones ni controles contables complejos.
+-   Guardar cierre y fotografía en una transacción atómica.
+-   Reutilizar la misma consulta de REP-03 para la fotografía; no
+    duplicar el cálculo.
+-   Consultar la fotografía histórica guardada, no recalcular meses
+    cerrados con la lógica vigente.
+
+
+### 4.3 Mantenimientos
+
+  -----------------------------------------------------------------------
+  Código                  Catálogo                Notas
+  ----------------------- ----------------------- -----------------------
+  MNT-01                  Médicos                 Especialidad,
+                                                  colegiación, firma y
+                                                  sello (imágenes); un
+                                                  usuario puede estar
+                                                  ligado a un médico
+
+  MNT-02                  Servicios               Precio sin ISV e
+                                                  impuesto; nunca
+                                                  controlan inventario
+
+  MNT-03                  Artículos               Precio, costo promedio,
+                                                  impuesto, control de
+                                                  inventario y mínima. El
+                                                  costo y el control se
+                                                  editan solo sin
+                                                  movimientos; la
+                                                  existencia nunca se
+                                                  edita aquí
+
+  MNT-04                  Categorías de artículos No se desactiva con
+                                                  artículos activos
+
+  MNT-05                  Impuestos               Exento, ISV 15 % e ISV
+                                                  18 %; no se crean. El
+                                                  nombre y el porcentaje
+                                                  se editan, con
+                                                  bitácora, y afectan
+                                                  solo documentos nuevos
+
+  MNT-06                  Formas de pago          La forma "Efectivo"
+                                                  (`EsEfectivo`) es la
+                                                  que cuenta en la caja;
+                                                  debe quedar al menos
+                                                  una activa
+
+  MNT-07                  Categorías de gasto     Las de sistema (compras
+                                                  e insumos) no se usan
+                                                  en gastos manuales
+
+  MNT-08                  Proveedores             RTN, teléfono y
+                                                  contacto
+  -----------------------------------------------------------------------
+
+Desactivar un registro usa la acción `EDITAR`. No se activa un servicio
+o artículo si su impuesto o categoría están inactivos.
+
+### 4.4 Pacientes y agenda
+
+  -----------------------------------------------------------------------
+  Código                  Pantalla                Qué hace
+  ----------------------- ----------------------- -----------------------
+  PAC-01                  Pacientes               Identidad o pasaporte
+                                                  (únicos por tipo),
+                                                  datos generales, RTN
+                                                  opcional y búsqueda
+                                                  rápida sin tildes
+
+  PAC-02                  Agenda                  Vista por día o semana
+                                                  y por médico; citas
+                                                  programada, atendida o
+                                                  cancelada (con motivo)
+  -----------------------------------------------------------------------
+
+Una cita no se cruza con otra programada del mismo médico ni del mismo
+paciente, y queda dentro del horario de la agenda.
+
+### 4.5 Expediente clínico e impresiones
+
+  -----------------------------------------------------------------------
+  Código                  Pantalla                Qué hace
+  ----------------------- ----------------------- -----------------------
+  CLI-01                  Antecedentes            Alergias (alerta
+                                                  visible al abrir el
+                                                  expediente), crónicas,
+                                                  cirugías y medicamentos
+
+  CLI-02                  Atención                Motivo, signos vitales,
+                                                  examen, diagnóstico
+                                                  (CIE-10 en texto libre)
+                                                  y tratamiento. Desde
+                                                  aquí se crean recetas,
+                                                  notas aclaratorias y
+                                                  constancias, y se va a
+                                                  "Facturar" o a "Insumos
+                                                  usados"
+
+  CLI-03                  Recetas                 Lista, reimprime y
+                                                  anula con motivo; la
+                                                  receta no se edita
+
+  CLI-04                  Adjuntos                PDF, JPG o PNG de hasta
+                                                  10 MB en disco; se
+                                                  anulan con motivo y el
+                                                  archivo se conserva
+
+  CLI-05                  Historial               Línea de tiempo:
+                                                  consultas, notas,
+                                                  constancias, recetas,
+                                                  facturas, pagos e
+                                                  insumos
+  -----------------------------------------------------------------------
+
+  -----------------------------------------------------------------------
+  Código                  Impresión               Permiso
+  ----------------------- ----------------------- -----------------------
+  IMP-01                  Receta (carta o media   CLI-03 · `IMPRIMIR`
+                          carta)                  
+
+  IMP-02                  Nota de consulta, con   CLI-02 · `IMPRIMIR`
+                          sus notas aclaratorias  
+
+  IMP-03                  Expediente completo por CLI-05 · `IMPRIMIR`
+                          rango de fechas         
+
+  IMP-04                  Constancia o            CLI-02 · `IMPRIMIR`
+                          incapacidad, con la     
+                          firma y el sello del    
+                          médico                  
+  -----------------------------------------------------------------------
+
+Reglas: - La atención se edita solo el mismo día. Si el usuario está
+ligado a un médico, ese médico queda fijo. - **Notas aclaratorias:** -
+solo para atenciones de días anteriores, con CLI-02 · `EDITAR`; - las
+crean los médicos ligados y el administrador; - no se editan ni se
+anulan. - **Constancias e incapacidades:** - las emite solo un médico
+ligado y activo, a su nombre; - la incapacidad solo para atenciones de
+los últimos 7 días, con 1 a 90 días de reposo; - se anulan con motivo,
+por el emisor o el administrador; - una anulada no se imprime. - Las
+impresiones clínicas quedan en la bitácora y no muestran montos.
+
+### 4.6 Inventario
+
+  -----------------------------------------------------------------------
+  Código                  Pantalla                Qué hace
+  ----------------------- ----------------------- -----------------------
+  INV-01                  Existencias             Stock, costo y estado
+                                                  (normal, bajo mínimo,
+                                                  agotado)
+
+  INV-02                  Compras                 Proveedor, factura del
+                                                  proveedor y líneas con
+                                                  costo; generan su
+                                                  egreso; se anulan con
+                                                  motivo
+
+  INV-03                  Ajustes                 Número propio, motivo y
+                                                  varias líneas (suman o
+                                                  restan); se imprimen;
+                                                  no se anulan
+
+  INV-04                  Kárdex                  Movimientos por
+                                                  artículo con su
+                                                  documento de origen; se
+                                                  imprime
+
+  INV-05                  Alertas                 Artículos bajo mínimo o
+                                                  agotados, también en el
+                                                  dashboard
+  -----------------------------------------------------------------------
+
+Reglas: - Todo cambio de existencia es un movimiento inmutable ligado a
+su origen: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE` o
+`DEV_ANULACION`. - El costo es promedio ponderado: lo recalcula la
+compra y no lo cambian ni el ajuste ni el consumo. - El costo 0 se
+permite para las muestras médicas, y en ese caso no hay egreso. - Anular
+una compra exige existencia suficiente. - Ningún ajuste deja la
+existencia en negativo. - El inventario inicial se carga con un ajuste
+"Inventario inicial".
+
+### 4.7 Facturación y caja
+
+  -----------------------------------------------------------------------
+  Código                  Pantalla                Qué hace
+  ----------------------- ----------------------- -----------------------
+  FAC-01                  Facturación             Paciente opcional,
+                                                  médico y atención;
+                                                  servicios y artículos;
+                                                  descuento por línea;
+                                                  "no cobrado" en
+                                                  artículos; varios
+                                                  pagos; factura SAR o
+                                                  recibo interno
+
+  FAC-02                  Hoja matricial          Se abre al emitir:
+                                                  carta, 80 columnas,
+                                                  CAI, rango, fecha
+                                                  límite y total en
+                                                  letras; original o
+                                                  copia, y reimpresión
+                                                  desde FAC-03
+
+  FAC-03                  Consulta y reimpresión  Búsqueda por número,
+                                                  fecha, paciente y
+                                                  estado, con tope
+
+  FAC-04                  Anulación               Con motivo. Devuelve
+                                                  los artículos al
+                                                  inventario y, si
+                                                  corresponde, el
+                                                  efectivo desde la caja
+
+  FAC-05                  Caja                    Abrir con fondo,
+                                                  salidas (con gasto
+                                                  opcional), cierre con
+                                                  lo contado, cuadre
+                                                  impreso y corte parcial
+  -----------------------------------------------------------------------
+
+Reglas: - El correlativo, SAR o del recibo, se asigna dentro de la
+transacción de emisión: sin duplicados ni saltos. - No se emite factura
+SAR con el CAI vencido o el rango agotado. FAC-01 y el dashboard avisan
+antes. - **Cálculo:** - descuento en monto por línea, antes del ISV; -
+ISV por servicio o artículo; - totales: exento, gravado 15 y 18 %, ISV
+15 y 18 % y total; - los pagos deben sumar exactamente el total. -
+Facturar sin existencia: con `ADVERTIR` pide confirmación (409) y
+requiere `SIN_STOCK`; con `BLOQUEAR` se rechaza. - El recibo interno
+requiere `RECIBO`. Con `RECIBO_CALCULA_ISV = SI` calcula como la factura
+e imprime solo el total. - **Anulación:** - una factura SAR solo en el
+mismo mes (después iría una nota de crédito, que está fuera de alcance); un
+recibo, sin límite de fecha; - devuelve los artículos (`DEV_ANULACION`)
+y anula los consumos y egresos de las líneas no cobradas. - **Caja
+(FAC-05):** - Una caja abierta por usuario, y los documentos que emite
+quedan en su sesión. - Con `CAJA_OBLIGATORIA = SI` no se factura sin
+caja; con `NO` se permite, y el cuadre advierte esos documentos. -
+Efectivo esperado = apertura + cobros en efectivo vigentes − salidas
+vigentes. Una salida no deja el esperado en negativo. - **Salidas:** -
+una salida puede crear su gasto en EGR-01 con solo FAC-05 · `CREAR`; -
+ese gasto no cambia fecha ni monto ni se anula desde EGR-01; - la salida
+se anula solo con la caja abierta, y anula su gasto. - **Cierre:** - lo
+hace el dueño o el administrador, con lo contado por forma de pago; -
+cualquier diferencia exige observación; - el cuadre guardado no cambia
+aunque después se anule un documento. - Con la caja abierta se imprime
+"CORTE PARCIAL -- NO ES CIERRE". - **Devolución al anular:** - si el
+documento es de una caja cerrada o sin caja, la salida se registra en la
+caja abierta de quien anula; - si es de una caja todavía abierta, no se
+ofrece, porque el esperado de esa caja ya baja solo.
+
+### 4.8 Egresos
+
+  -----------------------------------------------------------------------
+  Código                  Pantalla                Qué hace
+  ----------------------- ----------------------- -----------------------
+  EGR-01                  Gastos                  Lista los tres orígenes
+                                                  (manual, compra y
+                                                  consumo). Solo los
+                                                  manuales se crean,
+                                                  editan y anulan aquí,
+                                                  con comprobante adjunto
+
+  EGR-02                  Consumo interno         Insumos usados y no
+                                                  cobrados, con paciente
+                                                  y atención opcionales;
+                                                  valorado al costo
+                                                  promedio
+  -----------------------------------------------------------------------
+
+Reglas: - **Gasto manual:** - fecha no futura, monto mayor que 0 y una
+categoría que no sea de sistema; - el proveedor y su número de documento
+no repiten otro gasto ni una compra vigente; - la fecha y el monto se
+editan solo dentro del mes en curso; los demás datos y el comprobante,
+siempre; - el comprobante reemplazado se conserva en disco. - **Consumo
+interno:** - fecha de hoy, hasta 100 artículos y sin existencia se
+rechaza; - sin egreso si el costo es 0; - se anula con motivo,
+devolviendo la existencia.
+
+### 4.9 Reportes y dashboard
+
+  -----------------------------------------------------------------------
+  Código                  Reporte                 Contenido
+  ----------------------- ----------------------- -----------------------
+  REP-01                  Ingresos                Por fecha, tipo de
+                                                  documento, forma de
+                                                  pago, médico o
+                                                  servicio; ingresos sin
+                                                  ISV y el ISV aparte
+
+  REP-02                  Egresos                 Por fecha, categoría,
+                                                  proveedor y origen
+
+  REP-03                  Utilidad (flujo de      Por mes: ingresos sin
+                          caja)                   ISV − gastos manuales −
+                                                  compras; el consumo de
+                                                  insumos es informativo
+
+  REP-04                  Reporte para el         Facturas SAR del mes
+                          contador                por CAI: rango,
+                                                  conteos, totales,
+                                                  anuladas en cero,
+                                                  saltos y Excel
+
+  REP-05                  Recibos internos        Igual que REP-04 por
+                                                  tipo de recibo; indica
+                                                  si un salto coincide
+                                                  con un cambio de
+                                                  correlativo de CFG-03
+
+  REP-06                  Historial financiero    Facturas, recibos,
+                          del paciente            pagos e insumos; la
+                                                  impresión queda en la
+                                                  bitácora
+
+  REP-07                  Existencias valorizadas Cantidad × costo; las
+                                                  existencias negativas
+                                                  salen aparte, sin valor
+
+  REP-08                  Movimientos de          Por fecha, tipo y
+                          inventario              artículo
+
+  REP-09                  Consumo interno         Por artículo y por
+                                                  paciente
+
+  REP-10                  Artículos más vendidos  Por rango de fechas
+                          y consumidos            
+
+  DSH-01                  Dashboard               Ingresos del día y del
+                                                  mes, citas del día,
+                                                  existencias bajo mínimo
+                                                  y alerta de CAI; cada
+                                                  bloque según los
+                                                  permisos del rol
+  -----------------------------------------------------------------------
+
+Los reportes de ingresos excluyen los documentos anulados. El ISV
+cobrado en recibos internos se informa aparte y no se suma a los
+ingresos. Cada reporte se imprime con el encabezado del consultorio y
+los filtros aplicados.
+
+## 5. Cómo se conectan los módulos
+
+  -------------------------------------------------------------------------------
+  Operación      Inventario          Egresos        Caja           Reportes
+  -------------- ------------------- -------------- -------------- --------------
+  Emitir factura Resta los artículos Las líneas no  Queda en la    REP-01,
+  o recibo       cobrados (`VENTA`); cobradas       sesión abierta REP-03, REP-04
+                 los no cobrados     generan un     del emisor; el o REP-05,
+                 generan `CONSUMO`   egreso al      efectivo sube  REP-06 y
+                                     costo          el esperado    DSH-01
+
+  Anular         Devuelve            Anula los      Baja el        Sale de los
+  documento      (`DEV_ANULACION`)   egresos de las esperado de su ingresos; en
+                                     líneas no      caja abierta,  REP-04 y
+                                     cobradas       o crea la      REP-05 queda
+                                                    salida de      en cero
+                                                    devolución     
+
+  Registrar      Suma y recalcula el Egreso         ---            REP-02,
+  compra         costo               "Compras de                   REP-03, REP-07
+                                     insumos"                      y REP-08
+
+  Consumo        Resta (`CONSUMO`)   Egreso         ---            REP-02 y
+  interno                            "Consumo de                   REP-09
+                                     insumos"                      (informativo
+                                                                   en REP-03)
+
+  Salida de caja ---                 Gasto manual   Baja el        REP-02 y
+  con gasto                          ligado a la    esperado       REP-03
+                                     salida                        
+
+  Cerrar mes     Advierte            Bloquea        Advierte cajas Guarda la foto
+                 existencias         cambios en el  abiertas       de REP-03
+                 negativas           mes                           
+  -------------------------------------------------------------------------------
+
+              PAC-01 ─► PAC-02 ─► CLI-02 ──► Receta / Notas / Constancias (IMP-01..04)
+                                     │
+                  "Facturar" ◄───────┤──────► "Insumos usados" ─► EGR-02 ─► inv + egr
+                      │
+    FAC-01 ──► fac.Documento ──► inv (VENTA / CONSUMO) ──► egr (no cobrado)
+       │            │
+       └─► FAC-05 (caja)        FAC-04 anula ─► inv (DEV_ANULACION) + egr anulado + devolución de caja
+    INV-02 ──► inv (COMPRA) ──► egr (compra)
+    Todo lo anterior ──► REP-01..10 / DSH-01        CFG-05 congela el mes (foto de REP-03)
+
+## 6. Reglas de negocio que nunca se rompen
+
+1.  El correlativo SAR se asigna en la base dentro de una transacción:
+    sin duplicados ni saltos.
+2.  No se emite factura SAR con el CAI vencido o el rango agotado; el
+    sistema avisa antes.
+3.  El recibo interno tiene su propia serie y nunca consume números del
+    rango SAR.
+4.  Una factura o recibo emitido no se edita ni se borra; solo se anula,
+    con motivo y permiso.
+5.  La anulación devuelve los artículos al inventario y excluye el
+    documento de los ingresos.
+6.  El impuesto se define por servicio o artículo, no por factura.
+7.  Las líneas no cobradas no suman al total, pero descuentan inventario
+    y generan egreso al costo.
+8.  Cada movimiento de inventario guarda el documento que lo originó.
+9.  Facturar sin stock es parametrizable; por defecto se permite con
+    advertencia.
+10. El menú muestra solo las pantallas permitidas y la API valida el
+    permiso en cada endpoint.
+11. Las acciones sensibles (anulaciones, recibos, ajustes, impresiones
+    clínicas, cambios de configuración) quedan en la bitácora.
+
+Además: - **Nada se borra:** documentos, movimientos, egresos, recetas,
+adjuntos, constancias y salidas cambian de estado. - **Meses cerrados:**
+toda operación que inserte, edite o anule datos con fecha debe comprobar
+en PostgreSQL que el período está abierto. La comprobación debe ocurrir
+dentro de la transacción que modifica los datos. - **Concurrencia del
+cierre:** el cierre y las operaciones del período deben coordinarse con
+bloqueos transaccionales PostgreSQL para que una operación concurrente
+no quede confirmada después del cierre. No depender solo de validaciones
+en React o en el backend. - **Orden global de bloqueos:** toda operación
+toma sus bloqueos siempre en este orden (cierre de mes → sesión de caja →
+tipo de documento → CAI → documento → salida de caja → compra o consumo →
+artículos → egreso), para evitar deadlocks.
+
+## 7. Decisiones principales
+
+-   **Precios y totales:**
+
+    -   los precios se guardan sin ISV, y el precio no se edita al
+        facturar;
+    -   un servicio gratis lleva 100 % de descuento;
+    -   no se emite un documento con total 0 (pendiente con el
+        contador).
+
+-   **Cliente:** el paciente es opcional; el nombre es obligatorio
+    ("Consumidor final") y el RTN se puede editar.
+
+-   **Imágenes** (logos, firma y sello) en la base, solo PNG o JPEG de
+    hasta 512 KB. Los adjuntos clínicos van en disco y se respaldan con
+    la base.
+
+-   **Números con huecos posibles:** recetas y constancias salen de
+    secuencias. No son documentos fiscales, así que un fallo puede dejar
+    un hueco.
+
+-   **Las impresiones se abren en otra pestaña** y la sesión se copia
+    por `sessionStorage`.
+
+-   **FAC-05 es opcional:** `CAJA_OBLIGATORIA` empieza en `NO`.
+
+-   **Códigos de errores de negocio por rango (se generan en PostgreSQL y la API los traduce):**
+
+      Rango   Esquema
+      ------- ---------
+      510xx   `seg`
+      511xx   `cfg`
+      512xx   `cat`
+      513xx   `pac`
+      514xx   `cli`
+      515xx   `inv`
+      516xx   `fac`
+      517xx   `egr`
+      518xx   `rep`
+
+    Algunas funciones reutilizan códigos de otro esquema cuando
+    aplican su misma regla; por ejemplo, la salida de caja con gasto usa
+    los `517xx` de egresos. El detalle está en `docs/database.md`.
+
+## 8. Fuera de alcance (versión 2)
+
+-   **Nota de crédito SAR** para facturas de meses anteriores. Depende
+    de lo que defina el contador: formato, CAI y correlativo propios,
+    total o parcial, y efecto en REP-04.
+-   **Catálogo CIE-10:** falta una fuente en español con licencia que
+    permita usarlo. Hoy el diagnóstico es texto libre.
+-   **Lotes y fechas de vencimiento:** cambian el núcleo del inventario.
+-   **Varios médicos con agendas separadas por sucursal, o varias
+    sucursales:** por confirmar.
+
+## 9. Pendientes con el contador
+
+1.  Confirmar que los precios se guardan sin ISV, y el impuesto de
+    consultas, medicamentos e insumos.
+2.  Si el recibo interno calcula ISV (`RECIBO_CALCULA_ISV`) y qué hacer
+    con el "ISV cobrado en recibos internos".
+3.  Hoja de la factura SAR: la leyenda del pie, "Original / Copia" y los
+    campos del adquirente exonerado.
+4.  El documento con total 0.
+5.  La nota de crédito SAR (ver la sección 8).
+6.  Revisar REP-04 y su Excel con un mes real.
+7.  Cuándo se cierra cada mes y quién autoriza reabrir.
+8.  Si los faltantes y sobrantes de caja deben registrarse como gasto o
+    ingreso.
+9.  Confirmar el egreso al costo promedio para el consumo interno y las
+    líneas no cobradas.
+
+## 10. Puesta en producción en Render
+
+### 10.1 Ambientes
+
+-   **Base de datos:** PostgreSQL administrado en Render, base
+    `clinica_kw1m`. Es la misma base para la construcción y para
+    producción.
+-   **Backend:** .NET 10 Web API, publicado como Web Service en Render.
+-   **Frontend:** React + Vite, publicado como Static Site en Render.
+-   **Conexiones:** cadena de conexión, JWT y demás secretos solo en
+    variables de entorno de Render. Conexión privada (interna) entre la
+    API y la base cuando esté disponible. Nada de credenciales en Git,
+    logs ni documentación.
+-   **Migraciones al desplegar:** se aplican de forma controlada (una
+    sola vez, no por cada instancia que arranca) y nunca son
+    destructivas.
+-   **Limpieza antes de salir a producción:** los datos de prueba que
+    queden de la construcción se identifican y se eliminan con un
+    script revisado y autorizado. Después de esto rige "nada se borra".
+-   **Plan de Render:** confirmar que la base está en un plan de pago,
+    con respaldos, antes de cargar datos reales.
+
+### 10.2 Seguridad y configuración
+
+-   Configurar la cadena de conexión PostgreSQL mediante variable de
+    entorno.
+-   Configurar JWT y demás secretos únicamente mediante variables
+    seguras de Render.
+-   Usar un usuario de base con los permisos mínimos necesarios para la
+    aplicación.
+-   Mantener HTTPS.
+-   Configurar CORS para el dominio real del frontend.
+-   Configurar `ForwardedHeaders` correctamente detrás del proxy.
+-   Mantener límite de peticiones por IP en el login.
+-   Verificar permisos por endpoint y estado activo de usuario/rol.
+-   No exponer excepciones PostgreSQL, cadenas de conexión ni secretos.
+
+### 10.3 Despliegue en Render
+
+1.  Crear/publicar la API .NET 10 como Web Service.
+2.  Publicar React compilado como Static Site.
+3.  Configurar variables de entorno para API, JWT, PostgreSQL y CORS.
+4.  Configurar rutas SPA para que React Router resuelva correctamente
+    las rutas.
+5.  Configurar health check del backend.
+6.  Verificar conexión privada a PostgreSQL cuando aplique.
+7.  Asegurar que las migraciones se ejecuten de forma controlada y no
+    simultáneamente por múltiples réplicas de la API.
+8.  No ejecutar migraciones destructivas automáticamente al iniciar cada
+    instancia.
+9.  Probar despliegue y reinicio sin pérdida de datos.
+10. Verificar logs y errores sin registrar información clínica sensible.
+
+### 10.4 Archivos y adjuntos clínicos
+
+El diseño original guarda adjuntos en disco. En Render el filesystem del
+servicio es efímero por defecto.
+
+-   No guardar archivos clínicos en una carpeta temporal del contenedor.
+-   Elegir y documentar almacenamiento persistente o almacenamiento de
+    objetos externo.
+-   Si se usa disco persistente, considerar que está vinculado al
+    servicio y puede limitar escalado y despliegues sin interrupción.
+-   Guardar en PostgreSQL metadatos, nombre, tipo, tamaño, ruta/clave y
+    estado del adjunto, en `cli`.
+-   Aplicar los límites de tamaño y tipos de la sección 4.5 (PDF, JPG o PNG
+    de hasta 10 MB).
+-   Configurar respaldos de los archivos además de los respaldos de
+    PostgreSQL.
+-   Probar lectura, descarga, sustitución lógica y conservación de
+    adjuntos.
+
+### 10.5 Respaldos y recuperación
+
+-   Activar el mecanismo de backup/PITR que corresponda al plan de
+    Render contratado.
+-   Confirmar retención y límites reales del plan.
+-   Respaldar también los archivos clínicos.
+-   Documentar responsable, frecuencia y procedimiento de restauración.
+-   Realizar una prueba real de restauración en un entorno separado
+    antes de producción.
+-   No considerar suficiente un backup sin haber probado su
+    restauración.
+
+### 10.6 Datos reales y validación final
+
+Cargar y verificar:
+
+-   Datos del consultorio y logos.
+-   CAI real, rango, fecha límite y parámetros SAR.
+-   Tipos de documento y parámetros acordados con el contador.
+-   Catálogos.
+-   Médicos con firma y sello.
+-   Usuarios y permisos de Médico, Recepción y Cajero.
+-   Cambio de contraseña del administrador inicial.
+
+Pruebas de punta a punta:
+
+-   Login, roles, permisos y cambio de contraseña.
+-   Paciente, cita, atención, expediente, receta y constancia.
+-   Compras, inventario, kárdex, ajustes y consumo interno.
+-   Factura SAR en la impresora matricial real.
+-   Recibo interno, caja, corte, cierre y anulación con devolución.
+-   Gastos manuales y reportes.
+-   REP-01 a REP-10, dashboard y Excel de REP-04.
+-   Cierre de mes, reapertura con motivo, nuevo cierre y consulta de
+    fotografías.
+-   Bloqueo de operaciones en meses cerrados, incluidas solicitudes
+    concurrentes.
+
+### 10.7 Seguridad de datos clínicos
+
+-   Limitar el acceso a expedientes según roles y permisos.
+-   Usar HTTPS en todas las comunicaciones.
+-   Evitar datos clínicos personales en logs, mensajes de error y
+    telemetría innecesaria.
+-   Proteger adjuntos contra acceso público no autorizado.
+-   Definir política de retención y respaldo.
+-   Validar que los entornos de desarrollo/pruebas no expongan datos
+    reales innecesariamente.
+
+## 11. Pendientes antes de entregar
+
+-   **Pruebas manuales en el navegador** de todos los módulos, incluidas
+    las impresiones y la navegación entre módulos con la carga diferida.
+-   **Factura SAR en la impresora matricial real.**
+-   **Permisos de los roles Médico, Recepción y Cajero**, además del
+    Administrador.
+-   **Registrar el CAI real:** sin un CAI activo solo se emiten recibos
+    internos.
+-   **Cambio de contraseña del administrador inicial.**
+
+## 12. Instrucciones de trabajo para Claude Code
+
+### 12.1 Cómo se trabaja
+
+1.  **Una fase por sesión.** Al iniciar, leer `CLAUDE.md`, este
+    documento, `docs/plan.md`, `docs/database.md` y `docs/progreso.md`.
+2.  **Antes de escribir código**, mostrar en pocas líneas qué se va a
+    construir en la fase (tablas, funciones, endpoints, pantallas,
+    pruebas) y preguntar si hay alguna decisión ambigua.
+3.  **Base de datos:** cada objeto se escribe primero como migración en
+    `db/migrations/`, se hace commit y luego se aplica en `clinica_kw1m`
+    con el MCP. Actualizar `docs/database.md`.
+4.  **Backend:** controller → service → repository; permisos en cada
+    endpoint; bitácora en las acciones sensibles.
+5.  **Frontend:** pantallas del módulo con su ruta, permisos del menú e
+    impresiones cuando apliquen.
+6.  **Pruebas:** cada regla de negocio lleva su prueba (unitaria, de
+    integración con rollback o HTTP). Las reglas transaccionales
+    (correlativos, inventario, caja, cierre) llevan pruebas de
+    concurrencia.
+7.  **Cierre de la fase:** `dotnet test`, `npm run lint` y
+    `npm run build` en verde; actualizar `docs/progreso.md`; commits
+    separados por repo en la rama `dav_cambios`; sin push; detenerse
+    para revisión.
+
+### 12.2 Uso del MCP
+
+-   Al iniciar cada sesión, confirmar que la conexión es a PostgreSQL,
+    base `clinica_kw1m`.
+-   El MCP aplica las migraciones ya guardadas en Git y sirve para
+    inspeccionar; no sustituye el control de versiones.
+-   Prohibido sin autorización explícita: `DROP` de esquemas o tablas
+    con datos, `TRUNCATE` y `DELETE` masivo.
+-   No imprimir credenciales ni cadenas de conexión.
+
+### 12.3 Criterios de aceptación
+
+-   Todos los módulos de la sección 4 funcionan con sus reglas.
+-   Se cumplen las reglas de la sección 6: permisos, bitácora,
+    integridad, correlativos sin duplicados ni saltos y transacciones.
+-   El cierre mensual es sencillo: cerrar, reabrir con motivo, volver a
+    cerrar y consultar historial y fotografía.
+-   Los meses cerrados se protegen en la base de datos.
+-   Los adjuntos clínicos sobreviven reinicios y despliegues.
+-   Los respaldos y la restauración se probaron.
+-   Las pruebas automáticas, el lint y el build pasan.
+-   La documentación coincide con el código y la base real.
+
+**Regla de alcance:** no agregar funcionalidades que no estén en este
+documento. Si una decisión funcional es ambigua, documentarla y pedir
+confirmación. No inventar reglas clínicas, fiscales ni contables.

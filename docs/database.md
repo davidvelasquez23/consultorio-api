@@ -1,0 +1,414 @@
+# Base de datos: convenciones y esquema
+
+> Base `clinica_kw1m` (PostgreSQL 18 en Render). Este documento se mantiene
+> al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
+> códigos de error (§10).
+>
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 1 (migraciones V001 a V005).
+
+## 1. Esquemas
+
+| Esquema | Contenido | Pantallas | Códigos de error |
+|---|---|---|---|
+| `seg` | Usuarios, roles, pantallas, permisos, bitácora | SEG-01 a SEG-06 | 510xx |
+| `cfg` | Consultorio, CAI, tipos de documento, parámetros, cierre de mes, hora de Honduras, helpers comunes | CFG-01 a CFG-05 | 511xx |
+| `cat` | Catálogos: médicos, servicios, artículos, categorías, impuestos, formas de pago, categorías de gasto, proveedores | MNT-01 a MNT-08 | 512xx |
+| `pac` | Pacientes y citas | PAC-01, PAC-02 | 513xx |
+| `cli` | Antecedentes, atenciones, recetas, adjuntos, notas aclaratorias, constancias | CLI-01 a CLI-05, IMP-01 a IMP-04 | 514xx |
+| `inv` | Existencias, movimientos, compras, ajustes | INV-01 a INV-05 | 515xx |
+| `fac` | Documentos (factura SAR y recibo), líneas, pagos, caja | FAC-01 a FAC-05 | 516xx |
+| `egr` | Egresos (manual, compra, consumo), consumo interno | EGR-01, EGR-02 | 517xx |
+| `rep` | Funciones de consulta de reportes y dashboard (sin tablas propias) | REP-01 a REP-10, DSH-01 | 518xx |
+| `public` | Solo `schema_migrations` y extensiones | — | — |
+
+## 2. Nombres
+
+- Todo en **`snake_case`**, en español, sin tildes ni comillas: `seg.usuario`, `contrasena_hash`, `fecha_creacion`.
+- Tablas en **singular**: `fac.documento`, `fac.documento_linea`.
+- Clave primaria: `<tabla>_id` (`usuario_id`), `integer` o `bigint` `GENERATED ALWAYS AS IDENTITY`. Las tablas de alto volumen (bitácora, movimientos, líneas) usan `bigint`.
+- Clave foránea: mismo nombre que la PK referida (`rol_id`); si hay dos al mismo destino, con sufijo de rol (`usuario_creacion_id`).
+- Restricciones e índices: `pk_<tabla>`, `fk_<tabla>_<columna>`, `uq_<tabla>_<columnas>`, `ck_<tabla>_<regla>`, `ix_<tabla>_<columnas>`.
+- Funciones: `<esquema>.fn_<entidad>_<verbo>` (`fac.fn_documento_emitir`, `cfg.fn_periodo_verificar_abierto`). Parámetros con prefijo `p_`, variables con `v_`.
+- Estados y tipos como `varchar` con `CHECK` (`'PROGRAMADA'`, `'ATENDIDA'`, `'CANCELADA'`), en mayúsculas, iguales a los de la especificación (`VENTA`, `DEV_ANULACION`, `ADVERTIR`…).
+- Columnas de auditoría en las tablas editables: `fecha_creacion`, `usuario_creacion_id`, `fecha_modificacion`, `usuario_modificacion_id`.
+- Anulaciones: `estado`, `fecha_anulacion`, `usuario_anulacion_id`, `motivo_anulacion`.
+
+## 3. Tipos de datos
+
+| Uso | Tipo |
+|---|---|
+| Fecha y hora de negocio y de auditoría | `timestamp(0)` **en hora local de Honduras**, siempre generada con `cfg.fn_ahora()` (decisión D8). Única excepción: `schema_migrations.fecha` en `timestamptz` |
+| Fecha de negocio sin hora (cita, período) | `date` |
+| Dinero | `numeric(14,2)` |
+| Cantidades de inventario (existencias, compras, ajustes, consumos, líneas de artículos) | `integer` — **enteros, sin decimales** (decidido en la Fase 0) |
+| Costo promedio | `numeric(18,6)` para no acumular redondeo; se presenta con 2 decimales |
+| Porcentajes de impuesto | `numeric(5,2)` |
+| Textos cortos / largos | `varchar(n)` / `text` |
+| Imágenes (logos, firma, sello) | `bytea` + `tipo_mime` (PNG o JPEG, ≤ 512 KB) |
+| Detalle de bitácora y fotografía del cierre | `jsonb` |
+| Booleanos | `boolean` (`activo`, `es_sistema`, `es_efectivo`) |
+
+Búsqueda sin tildes: extensiones `unaccent` y `pg_trgm` (ambas *trusted*, instalables por el dueño de la base) con una función `IMMUTABLE` envoltorio para indexar.
+
+## 4. Migraciones
+
+- Carpeta `db/migrations/` del repo backend. Nombre `V<NNN>__<descripcion_snake_case>.sql` (`V001__control_y_esquemas.sql`). Número correlativo de tres dígitos, sin huecos.
+- **Una migración aplicada nunca se modifica.** Una corrección es una migración nueva.
+- Funciones y vistas con `CREATE OR REPLACE` dentro de la migración que las cambia (el archivo completo de la función, para que el historial de Git muestre la versión vigente).
+- Nada destructivo automático. `DROP` de esquemas o tablas con datos, `TRUNCATE` y `DELETE` masivo requieren autorización explícita.
+- La base siempre se puede reconstruir desde cero aplicando `V001..VNNN` en orden.
+- Datos semilla (roles, pantallas, impuestos, formas de pago, categorías de sistema, parámetros) en migraciones, idempotentes (`ON CONFLICT DO NOTHING`).
+- Datos de prueba que lleguen a quedar en la base se marcan (por ejemplo, prefijo `[PRUEBA]` en un campo de texto o un registro en bitácora) para limpiarlos en la Fase 10.
+- Scripts que no son migraciones (limpiezas autorizadas) van en `db/scripts/NNN__descripcion.sql`; no se registran en `schema_migrations`, pero su ejecución queda anotada en `docs/progreso.md`.
+
+### Flujo (regla fija: todo con el MCP, sin migrador)
+
+1. Escribir `db/migrations/V<NNN>__<descripcion>.sql`, **sin** `BEGIN`/`COMMIT`/`ROLLBACK`.
+2. Commit.
+3. Herramienta MCP `aplicar_migracion` con el nombre del archivo. En **una sola transacción**:
+   - toma un advisory lock;
+   - comprueba que esa versión no está aplicada y que la anterior sí;
+   - ejecuta el contenido **tal como está en HEAD**;
+   - inserta la fila en `public.schema_migrations`.
+   
+   Si algo falla, no queda nada aplicado. Rechaza archivos sin commit o con cambios pendientes.
+4. Verificar con la herramienta `query` en el catálogo (`information_schema`, `pg_proc`, `pg_indexes`…) que los objetos existen.
+5. Actualizar §9 y §10 de este documento.
+
+El **checksum** es el SHA-256 de los bytes del archivo **en HEAD** (lo que devuelve `git show HEAD:<ruta>`), así no cambia con la conversión de fin de línea de Windows. Lo calcula la herramienta.
+
+Todo pasa por el **candado** del MCP: `DROP`, `ALTER … DROP`, `TRUNCATE`, y `DELETE`/`UPDATE` sin `WHERE` solo se ejecutan si el archivo o la sentencia llevan `/* autorizado */`, que se agrega únicamente con autorización explícita del usuario.
+
+### Tabla de control
+
+```sql
+CREATE TABLE public.schema_migrations (
+    version      integer      PRIMARY KEY,          -- 1 para V001
+    nombre       varchar(200) NOT NULL,             -- nombre del archivo, p. ej. 'V001__control_y_esquemas.sql'
+    checksum     char(64)     NOT NULL,             -- SHA-256 del archivo en Git
+    fecha        timestamptz  NOT NULL DEFAULT now()
+);
+```
+
+`V001` crea esta tabla. La herramienta registra la propia `V001` al terminar, dentro de la misma transacción. Ninguna migración inserta su fila por su cuenta.
+
+## 5. Hora de Honduras
+
+- **Una sola función** en la base:
+
+  ```sql
+  CREATE FUNCTION cfg.fn_ahora() RETURNS timestamp(0)
+  LANGUAGE sql STABLE
+  AS $$ SELECT (now() AT TIME ZONE 'America/Tegucigalpa')::timestamp(0) $$;
+  ```
+
+  El servidor está en `UTC`; nunca se usa `now()`, `current_date` ni `localtimestamp` directamente en reglas de negocio. "Hoy" es `cfg.fn_ahora()::date`.
+- Dentro de una transacción, `now()` es fijo; por eso todas las fechas de una misma operación coinciden.
+- Backend: `TimeProvider` con la zona IANA `America/Tegucigalpa` (Render corre en Linux). Las fechas de negocio que se guardan las pone la base, no la API.
+- Frontend: "hoy" y el último mes cerrado salen de `GET /api/sistema/fecha`.
+- Honduras no tiene horario de verano (UTC−6 todo el año); aun así se usa el nombre IANA, no un desfase fijo.
+
+## 6. Errores de negocio (510xx–518xx)
+
+### En la base
+
+Las funciones lanzan el error con un **SQLSTATE propio de cinco dígitos** igual al código de negocio. La clase `51` no la usa PostgreSQL, así que no choca con errores del motor.
+
+```sql
+RAISE EXCEPTION USING
+    ERRCODE = '51601',
+    MESSAGE = 'No hay existencia suficiente de Acetaminofén 500 mg.',
+    HINT    = 'CONFIRMAR:SIN_STOCK';    -- opcional: tipo de respuesta
+```
+
+Se usará un helper `cfg.fn_error(p_codigo, p_mensaje, p_tipo default null)` para que todas las funciones lancen igual.
+
+- `MESSAGE`: texto para el usuario, en español, sin datos internos.
+- `HINT` (opcional) indica el tipo de respuesta HTTP:
+
+| `HINT` | HTTP | Uso |
+|---|---|---|
+| *(vacío)* | 422 | Regla de negocio incumplida |
+| `NO_ENCONTRADO` | 404 | El registro no existe o no es visible |
+| `CONFIRMAR:<ACCION>` | 409 | Se resuelve confirmando (por ejemplo `SIN_STOCK`) |
+| `BLOQUEADO` | 423 | Cuenta bloqueada por intentos fallidos |
+| `NO_AUTORIZADO` | 403 | Regla de permiso que solo la base puede decidir (por ejemplo, anular una constancia ajena) |
+
+Algunas funciones reutilizan códigos de otro esquema cuando aplican su misma regla (por ejemplo, la salida de caja con gasto usa los `517xx` de egresos). Cada código está una sola vez en el catálogo de §10.
+
+### En la API
+
+El middleware de errores:
+1. Si la excepción es `PostgresException` con `SqlState` que cumple `^51[0-8]\d\d$` → respuesta uniforme con `success = false`, `message = MessageText`, `data = { codigo, confirmacion? }`, y el HTTP según `HINT`.
+2. Si es una violación de unicidad (`23505`) de una restricción conocida → mensaje de negocio asociado al nombre de la restricción (diccionario en la API); si no es conocida, 409 genérico.
+3. Cualquier otro error → se registra en el log (sin datos clínicos ni parámetros) y se responde 500 con un mensaje genérico. Nunca se exponen excepciones, SQL, nombres de objetos ni cadenas de conexión.
+
+Ejemplo de respuesta 409:
+
+```json
+{ "success": false,
+  "data": { "codigo": "51601", "confirmacion": "SIN_STOCK" },
+  "message": "No hay existencia suficiente de Acetaminofén 500 mg.",
+  "errors": [] }
+```
+
+La pantalla pide la confirmación y reenvía la petición con la confirmación indicada; la base vuelve a validar el permiso `SIN_STOCK`.
+
+## 7. Orden global de bloqueos
+
+Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mismo nivel, por id ascendente), para evitar deadlocks:
+
+| # | Nivel | Mecanismo propuesto |
+|---|---|---|
+| 1 | Cierre de mes | `pg_advisory_xact_lock_shared(<clave CIERRE>, yyyymm)` en cada operación fechada; `pg_advisory_xact_lock` (exclusivo) al cerrar o reabrir. Así el cierre espera a las operaciones en curso y las posteriores ven el mes cerrado |
+| 2 | Sesión de caja | `SELECT … FROM fac.caja_sesion … FOR UPDATE` |
+| 3 | Tipo de documento | `FOR UPDATE` sobre `cfg.tipo_documento` (correlativo del recibo) |
+| 4 | CAI | `FOR UPDATE` sobre `cfg.cai` (correlativo SAR) |
+| 5 | Documento | `FOR UPDATE` sobre `fac.documento` (anulación) |
+| 6 | Salida de caja | `FOR UPDATE` sobre `fac.caja_salida` |
+| 7 | Compra o consumo | `FOR UPDATE` sobre `inv.compra` / `egr.consumo` |
+| 8 | Artículos | `FOR UPDATE` sobre `inv.existencia`, ordenados por `articulo_id` |
+| 9 | Egreso | `FOR UPDATE` sobre `egr.egreso` |
+
+- La verificación de período abierto (`cfg.fn_periodo_verificar_abierto(fecha)`) toma el nivel 1 y comprueba el estado **dentro de la misma transacción** que modifica los datos.
+- Los correlativos se asignan con `UPDATE … RETURNING` sobre la fila bloqueada, no con secuencias (las secuencias dejan huecos). Las recetas y constancias sí usan secuencias porque pueden tener huecos (especificación §7).
+- Las pruebas de concurrencia de cada fase verifican este orden.
+
+## 8. Reglas generales de datos
+
+- **Nada se borra:** sin `DELETE` en la aplicación; los registros cambian de estado. Los movimientos de inventario, el historial del cierre y la bitácora son inmutables.
+- Consultas siempre parametrizadas (Dapper). Nada de SQL concatenado.
+- Las operaciones críticas (correlativos, inventario, costo promedio, caja, bloqueo de meses cerrados) viven en funciones PL/pgSQL que la API llama dentro de una transacción.
+- La API se conecta en producción con un rol de permisos mínimos (Fase 10); las migraciones se aplican por el MCP con el rol dueño.
+- "Administrador" en las reglas de negocio = usuario cuyo rol tiene `es_sistema = true` (decidido en la Fase 0).
+
+## 9. Esquema real
+
+### Limpieza previa (Fase 1, 2026-12-06)
+
+`db/scripts/001__limpieza_objetos_previos.sql` (D1, autorizado) borró los objetos creados antes de las migraciones: `seg.rol`, `seg.usuario`, `seg.bitacora` (con sus secuencias e índices), `cfg.fn_ahora()` y las cuatro funciones `seg.usp_*`. Ejecutado con `ejecutar_script`; verificado que `seg`, `cfg` y `public` quedaron vacíos.
+
+### Migraciones aplicadas
+
+| Versión | Archivo | Fase | Checksum (SHA-256, inicio) |
+|---|---|---|---|
+| 1 | `V001__control_y_esquemas.sql` | 1 | `d0c0e154…` |
+| 2 | `V002__seg_login.sql` | 1 | `4666bd81…` |
+| 3 | `V003__cfg_consultorio_minimo.sql` | 1 | `2401a71d…` |
+| 4 | `V004__seg_seed_inicial.sql` | 1 | `e4b79123…` |
+| 5 | `V005__seg_bitacora_proteger_truncate.sql` | 1 | `41b16567…` |
+| 6 | `V006__seg_pantallas_y_permisos.sql` | 2 | `518d66a3…` |
+| 7 | `V007__seg_usuarios.sql` | 2 | `f7edbac4…` |
+| 8 | `V008__seg_roles_permisos_bitacora.sql` | 2 | `a1d8fe84…` |
+| 9 | `V009__cfg_consultorio_completo.sql` | 3A | `6a012a65…` |
+| 10 | `V010__cfg_tipos_documento_y_cai.sql` | 3A | `2b6975fa…` |
+| 11 | `V011__cfg_parametros.sql` | 3A | `10a9187d…` |
+| 12 | `V012__cfg_cierre_mes_estructura.sql` | 3A | `b5730094…` |
+
+### `public`
+
+- `schema_migrations (version PK, nombre, checksum char(64), fecha timestamptz)`.
+- Extensiones: `plpgsql`, `unaccent`, `pg_trgm`.
+
+### `cfg`
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.fn_ahora() → timestamp(0)` | Hora local de Honduras. Única fuente de "ahora" |
+| `cfg.fn_error(p_codigo, p_mensaje, p_tipo default null)` | Lanza un error de negocio 510xx–518xx; `p_tipo` va en `HINT` (§6). Rechaza códigos fuera de rango y tipos desconocidos |
+| `cfg.consultorio` | Una sola fila (`uq_consultorio_unico` sobre `(true)`). Fase 1: `nombre`, `logo_login` + `logo_login_tipo_mime` (PNG/JPEG ≤ 512 KB), `color_primario` (`#1F5F8B`), `color_secundario` (`#2A9D8F`), auditoría. Colores `CHECK ~ '^#[0-9A-F]{6}$'` (mayúsculas). Fila inicial con nombre "Consultorio médico", que se cambia en CFG-01 (Fase 3) |
+| `cfg.fn_consultorio_obtener_publico()` | Nombre, logo de login y colores, para el login sin token |
+
+#### Fase 3A: datos del consultorio (V009)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.consultorio` (columnas nuevas) | `direccion(300)`, `telefonos(100)` (un solo campo, F3-6), `correo(150)`, `rtn char(14)` opcional (`^[0-9]{14}$`, F3-5), `leyenda_factura(500)`, `leyenda_recibo(500)` (F3-7), `logo_factura` + `logo_factura_tipo_mime` (PNG/JPEG ≤ 512 KB) |
+| `cfg.fn_colores_predeterminados()` | `#1F5F8B` y `#2A9D8F`. Única fuente; una prueba verifica que las constantes de la API coinciden |
+| `cfg.fn_consultorio_json()`, `cfg.fn_consultorio_obtener()` | Datos para CFG-01 (la foto de bitácora lleva los logos como `{tipo, bytes}`, sin la imagen) |
+| `cfg.fn_consultorio_bloquear()` | `FOR UPDATE` de la fila; devuelve la foto `antes` |
+| `cfg.fn_consultorio_editar(...)` | 51101, 51102. Bitácora CFG-01 `EDITAR` |
+| `cfg.fn_consultorio_logo_guardar(p_tipo, p_logo, p_mime, ...)` | `LOGIN` o `FACTURA`; `null` quita el logo. 51103 |
+| `cfg.fn_consultorio_colores_guardar(...)`, `cfg.fn_consultorio_colores_restaurar(...)` | Guardan en mayúsculas. 51104. Bitácora `EDITAR` con `cambio = 'COLORES'` |
+
+#### Fase 3A: tipos de documento y CAI (V010)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.tipo_documento` | `codigo` `FACTURA` \| `RECIBO`, `nombre`, `es_fiscal`, `prefijo`, `digitos`, `numero_siguiente`. La factura no tiene numeración propia (la da el CAI); el recibo sí (`CHECK`). Seed: Factura (fiscal) y Recibo interno (`RI-`, 6 dígitos, siguiente 1). No se desactivan (F3-8) |
+| `cfg.tipo_documento_cambio` | Historia de cambios del recibo: `campo` `PREFIJO` \| `NUMERO_SIGUIENTE`, valor anterior y nuevo, fecha y usuario. Para explicar saltos en el reporte de recibos |
+| `cfg.cai` | `cai char(37)` en mayúsculas (`uq_cai_cai`), `establecimiento char(3)`, `punto_emision char(3)`, `tipo char(2)`, `rango_inicial`, `rango_final`, `numero_siguiente` (entre el inicial y final + 1), `fecha_limite date`, `activo`, `facturas_emitidas` (lo incrementa la Fase 6). Un solo CAI activo por tipo de documento (`uq_cai_activo`) |
+| `cfg.fn_numero_sar(est, punto, tipo, numero)` | `000-001-01-00000001` |
+| `cfg.fn_numero_recibo(prefijo, digitos, numero)` | `RI-000001` |
+| `cfg.fn_tipo_documento_listar()` | Con `proximo_numero` tal como se imprimirá (null: factura sin CAI activo con números) |
+| `cfg.fn_tipo_documento_editar(...)` | `FOR UPDATE`. 51110 a 51114. El correlativo del recibo solo sube; cada cambio va a `tipo_documento_cambio` y a la bitácora CFG-03 |
+| `cfg.fn_cai_listar(p_limite)` | Historial con `numero_desde`, `numero_hasta` y `total_filas` |
+| `cfg.fn_cai_validar(...)` | 51105 a 51109, 51115 (rangos que se cruzan con el mismo establecimiento, punto y tipo, F3-2) y 51116 |
+| `cfg.fn_cai_crear(...) → integer` | Bloquea el tipo de documento, desactiva el CAI anterior y deja el nuevo activo con el siguiente = inicial. Bitácora CFG-02 `CREAR` |
+| `cfg.fn_cai_corregir(...)` | Solo el activo (51118) y sin facturas (51119). Bitácora CFG-02 `EDITAR` |
+
+#### Fase 3A: parámetros generales (V011)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.parametro` | `codigo` (PK), `grupo`, `nombre`, `descripcion`, `tipo` `OPCION` \| `ENTERO` \| `HORA`, `opciones[]`, `minimo`, `maximo`, `valor` (texto), `orden` |
+| Seeds | `FACTURAR_SIN_STOCK = ADVERTIR` (ADVERTIR/BLOQUEAR), `MOSTRAR_LOGO_FACTURA = NO`, `RECIBO_CALCULA_ISV = SI`, `CAJA_OBLIGATORIA = NO`, `CAI_ALERTA_DIAS = 30` (1–365), `CAI_ALERTA_NUMEROS = 50` (1–1 000 000), `AGENDA_HORA_INICIO = 08:00`, `AGENDA_HORA_FIN = 17:00`, `CITA_DURACION_MINUTOS = 30` (5–240) |
+| `cfg.fn_parametro_listar()`, `cfg.fn_parametro_valor(p_codigo)` | Lectura; `fn_parametro_valor` lanza 51120 si no existe |
+| `cfg.fn_parametro_normalizar(...)` | Valida y normaliza según el tipo (51121) |
+| `cfg.fn_parametros_guardar(p_parametros jsonb, ...)` | Guarda varios juntos; 51122 si la agenda empieza después de terminar. La bitácora CFG-04 lleva solo los que cambiaron |
+| `seg.pantalla` | V011 habilita CFG-01 a CFG-04 |
+
+#### Fase 3A: cierre de mes, estructura (V012)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.cierre_mes` | `anio`, `mes` (únicos juntos), `estado` `CERRADO` \| `REABIERTO`, `version`, fecha y usuario de cierre y de reapertura. La pantalla CFG-05 llega en la Fase 9 |
+| `cfg.fn_periodo_clave(p_fecha) → integer` | `yyyymm` |
+| `cfg.fn_periodo_verificar_abierto(p_fecha)` | `pg_advisory_xact_lock_shared(hashtext('cfg.cierre_mes'), yyyymm)` (nivel 1 del orden de bloqueos) y 51123 si el mes está cerrado. Toda operación fechada (fac, caja, inv, egr) la llama primero |
+
+### `seg`
+
+| Objeto | Descripción |
+|---|---|
+| `seg.rol` | `nombre` único sin distinguir mayúsculas, `es_sistema`, `activo`, auditoría. Seed: Administrador (`es_sistema`), Médico, Recepción, Cajero |
+| `seg.usuario` | `nombre_usuario` único sin distinguir mayúsculas (`^[A-Za-z0-9._-]{3,50}$`), `contrasena_hash` (BCrypt), `rol_id`, `activo`, `debe_cambiar_contrasena`, `version_sesion`, `intentos_fallidos`, `bloqueado_hasta`, `fecha_ultimo_acceso`, auditoría. Seed: `admin` con contraseña temporal (solo el hash) y `debe_cambiar_contrasena = true` |
+| `seg.bitacora` | `bigint`; `fecha` = `cfg.fn_ahora()`; `usuario_id`, `pantalla_codigo`, `accion`, `entidad`, `entidad_id`, `detalle jsonb`, `direccion_ip`. Triggers `tg_bitacora_proteger` (`UPDATE` y `DELETE`, por fila) y `tg_bitacora_proteger_truncate` (`TRUNCATE`, por sentencia, V005) → 51001 |
+| `seg.fn_bitacora_registrar(...) → bigint` | Inserta en la bitácora |
+| `seg.fn_login_obtener_usuario(p_nombre_usuario)` | Datos para el login, con el hash y `esta_bloqueado` |
+| `seg.fn_login_registrar_fallo(p_usuario_id, p_direccion_ip)` | Suma un intento (`FOR UPDATE`); al 5.º bloquea 15 minutos. Si ya está bloqueado no suma; un bloqueo vencido reinicia la cuenta. Bitácora `LOGIN_FALLIDO` y `LOGIN_BLOQUEADO` |
+| `seg.fn_login_registrar_exito(p_usuario_id, p_direccion_ip)` | Reinicia el contador y registra el acceso; si la cuenta quedó bloqueada mientras tanto → 51002. Bitácora `LOGIN` |
+| `seg.fn_sesion_validar(p_usuario_id, p_version_sesion) → boolean` | Usuario y rol activos y versión de sesión vigente (Fase 1; desde la Fase 2 la API usa `fn_sesion_obtener`) |
+| `seg.fn_usuario_obtener_actual(p_usuario_id)` | Datos del usuario de la sesión, con `es_administrador` |
+
+#### Fase 2: pantallas y permisos (V006)
+
+| Objeto | Descripción |
+|---|---|
+| `seg.modulo` | 10 módulos (`codigo` de 3 letras minúsculas, `nombre`, `orden` del menú) |
+| `seg.pantalla` | 46 pantallas: `codigo` (`^[A-Z]{3}-[0-9]{2}$`), `modulo_id`, `nombre`, `ruta` (`/<módulo>/<código>`), `orden`, `habilitada`. Solo SEG-02, SEG-03, SEG-04 y SEG-06 están habilitadas; cada fase habilita las suyas. SEG-01 y SEG-05 no llevan permisos (login y cambio de contraseña son de cualquier usuario). IMP-01 a IMP-04 y FAC-02 usan el permiso de su pantalla de origen |
+| `seg.pantalla_accion` | 118 pares pantalla–acción aplicables (§11). `accion IN ('VER','CREAR','EDITAR','ANULAR','IMPRIMIR','RECIBO','SIN_STOCK')` |
+| `seg.rol_permiso` | `(rol_id, pantalla_id, accion)` → `permitido`, fecha y usuario de modificación. FK a `pantalla_accion`: solo acciones aplicables. Quitar un permiso pone `permitido = false` (nada se borra) |
+| `ix_bitacora_pantalla_codigo_fecha`, `ix_bitacora_accion_fecha` | Filtros de SEG-06 |
+| `seg.fn_permisos_rol(p_rol_id)` | Permisos **efectivos**: el rol `es_sistema` tiene todos (F2-1); un rol inactivo, ninguno. La usa la autorización de la API |
+| `seg.fn_permiso_tiene(p_rol_id, p_pantalla_codigo, p_accion)` | Un permiso puntual, sin caché (la API la usa para `ANULAR`) |
+| `seg.fn_menu(p_rol_id)` | Pantallas **habilitadas** con `VER`, con su módulo, ruta y acciones |
+
+#### Fase 2: usuarios (V007)
+
+| Objeto | Descripción |
+|---|---|
+| `seg.fn_administradores_bloquear()` | `pg_advisory_xact_lock(hashtext('seg.administradores'))`: serializa las reglas sobre el conjunto de administradores |
+| `seg.fn_hay_otro_administrador(p_usuario_id)` | Otro usuario activo con rol de sistema activo |
+| `seg.fn_rol_verificar_asignable(p_rol_id)` | `FOR SHARE`; 51006 si no existe, 51008 si está inactivo |
+| `seg.fn_usuario_json(p_usuario_id)` | Foto del usuario para la bitácora (sin hash) |
+| `seg.fn_sesion_obtener(p_usuario_id, p_version_sesion)` | `valida`, `rol_id`, `debe_cambiar_contrasena`, `es_administrador`. La API la llama en cada petición con token; el rol sale de la base, no del token |
+| `seg.fn_usuario_obtener_hash(p_usuario_id)` | Hash para verificar la contraseña actual en SEG-05 |
+| `seg.fn_usuario_listar(p_texto, p_rol_id, p_activo, p_limite)` | Búsqueda sin tildes (`unaccent`) por usuario, nombre o correo; `total_filas` con `count(*) OVER ()` para el tope |
+| `seg.fn_usuario_obtener(p_usuario_id)` | Un usuario |
+| `seg.fn_usuario_crear(...)` | `debe_cambiar_contrasena = true`; 51008 con rol inactivo. Bitácora SEG-02 `CREAR` |
+| `seg.fn_usuario_editar(...)` | Nombre, correo, rol. Cambiar el rol sube `version_sesion`. 51005 si se le quita el rol de sistema al último administrador. Bitácora `EDITAR` con `{antes, despues}` |
+| `seg.fn_usuario_cambiar_estado(...)` | 51004 autodesactivación; 51005 último administrador; 51008 activar con rol inactivo. Bitácora `ACTIVAR` / `DESACTIVAR` |
+| `seg.fn_usuario_resetear_contrasena(...)` | Hash temporal, `debe_cambiar_contrasena = true`, `version_sesion + 1`, desbloquea. Bitácora `RESETEAR_CONTRASENA` (sin la contraseña) |
+| `seg.fn_usuario_cambiar_contrasena(...) → integer` | Hash nuevo, quita la marca, `version_sesion + 1`; devuelve la versión nueva. Bitácora SEG-05 |
+
+#### Fase 2: roles, permisos y bitácora (V008)
+
+| Objeto | Descripción |
+|---|---|
+| `seg.fn_rol_json`, `seg.fn_rol_listar()` | Roles con usuarios activos y totales |
+| `seg.fn_rol_crear(...)` | `es_sistema` siempre `false` |
+| `seg.fn_rol_editar(...)` | Nombre y descripción |
+| `seg.fn_rol_cambiar_estado(...)` | 51007 si tiene usuarios activos (por eso el rol de sistema nunca se desactiva: siempre tiene al menos un administrador activo) |
+| `seg.fn_pantalla_listar()` | Pantallas con sus acciones aplicables en orden canónico (matriz de SEG-04) |
+| `seg.fn_permisos_guardar(p_rol_id, p_permisos jsonb, ...)` | Guarda la matriz completa del rol: 51009 rol de sistema; 51010 formato o acción no aplicable. Lo que no viene queda `permitido = false`. Bitácora SEG-04 `EDITAR` con listas `antes`/`despues`, solo si algo cambió |
+| `seg.fn_bitacora_listar(p_desde, p_hasta, p_usuario_id, p_pantalla, p_accion, p_pagina, p_tamano)` | Página de la bitácora con `total_filas` |
+| `seg.fn_bitacora_acciones()` | Acciones distintas registradas (filtro de SEG-06) |
+
+La matriz de SEG-04 lee los permisos **guardados** (`seg.rol_permiso` con `permitido`), no los efectivos, para no perder los de un rol inactivo al guardarlo.
+
+**Nota:** V002 se aplicó sin el trigger contra `TRUNCATE` porque el candado del MCP confundía `BEFORE TRUNCATE` con una sentencia. Se corrigió el candado y V005 agregó el trigger.
+
+## 10. Catálogo de códigos de error
+
+Cada código: esquema, regla, `HINT` y función que lo lanza. Los errores del login que decide la API (credenciales, inactivo) no tienen código: son `ReglaNegocioException`.
+
+| Código | HINT | Mensaje | Lanzado por |
+|---|---|---|---|
+| 51001 | — (422) | La bitácora no se modifica ni se borra. | `seg.fn_bitacora_proteger` (trigger de `seg.bitacora`) |
+| 51002 | `BLOQUEADO` (423) | La cuenta está bloqueada por intentos fallidos. Intente de nuevo después de las HH:MI. | `seg.fn_login_registrar_exito` |
+| 51003 | `NO_ENCONTRADO` (404) | El usuario no existe. | `seg.fn_login_registrar_fallo`, `seg.fn_login_registrar_exito`, funciones de usuario de V007 |
+| 51004 | — (422) | No puede desactivar su propio usuario. | `seg.fn_usuario_cambiar_estado` |
+| 51005 | — (422) | No se puede desactivar al último administrador activo. / No se puede quitar el rol de administrador al último administrador activo. | `seg.fn_usuario_cambiar_estado`, `seg.fn_usuario_editar` |
+| 51006 | `NO_ENCONTRADO` (404) | El rol no existe. | `seg.fn_rol_verificar_asignable`, funciones de rol y permisos |
+| 51007 | — (422) | No se puede desactivar el rol "X": tiene N usuario(s) activo(s). | `seg.fn_rol_cambiar_estado` |
+| 51008 | — (422) | El rol "X" está inactivo y no se puede asignar. / … active el rol o asigne otro antes de activar el usuario. | `seg.fn_rol_verificar_asignable`, `seg.fn_usuario_cambiar_estado` |
+| 51009 | — (422) | Los permisos del rol administrador no se editan: tiene todos los permisos. | `seg.fn_permisos_guardar` |
+| 51010 | — (422) | La lista de permisos no tiene el formato esperado. / La acción X no aplica a esa pantalla. | `seg.fn_permisos_guardar` |
+
+Errores de la API sin código (Fase 2): contraseña actual incorrecta, política de contraseñas (con la lista en `errors`) y contraseña igual a la actual → 422; sin permiso o con cambio de contraseña pendiente → 403. Los duplicados `uq_usuario_nombre_usuario` y `uq_rol_nombre` (23505) se traducen a mensaje de negocio.
+
+| 51101 | — (422) | El nombre del consultorio es obligatorio. | `cfg.fn_consultorio_editar` |
+| 51102 | — (422) | El RTN debe tener 14 dígitos, sin guiones. | `cfg.fn_consultorio_editar` |
+| 51103 | — (422) | El logo debe ser el de login o el de factura. / … PNG o JPEG. / … más de 512 KB. | `cfg.fn_consultorio_logo_guardar` |
+| 51104 | — (422) | El color primario/secundario debe tener el formato #RRGGBB. | `cfg.fn_consultorio_colores_guardar` |
+| 51105 | — (422) | El CAI debe tener el formato XXXXXX-…-XX (hexadecimal). | `cfg.fn_cai_validar` |
+| 51106 | — (422) | El establecimiento y el punto de emisión llevan 3 dígitos, y el tipo 2. | `cfg.fn_cai_validar` |
+| 51107 | — (422) | El rango debe ir de 1 a 99999999 y el final no puede ser menor que el inicial. | `cfg.fn_cai_validar` |
+| 51108 | — (422) | El número siguiente debe estar dentro del rango. | `cfg.fn_cai_validar` |
+| 51109 | — (422) | La fecha límite de emisión debe ser hoy o una fecha posterior. | `cfg.fn_cai_validar` |
+| 51110 | `NO_ENCONTRADO` (404) | El tipo de documento no existe. | `cfg.fn_tipo_documento_editar` |
+| 51111 | — (422) | El nombre del tipo de documento es obligatorio. | `cfg.fn_tipo_documento_editar` |
+| 51112 | — (422) | La factura SAR toma su numeración del CAI (Parámetros SAR). | `cfg.fn_tipo_documento_editar` |
+| 51113 | — (422) | El prefijo admite de 1 a 10 letras, números o guiones. | `cfg.fn_tipo_documento_editar` |
+| 51114 | — (422) | El correlativo del recibo solo puede subir… / no puede pasar de 999999. | `cfg.fn_tipo_documento_editar` |
+| 51115 | — (422) | El rango se cruza con el del CAI X (desde–hasta). | `cfg.fn_cai_validar` |
+| 51116 | — (422) | Ese CAI ya está registrado. | `cfg.fn_cai_validar` (y `uq_cai_cai` en el middleware) |
+| 51117 | `NO_ENCONTRADO` (404) | El CAI no existe. | `cfg.fn_cai_corregir` |
+| 51118 | — (422) | Solo se corrige el CAI activo. | `cfg.fn_cai_corregir` |
+| 51119 | — (422) | El CAI ya tiene facturas emitidas y no se puede corregir. | `cfg.fn_cai_corregir` |
+| 51120 | `NO_ENCONTRADO` (404) | El parámetro X no existe. | `cfg.fn_parametro_valor`, `cfg.fn_parametros_guardar` |
+| 51121 | — (422) | Valor no válido para el parámetro (opción, entero fuera de rango, hora) o lista mal formada. | `cfg.fn_parametro_normalizar`, `cfg.fn_parametros_guardar` |
+| 51122 | — (422) | La hora de inicio de la agenda debe ser anterior a la hora de fin. | `cfg.fn_parametros_guardar` |
+| 51123 | — (422) | El mes MM/YYYY está cerrado. | `cfg.fn_periodo_verificar_abierto` |
+
+Errores de la API sin código (Fase 3A): el logo se valida también en la API por sus bytes (PNG o JPEG, ≤ 512 KB) antes de llegar a la base → 422. `uq_cai_activo` (23505) se traduce a mensaje de negocio.
+
+## 11. Acciones por pantalla (F2-5)
+
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04.
+
+| Módulo | Pantalla | Acciones |
+|---|---|---|
+| Dashboard | DSH-01 Dashboard | VER |
+| Pacientes y agenda | PAC-01 Pacientes | VER, CREAR, EDITAR |
+| Pacientes y agenda | PAC-02 Agenda | VER, CREAR, EDITAR |
+| Expediente clínico | CLI-01 Antecedentes | VER, CREAR, EDITAR |
+| Expediente clínico | CLI-02 Atención | VER, CREAR, EDITAR, ANULAR, IMPRIMIR |
+| Expediente clínico | CLI-03 Recetas | VER, CREAR, ANULAR, IMPRIMIR |
+| Expediente clínico | CLI-04 Adjuntos | VER, CREAR, ANULAR |
+| Expediente clínico | CLI-05 Historial | VER, IMPRIMIR |
+| Facturación y caja | FAC-01 Facturación | VER, CREAR, RECIBO, SIN_STOCK |
+| Facturación y caja | FAC-03 Consulta y reimpresión | VER, IMPRIMIR |
+| Facturación y caja | FAC-04 Anulación | VER, ANULAR |
+| Facturación y caja | FAC-05 Caja | VER, CREAR, EDITAR, ANULAR (salidas de caja), IMPRIMIR |
+| Inventario | INV-01 Existencias | VER |
+| Inventario | INV-02 Compras | VER, CREAR, ANULAR |
+| Inventario | INV-03 Ajustes | VER, CREAR, IMPRIMIR |
+| Inventario | INV-04 Kárdex | VER, IMPRIMIR |
+| Inventario | INV-05 Alertas | VER |
+| Egresos | EGR-01 Gastos | VER, CREAR, EDITAR, ANULAR |
+| Egresos | EGR-02 Consumo interno | VER, CREAR, ANULAR |
+| Reportes | REP-01 a REP-10 | VER, IMPRIMIR (cada uno) |
+| Mantenimientos | MNT-01 Médicos, MNT-02 Servicios, MNT-03 Artículos, MNT-04 Categorías de artículos, MNT-06 Formas de pago, MNT-07 Categorías de gasto, MNT-08 Proveedores | VER, CREAR, EDITAR |
+| Mantenimientos | MNT-05 Impuestos | VER, EDITAR |
+| Configuración | CFG-01 Datos del consultorio | VER, EDITAR |
+| Configuración | CFG-02 Parámetros SAR (CAI) | VER, CREAR, EDITAR |
+| Configuración | CFG-03 Tipos de documento | VER, EDITAR |
+| Configuración | CFG-04 Parámetros generales | VER, EDITAR |
+| Configuración | CFG-05 Cierre de mes | VER, EDITAR (cerrar el mes), ANULAR (reabrir) |
+| Seguridad | SEG-02 Usuarios | VER, CREAR, EDITAR (editar, activar o desactivar, resetear contraseña) |
+| Seguridad | SEG-03 Roles | VER, CREAR, EDITAR (editar, activar o desactivar) |
+| Seguridad | SEG-04 Permisos | VER, EDITAR |
+| Seguridad | SEG-06 Bitácora | VER |
+
+Sin fila propia: SEG-01 (login) y SEG-05 (cambio de contraseña), de cualquier usuario; FAC-02 (hoja matricial) e IMP-01 a IMP-04, que usan el permiso de su pantalla de origen.

@@ -1,0 +1,6 @@
+{
+  "_ayuda": "Copiar como conexion.local.json en esta misma carpeta (ignorado por Git). Lo usan solo la API en local y las pruebas. Acepta la URL externa de Render tal cual (postgresql://usuario:clave@host/base; se toma el puerto 5432 si no viene y SSL Mode=Require si la URL no trae sslmode) o el formato Npgsql (Host=...;Port=5432;Database=...;Username=...;Password=...;SSL Mode=Require).",
+  "ConnectionStrings": {
+    "Consultorio": ""
+  }
+}

@@ -21,6 +21,7 @@ public sealed class UsuarioActualDto
     public string? Correo { get; init; }
     public int RolId { get; init; }
     public string Rol { get; init; } = "";
+    public bool EsAdministrador { get; init; }
     public bool DebeCambiarContrasena { get; init; }
 }
 

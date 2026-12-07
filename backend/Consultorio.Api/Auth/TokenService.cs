@@ -58,7 +58,7 @@ public sealed class TokenService(IOptions<JwtOptions> opciones, TimeProvider rel
         if (bytes.Length < 32)
             throw new InvalidOperationException(
                 "La clave JWT (Jwt:Clave) no está configurada o tiene menos de 32 bytes. " +
-                "Agréguela al .env de la raíz como: Jwt__Clave=<clave de al menos 32 caracteres>");
+                "En Render, defina la variable Jwt__Clave del servicio.");
         return new SymmetricSecurityKey(bytes);
     }
 }

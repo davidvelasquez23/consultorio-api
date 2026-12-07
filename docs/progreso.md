@@ -1,0 +1,358 @@
+# Bitácora de avance
+
+> Leer al iniciar cada sesión; actualizar al cerrar cada fase.
+> Plan detallado en `docs/plan.md`; convenciones y esquema en `docs/database.md`.
+
+## Estado de las fases
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
+| 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
+| 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
+| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06), en revisión; 3B pendiente |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
+| 5 | Inventario (INV-01 a INV-05) | Pendiente |
+| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
+| 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
+| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
+| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
+| 10 | Puesta en producción en Render | Pendiente |
+
+---
+
+## Fase 0 · 2026-12-06
+
+**Hecho**
+- Revisados ambos repos y la base `clinica_kw1m` (PostgreSQL 18.7) por MCP, solo lectura. Resultado en `docs/plan.md` §0.
+- Creados `docs/plan.md`, `docs/database.md` y este archivo.
+- No se escribió código de la aplicación ni se crearon objetos en la base.
+
+**Hallazgos**
+- Ya existe un login mínimo (backend .NET 10 y frontend de prueba) y objetos en `seg`/`cfg` creados sin migraciones versionadas, con nombres PascalCase adaptados de SQL Server. No cumplen las convenciones actuales (D1).
+- El MCP de Postgres (`@modelcontextprotocol/server-postgres`) ejecuta todo en transacciones de solo lectura: **no puede aplicar migraciones** (D2).
+- Docker no está instalado en la máquina de desarrollo (afecta D4).
+- `render.yaml` declara el Web Service en plan `free` (sin disco persistente ni comando de pre-deploy) (D5).
+- No hay proyecto de pruebas en el backend ni ESLint en el frontend.
+- El frontend guarda el token en `localStorage`; la especificación pide `sessionStorage`.
+- `.gitignore` del frontend tiene `.env ` con espacio final; ambos repos tienen un `test.txt` vacío versionado.
+- `CLAUDE.md` (modificado) y `docs/especificacion.md` (nuevo) no están en Git (D11).
+
+
+**Ambigüedades de la especificación**
+1. **Alcance del cierre de mes:** resuelto con D7.
+2. **Cantidades de inventario:** resuelto. **Enteras, sin decimales.**
+3. **"Administrador" en las reglas** (último administrador, notas aclaratorias, anular constancias): resuelto. Es el usuario cuyo rol está marcado como administrador de sistema (`es_sistema = true`).
+4. **Diferencias en el cierre de caja:** **pendiente con el contador** (§9.8). Mientras tanto solo se registran con observación; no generan gasto ni ingreso.
+5. **Documento con total 0:** **pendiente con el contador** (§9.4). Mientras tanto se bloquea, según §7.
+
+---
+
+## Fase 0 · Respuestas del usuario (2026-12-06)
+
+### Regla fija (agregada a `CLAUDE.md`)
+Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se hace **siempre con el MCP de PostgreSQL y nada más**. No se usan migradores, scripts de .NET, `psql`, `.env`, user-secrets ni variables de entorno de Windows para conectarse a la base. Nada global.
+
+### Por qué el MCP es de solo lectura
+- Los dos `.mcp.json` apuntan al mismo lanzador `mcp/postgres.mjs` del backend. El del frontend usa su ruta absoluta desde el commit `64c239b`. Ninguno tiene credenciales. No hay otro servidor MCP configurado a nivel de usuario.
+- `mcp/postgres.mjs` lee `DATABASE_URL` del `.env` del backend y ejecuta `npx -y @modelcontextprotocol/server-postgres "<url>"`. Es el mismo servidor desde el primer commit (`e14f538`).
+- Ese servidor (versión 0.6.2, el de referencia de Anthropic, archivado y deprecado en npm) tiene **fijo en su código** `BEGIN TRANSACTION READ ONLY` antes de cada consulta y `ROLLBACK` al final. **No tiene ninguna opción** para habilitar escritura, ni en `.mcp.json` ni por argumento.
+- Las tablas que existen hoy no se crearon por el MCP. Se crearon con `npm run db:aplicar` (`database/aplicar.mjs`, conexión directa con `pg`). Su propio comentario dice: "El MCP de Postgres es de solo lectura; este runner es el que crea y modifica objetos".
+- **Qué cambiar (lo hace el usuario):** en `mcp/postgres.mjs`, la línea del `spawn`, reemplazar el paquete `@modelcontextprotocol/server-postgres` por un servidor MCP de PostgreSQL que permita DDL y DML. Los `.mcp.json` no necesitan cambios. Después, recargar la ventana de VS Code para que el MCP se reinicie.
+  - Candidatos: `mcp-postgres-full-access` (lectura y escritura completas, DDL incluido) o `mcp-postgres-secure` con `--access-mode full` (tiene modos `readonly`, `dml` y `full`).
+  - Al iniciar la Fase 1 verifico con el nuevo MCP: conexión a `clinica_kw1m`, que se puede escribir y cómo maneja las transacciones.
+
+### Decisiones tomadas
+| # | Decisión |
+|---|---|
+| Orden de fases | El de la especificación (§1) |
+| Base | Se empieza desde cero |
+| D1 | **Autorizado.** Script `db/scripts/001__limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*`. Se ejecuta con el MCP en la Fase 1, **con OK explícito del usuario** en esa sesión |
+| D2 | **Sin migrador.** Migración en `db/migrations/` → commit → aplicar con el MCP → registrar en `public.schema_migrations` (versión, nombre, checksum, fecha) con el MCP → verificar los objetos con el MCP. Flujo en `CLAUDE.md` y `docs/database.md` §4 |
+| D3 | Se decide en la Fase 4 (preferencia: Cloudflare R2) |
+| D4 | xUnit v3 + `WebApplicationFactory`. **Opción A aprobada:** `conexion.local.json` en la raíz del backend, ignorado por Git, solo para la API local y las pruebas; el agente nunca lo abre. Pruebas con base siempre con rollback, también las de concurrencia |
+| D5 | El usuario revisa los planes en Render |
+| D6 | Admin inicial en un seed versionado aplicado con el MCP. El seed lleva **solo el hash BCrypt**; la contraseña temporal se entrega únicamente en la conversación. Cambio obligatorio en el primer ingreso |
+| D7 | El bloqueo por mes cerrado aplica a `fac`, caja, `inv` y `egr`; no a lo clínico (`pac`, `cli`) |
+| D8 | `timestamp(0)` en hora local de Honduras con `cfg.fn_ahora()` |
+| D9 | JavaScript, React Router 7, CSS propio, sesión en `sessionStorage` |
+| D10 | Excel de REP-04 con ClosedXML en el backend |
+| D11 | Hecho: commits `a933ff6` (backend: especificación y `CLAUDE.md`) y `f7d8d05` (frontend: `CLAUDE.md`) |
+
+### Correcciones hechas
+- `CLAUDE.md` del backend: regla fija y flujo de migraciones con el MCP en "Base de datos y MCP". Se quitó la mención a user-secrets para la conexión local de la API, que queda sujeta a D4.
+- `.gitignore` del frontend: `.env ` → `.env`.
+- `docs/plan.md` y `docs/database.md`: se quitó el migrador y se agregaron el flujo con el MCP, las cantidades enteras, la definición de administrador y el script de limpieza.
+
+---
+
+## Fase 0 · Segunda ronda de decisiones (2026-12-06)
+
+### MCP propio (decisión 1)
+- `mcp/postgres.mjs` se reescribió como **servidor MCP propio** con `@modelcontextprotocol/sdk` 1.32, `pg` 8.23 y `zod` 4.6, instalados como dependencias locales del `package.json` del backend. No usa paquetes MCP de terceros ni `npx`.
+- Sigue tomando la URL de `DATABASE_URL` en el `.env` del backend, como antes. Nunca la muestra: los mensajes de error ocultan la URL, el usuario, la contraseña y el host.
+- Herramientas: `query` (lectura y escritura), `aplicar_migracion` (archivo de `db/migrations/` en HEAD, todo o nada, con registro en `schema_migrations` en la misma transacción) y `ejecutar_script` (archivo de `db/scripts/` en HEAD, todo o nada).
+- Candado en `mcp/candado.mjs`: rechaza `DROP` (incluido `ALTER … DROP`), `TRUNCATE`, y `DELETE`/`UPDATE` sin `WHERE`, salvo con `/* autorizado */`. Ignora comentarios, literales de texto e identificadores entre comillas, y no confunde `ON DELETE`, `ON UPDATE`, `FOR UPDATE`, `DO UPDATE SET` ni triggers `BEFORE UPDATE`.
+- Se eliminaron `database/aplicar.mjs` y el script `db:aplicar`. El único camino a la base es el MCP.
+- Verificado **sin conectarse a la base**:
+  - `node --check`;
+  - 27 casos del candado sin fallos;
+  - arranque por protocolo MCP con una URL ficticia (`127.0.0.1`): lista las 3 herramientas, el candado bloquea, rechaza archivos sin commit y nombres con rutas, y el error de conexión sale sin datos de la URL.
+- **Pendiente:** el usuario recarga VS Code y se prueba el MCP nuevo contra `clinica_kw1m`. Hasta entonces sigue corriendo el servidor viejo, que es de solo lectura.
+
+### D4 (decisión 2)
+- Opción A aprobada. Se agregó `conexion.local.json` al `.gitignore` y se creó `conexion.local.example.json` sin valores. `CLAUDE.md` documenta la excepción acotada.
+
+### D6 (decisión 3)
+- Hash BCrypt de la contraseña temporal en el seed versionado; la contraseña en texto solo en la conversación (Fase 1).
+
+### Pendiente para iniciar la Fase 1
+1. Recargar VS Code y probar el MCP nuevo:
+   - conexión a `clinica_kw1m`;
+   - una escritura de prueba, con rollback;
+   - que el candado bloquea en real.
+2. Crear `conexion.local.json` (usuario) antes de las pruebas de integración de la Fase 1.
+3. OK explícito para ejecutar `db/scripts/001__limpieza_objetos_previos.sql` (D1).
+
+---
+
+## Fase 1 · 2026-12-06
+
+### MCP probado en real
+- Conexión confirmada a `clinica_kw1m` (PostgreSQL 18.7).
+- Escritura: se creó `public.prueba_mcp`, se insertó y leyó una fila.
+- Candado: rechazó el `DROP` sin marca. Con `/* autorizado */` (autorizado por el usuario solo para ese `DROP`) se borró la tabla.
+- Corrección (`3d26fbf`): el MCP devolvía `timestamp` sin zona y `date` corridos por la zona de Windows (hora de Honduras con "Z"). Ahora los devuelve como texto. **Requiere recargar VS Code.**
+
+### D1: limpieza ejecutada
+- `db/scripts/001__limpieza_objetos_previos.sql` (`dac76c6`), escrito a partir del inventario real: `seg.bitacora` (13 filas), `seg.usuario` (1), `seg.rol` (4), sus secuencias e índices, `cfg.fn_ahora()` y las cuatro `seg.usp_*`. Sin `CASCADE`.
+- Ejecutado con `ejecutar_script` (autorizado por el usuario en esta sesión). Verificado: `seg`, `cfg` y `public` sin objetos.
+
+### Colores empresariales (nueva funcionalidad del usuario)
+- Especificación §4.2 (CFG-01 y reglas) y SEG-01; plan de las Fases 1, 3, 4, 6, 8 y 9 (`1b3977b`).
+- Valores predeterminados **propuestos por el agente** (el usuario no los fijó): primario `#1F5F8B`, secundario `#2A9D8F`. Con la regla de contraste, el texto sale blanco sobre el primario y negro sobre el secundario. **Pendiente de confirmar.**
+- Texto calculado: blanco o negro, el de mayor contraste según WCAG 2.x (empate: blanco). Con esa regla siempre se alcanza al menos 4.5:1.
+
+### Base de datos
+- V001 a V004 aplicadas con `aplicar_migracion`, registradas con checksum y verificadas en el catálogo (detalle en `docs/database.md` §9).
+- `V002` falló la primera vez por el candado: tomó `BEFORE TRUNCATE` de un trigger como un `TRUNCATE`. Como no se había aplicado (todo o nada), se quitó ese trigger (`e2471fe`) y se aplicó. No se usó `/* autorizado */`.
+- Administrador inicial `admin`: la contraseña temporal se entregó solo en la conversación; en Git está solo el hash.
+- Lógica de login, sesión, bitácora inmutable, colores y hora verificada con el MCP en un bloque `DO` con `ASSERT` que termina en error a propósito (se revierte todo). Pasó completo; la base quedó igual.
+
+### Backend (`ab56872`)
+- `IDb` (Dapper, snake_case → PascalCase) sobre funciones; se retiraron `EnvLocal`, `SqlExecutor` y la carpeta `database/`.
+- Conexión: `conexion.local.json` solo en desarrollo; `DATABASE_URL` en Render. Sin clave JWT en desarrollo, la API genera una temporal; en producción exige `Jwt__Clave`.
+- Middleware: 510xx–518xx según `HINT`, 23505 por restricción, el resto 500 genérico.
+- JWT con `VersionSesion` validada en la base en cada petición; todo endpoint exige token salvo `[AllowAnonymous]`; límite de 10 logins por minuto por IP (configurable); `/health`.
+- Endpoints: `POST /api/auth/login`, `GET /api/auth/yo`, `GET /api/sistema/fecha`, `GET /api/sistema/consultorio-publico`.
+- Pruebas: `dotnet test --project backend/Consultorio.Tests` (xUnit v3 con Microsoft.Testing.Platform, `backend/global.json`).
+
+### Frontend (`5ccd9a9`)
+- Colores solo por variables CSS (`src/tema/tema.css`); una prueba recorre `src/` y falla si encuentra un color fijo.
+- Al cargar: `consultorio-publico` → aplica colores, calcula el texto, título de la pestaña; recién entonces muestra el login.
+- React Router 7 con módulos en `React.lazy`, layout (menú en primario, encabezados en secundario), `api()` (401 → login, 409 con confirmación, 423), sesión en `sessionStorage`, ESLint plano y Vitest.
+
+### Pruebas
+| Conjunto | Resultado |
+|---|---|
+| Backend sin base (hasher, middleware, reloj, JWT sin token, health, límite del login) | 18 de 18 en verde |
+| Backend con base (login, bloqueo, sesión, fecha, consultorio, bitácora, colores) | **30 omitidas: no existe `conexion.local.json`** |
+| Frontend (`npm test`): contraste, aplicación de colores, predeterminados, sin colores fijos | 9 de 9 en verde; `npm run lint` y `npm run build` limpios |
+
+### Pendientes
+1. **`conexion.local.json` no existe** en `C:\proyectos\consultorios\consultorio backend\consultorio-api\` (solo está la plantilla). Crearlo ahí, con `ConnectionStrings:Consultorio` en formato Npgsql, y correr `dotnet test --project backend/Consultorio.Tests`. La fase no se cierra hasta que las 48 pasen.
+2. Confirmar los colores predeterminados `#1F5F8B` / `#2A9D8F`.
+3. Render (lo hace el usuario): en el Static Site del frontend, regla *Rewrite* `/*` → `/index.html` (Redirects/Rewrites). Render no lee archivos `_redirects`.
+4. Recargar VS Code para que el MCP tome la corrección de fechas.
+5. Candado: no distingue `BEFORE/AFTER TRUNCATE` de un trigger. Se puede corregir en `mcp/candado.mjs` si el usuario lo aprueba.
+
+---
+
+## Fase 1 · Segunda ronda (2026-12-06)
+
+**Respuestas del usuario:** creó `conexion.local.json` (con la URL externa de Render), agregó el *Rewrite* en Render, recargó VS Code y **confirmó los colores `#1F5F8B` / `#2A9D8F`**.
+
+**Hecho**
+- `b50557f`: la API y las pruebas aceptan la URL `postgres://`/`postgresql://` (se convierte: puerto 5432 por defecto, `SSL Mode=Require` salvo otro `sslmode`) o el formato Npgsql. Prueba unitaria con URLs inventadas. Plantilla `.example` actualizada.
+- `2d35338`: el candado ya no confunde `BEFORE/AFTER TRUNCATE` (ni `... OR TRUNCATE`) de un trigger con un `TRUNCATE`. Suite `mcp/candado.test.mjs` (`npm run test:mcp`): 11 de 11.
+- `7f945c7`: `V005__seg_bitacora_proteger_truncate.sql` (trigger `BEFORE TRUNCATE` → 51001). **No aplicada:** el MCP en ejecución cargó el candado anterior y la rechazó (todo o nada: no quedó nada aplicado).
+- Prueba `La_bitacora_no_se_vacia_con_TRUNCATE`. Se corrigió la prueba de `cfg.fn_error`, que usaba `51999` (fuera de rango; la función lo rechazó correctamente).
+- API levantada en local: `/health` 200, `consultorio-publico` con nombre y colores, `sistema/fecha` sin token 401, CORS para `localhost:5173`. No se probó el login con `admin` (escribiría en la bitácora real).
+
+**Pruebas**
+| Conjunto | Resultado |
+|---|---|
+| Backend (`dotnet test --project backend/Consultorio.Tests`) | 54 de 55, ninguna omitida. Falla solo `La_bitacora_no_se_vacia_con_TRUNCATE` hasta aplicar V005 |
+| Candado del MCP | 11 de 11 |
+| Frontend | 9 de 9; lint y build limpios |
+| Base después de las pruebas | Sin datos de prueba (1 usuario, 4 roles, 1 registro de bitácora) |
+
+**Pendiente para cerrar la Fase 1**
+1. Recargar VS Code (el MCP toma el candado corregido).
+2. Aplicar y verificar V005 con el MCP; correr las 55 pruebas; marcar la fase como terminada.
+
+---
+
+## Fase 1 · Cierre (2026-12-06)
+
+- El usuario recargó VS Code. `V005__seg_bitacora_proteger_truncate.sql` aplicada con `aplicar_migracion` (checksum `41b16567…`) y verificada: `tg_bitacora_proteger_truncate` (`BEFORE TRUNCATE … FOR EACH STATEMENT`) en `seg.bitacora`.
+- El candado corregido sigue bloqueando un `TRUNCATE seg.bitacora` real.
+- Pruebas: backend **55 de 55, ninguna omitida**; candado 11 de 11; frontend 9 de 9; `npm run lint` y `npm run build` limpios.
+- La base quedó sin datos de prueba: 1 usuario (`admin`), 4 roles y 1 registro de bitácora (el del seed).
+
+**Fase 1 terminada.** Siguiente: Fase 2 (SEG-02 a SEG-06, permisos y menú dinámico), cuando el usuario dé el OK.
+
+---
+
+## Fase 2 · Decisiones (2026-12-06)
+
+| # | Decisión |
+|---|---|
+| F2-1 | El rol `es_sistema` (Administrador) tiene **siempre todos** los permisos, implícitos; su fila en SEG-04 no se edita |
+| F2-2 | Médico, Recepción y Cajero empiezan **sin permisos**; el administrador los asigna en SEG-04 (especificación §11) |
+| F2-3 | La contraseña temporal del reseteo la **genera el sistema** cumpliendo la política y se muestra **una sola vez** al administrador |
+| F2-4 | Tope de los listados: **200 filas**. Bitácora: páginas de **50** |
+| F2-5 | Acciones aplicables por pantalla: tabla en `docs/database.md` §11. Correcciones del usuario: INV-03 y INV-04 con `IMPRIMIR`; FAC-05 con `ANULAR` (salidas de caja); CFG-05 con `VER`, `EDITAR` (cerrar el mes) y `ANULAR` (reabrir, siempre sin caché) |
+
+---
+
+## Fase 2 · 2026-12-06
+
+Conexión confirmada con el MCP: `clinica_kw1m`.
+
+### Base de datos (`5554ab9`)
+
+- `V006__seg_pantallas_y_permisos.sql` (`518d66a3…`), `V007__seg_usuarios.sql` (`f7edbac4…`) y `V008__seg_roles_permisos_bitacora.sql` (`a1d8fe84…`), aplicadas con `aplicar_migracion` y verificadas con el MCP:
+  - 46 pantallas (4 habilitadas) y 118 acciones aplicables.
+  - El Administrador tiene 118 permisos efectivos y un menú de 4 pantallas; los demás roles tienen 0.
+  - Los índices nuevos de la bitácora existen.
+- Detalle de objetos y códigos 51004–51010 en `docs/database.md` §9 y §10. Acciones por pantalla en §11.
+- **Agregado por mí, para revisión:** columna `seg.pantalla.habilitada`. Las 46 pantallas y sus acciones quedan cargadas desde ya, así la matriz de SEG-04 está completa y los permisos se pueden asignar antes. El menú solo muestra las pantallas habilitadas, para no tener enlaces a pantallas que aún no existen. Cada fase habilita las suyas con una migración. En SEG-04 las no habilitadas llevan la etiqueta "Próximamente".
+
+### Backend (`19d3000`, `2f3266a`)
+
+- Atributo `[Permiso]` con caché de 5 minutos por rol, medida con `TimeProvider`.
+  - `ANULAR` va siempre a la base.
+  - Guardar la matriz o cambiar el estado de un rol invalida su caché, así el cambio aplica de inmediato.
+- En cada petición, la sesión se carga de la base con `fn_sesion_obtener`: el rol y la marca de "debe cambiar contraseña" no salen del token.
+- Quien debe cambiar la contraseña recibe 403 en todo endpoint con `[Permiso]`. Solo puede usar `/api/auth/yo`, `/api/seg/menu`, `/api/sistema/fecha` y `/api/auth/cambiar-contrasena`.
+- `POST /api/auth/cambiar-contrasena`:
+  - Verifica la contraseña actual y aplica la política: 8 o más caracteres, con mayúscula, minúscula y número, y distinta de la actual.
+  - Sube `version_sesion` y devuelve un token nuevo. El anterior y las demás sesiones dejan de valer.
+- Usuarios, roles, permisos, menú y bitácora, con las rutas `/api/seg/...`.
+  - Al crear un usuario o resetear su contraseña, el sistema genera una contraseña temporal de 12 caracteres. Se devuelve una sola vez y nunca va a la bitácora.
+- Listados con tope de 200 filas (`{ items, totalFilas, limite, truncado }`). La bitácora va en páginas de 50.
+- **Corrección durante la fase (`2f3266a`):** la matriz de SEG-04 leía los permisos efectivos, y un rol inactivo no tiene ninguno. Su matriz salía vacía y guardarla habría borrado los permisos guardados. Ahora lee los guardados; la autorización sigue con los efectivos.
+
+### Frontend (`cd97450`)
+
+- Menú lateral dinámico desde `/api/seg/menu`, agrupado por módulo.
+  - Cada ruta `/seg/SEG-0X` exige `VER`.
+  - Los botones se muestran según `CREAR` y `EDITAR`.
+- Si el usuario debe cambiar la contraseña, toda ruta lo lleva a `/seg/SEG-05`. Al cambiarla se guarda el token nuevo y se recarga el menú.
+- Pantallas:
+  - SEG-02: filtros, aviso de tope, crear y editar, activar o desactivar con confirmación, resetear. La contraseña temporal se muestra una sola vez.
+  - SEG-03: roles; el botón de desactivar se deshabilita si el rol tiene usuarios activos.
+  - SEG-04: matriz solo con las acciones aplicables. Marcar una acción marca `VER`; quitar `VER` quita las demás de esa pantalla. El rol de sistema se ve en solo lectura.
+  - SEG-05: lista de reglas que se marcan mientras se escribe.
+  - SEG-06: filtros (por defecto hoy en Honduras, tomado de la API), paginación y detalle antes/después.
+- El módulo Seguridad es un solo chunk (`Seg.jsx`). Componentes compartidos: `Modal` (`<dialog>`) y `MensajeError`. Sin colores fijos.
+
+### Pruebas
+
+- Backend: **104 de 104, ninguna omitida**.
+  - Unitarias: política de contraseñas, generador, caché de permisos con reloj manual, y una auditoría por reflexión. Esta verifica que cada endpoint tenga exactamente una declaración de acceso y que solo el login y `consultorio-publico` sean anónimos.
+  - Integración con rollback, con las reglas de la base:
+    - Último administrador: no se desactiva ni se le quita el rol.
+    - Nadie se desactiva a sí mismo.
+    - Un rol con usuarios activos no se desactiva; el rol de sistema tampoco.
+    - No se asigna un rol inactivo.
+    - Los roles nuevos nunca son de sistema.
+    - Cambiar el rol o resetear la contraseña sube `version_sesion`.
+    - Los permisos del administrador no se editan.
+    - Solo se guardan acciones aplicables.
+    - Quitar un permiso no borra la fila y queda en la bitácora con antes y después.
+    - Un rol inactivo no tiene permisos efectivos.
+    - El menú muestra solo pantallas habilitadas con `VER`.
+    - Todo `[Permiso]` de la API existe en `seg.pantalla_accion`.
+    - La bitácora guarda la IP y el antes/después, nunca el hash.
+    - La bitácora se pagina.
+  - HTTP:
+    - Cambio de contraseña: el token nuevo funciona y el viejo da 401.
+    - Errores 422: contraseña actual incorrecta, contraseña débil (con su lista de errores) e igual a la actual.
+    - Quien debe cambiar la contraseña recibe 403 hasta que la cambia.
+    - Crear un usuario y resetear su contraseña devuelven una temporal que sirve para entrar.
+    - Último administrador por HTTP.
+    - Tope de 200 con `truncado`.
+    - 403 sin permiso; con permiso, aplica de inmediato.
+    - Matriz de un rol inactivo.
+    - Los permisos del administrador no se editan.
+    - Bitácora de 50 en 50.
+- Candado del MCP: 11 de 11.
+- Frontend: **21 de 21**. Las 12 nuevas cubren `puede`, la redirección a SEG-05, la lógica de la matriz y la política de contraseñas.
+- `npm run lint` y `npm run build` limpios.
+- La base quedó sin datos de prueba: 1 usuario, 4 roles, 0 filas en `rol_permiso` y 2 registros de bitácora (el del seed y un `LOGIN` real de `admin` desde `::1`).
+
+### Pendientes y notas para revisión
+
+- "Ligar a un médico" (SEG-02) queda para la Fase 3, cuando exista `cat.medico` (plan, Fase 2 y Fase 3).
+- Las pantallas no se probaron en el navegador contra la API. Las reglas están cubiertas por las pruebas HTTP y las funciones puras del frontend.
+- `package-lock.json` del frontend aparece modificado solo por fin de línea (CRLF); no lo toqué ni lo incluí en el commit.
+
+**Fase 2 terminada.** Siguiente: Fase 3 (CFG-01 a CFG-04 y MNT-01 a MNT-08), cuando el usuario dé el OK.
+
+---
+
+## Fase 3A · Decisiones (2026-12-06)
+
+Alcance: CFG-01 a CFG-04, con la edición de los colores en CFG-01, y la estructura del cierre de mes (V012). MNT-01 a MNT-08 quedan para la Fase 3B.
+
+| # | Decisión |
+|---|---|
+| F3-1 | CAI con formato `XXXXXX-XXXXXX-XXXXXX-XXXXXX-XXXXXX-XX` en hexadecimal; se guarda en mayúsculas |
+| F3-2 | Los rangos no se cruzan entre CAIs del mismo establecimiento, punto de emisión y tipo. La fecha límite debe ser hoy o después. El número siguiente arranca en el inicial del rango y se puede corregir mientras no haya facturas |
+| F3-3 | Alertas del CAI: `CAI_ALERTA_DIAS = 30` y `CAI_ALERTA_NUMEROS = 50` |
+| F3-4 | Agenda: `AGENDA_HORA_INICIO = 08:00`, `AGENDA_HORA_FIN = 17:00`, `CITA_DURACION_MINUTOS = 30` |
+| F3-5 | RTN del consultorio: opcional, 14 dígitos sin guiones |
+| F3-6 | Teléfonos: un solo campo de texto |
+| F3-7 | Leyendas: `leyenda_factura` y `leyenda_recibo`, texto libre. **Pendiente con el contador:** el texto de la leyenda del pie de la factura SAR (especificación §9.3) |
+| F3-8 | Recibo interno: prefijo `RI-` editable y 6 dígitos fijos. De los tipos de documento solo se edita el nombre; no se desactivan |
+| F3-9 | V012 (estructura de `cfg.cierre_mes` y `cfg.fn_periodo_verificar_abierto`) va en la Fase 3A |
+
+## Fase 3A · 2026-12-06
+
+### Base de datos (`aed2478`)
+
+- V009 a V012 aplicadas con el MCP (`aplicar_migracion`) y verificadas con `query`: 6 tablas en `cfg`, 27 funciones, seeds de parámetros y tipos de documento, CFG-01 a CFG-04 habilitadas (el menú del administrador tiene 8 pantallas).
+- `fn_numero_sar('000','001','01',1)` → `000-001-01-00000001`; recibo → `RI-000001`.
+- Al cerrar la fase la base quedó sin datos de prueba: 0 CAIs, 0 cierres, 0 cambios de tipo de documento, recibo en `RI-`/1, colores predeterminados y parámetros en sus valores iniciales.
+
+### Backend (`36f0534`)
+
+- `ConfiguracionRepository`, servicios `ConsultorioService`, `CaiService`, `TiposDocumentoService`, `ParametrosService` y sus controladores (`/api/cfg/consultorio`, `/api/cfg/cai`, `/api/cfg/tipos-documento`, `/api/cfg/parametros`), con `[Permiso]` en cada endpoint.
+- Logos por `multipart/form-data` (campo `archivo`); `Imagenes` detecta PNG/JPEG por los bytes y limita a 512 KB.
+- `EstadoCai` calcula el estado (ACTIVO, POR_VENCER, POR_AGOTARSE, VENCIDO, AGOTADO, INACTIVO) y las alertas con `CAI_ALERTA_DIAS` y `CAI_ALERTA_NUMEROS`, con la fecha de Honduras de la base.
+
+### Frontend (`cfbbba8`)
+
+- Módulo `cfg` en su propio chunk, con los componentes de `src/componentes/`.
+- CFG-01: datos generales, logos de login y factura, colores con vista previa y restauración.
+- CFG-02: CAI activo con estado, barra de uso y alertas; historial; registrar y corregir con vista previa del número.
+- CFG-03: nombre de los dos tipos; prefijo y correlativo del recibo, que solo sube.
+- CFG-04: parámetros por grupo; se envía solo lo que cambió y se puede descartar.
+
+### Pruebas
+
+- Backend: 154 en verde (`dotnet test --project Consultorio.Tests`): unitarias (`ImagenesTests`, `EstadoCaiTests`), de base con rollback (`ConfiguracionBaseTests`) y HTTP (`ConfiguracionHttpTests`). Se ajustaron dos de la Fase 2: el menú ahora usa INV-01 como pantalla no habilitada y el conteo del menú del administrador sale de la base.
+- Frontend: 48 en verde (helpers de `modulos/cfg/cfg.js`: colores, imágenes, numeración, CAI, parámetros); lint y build en verde.
+
+### Pendientes y notas para revisión
+
+- **Pendiente con el contador (F3-7):** texto de la leyenda del pie de la factura SAR.
+- Los mínimos y máximos de los parámetros enteros (`CAI_ALERTA_DIAS` 1–365, `CAI_ALERTA_NUMEROS` 1–1 000 000, `CITA_DURACION_MINUTOS` 5–240) los propuse yo; conviene confirmarlos.
+- `facturas_emitidas` en `cfg.cai` decide si un CAI se puede corregir; la Fase 6 debe incrementarla al facturar.
+- "Ligar a un médico" (SEG-02) sigue pendiente para la Fase 3B, con `cat.medico`.
+- Las pantallas no se probaron en el navegador contra la API.
+- Vitest falla al cargar todas las suites si se ejecuta desde una ruta con la unidad en minúscula (`c:\…`); desde `C:\…` pasa. Es del entorno, no del código.
+
+**Fase 3A terminada.** Siguiente: Fase 3B (MNT-01 a MNT-08), cuando el usuario dé el OK.

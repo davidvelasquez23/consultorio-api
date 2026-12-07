@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 appsettings.*.local.json
+conexion.local.json
 *.pfx
 *.pem
 
