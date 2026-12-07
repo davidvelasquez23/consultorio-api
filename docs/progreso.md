@@ -612,3 +612,23 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 5. **Cambiar los parámetros de la agenda** (horario o días) no afecta las citas ya agendadas fuera del nuevo horario: se conservan.
 6. **Desactivar un médico no cancela sus citas futuras.** La agenda las muestra en "Todos" solo si el médico sigue activo; en la tabla del período sí salen.
 7. Las pantallas no se probaron en el navegador contra la API (requiere `conexion.local.json`).
+
+### Revisión del usuario (2026-12-06)
+
+- **Aprobadas** las cuatro cosas que agregué en la 4A:
+  - no se marca atendida una cita de un día futuro (51321);
+  - el listado de citas abarca 31 días como máximo, y la búsqueda de pacientes desde la agenda trae 20 resultados;
+  - si al reprogramar solo cambia el motivo, no se valida el horario;
+  - una hora de cita con zona responde 400.
+- **`main` arreglado** con la autorización del usuario para un solo commit y push:
+  - `dd05dac` "seguridad: sacar archivos locales del repo", en `origin/main`;
+  - `.gitignore` con `conexion.local.json`, `.env`, `pruebas.local.runsettings` y `.claude/settings.local.json`;
+  - `git rm --cached` de `conexion.local.json` y `pruebas.local.runsettings`, sin borrarlos del disco;
+  - sin reescribir el historial: **la contraseña de la base sigue en el historial de `main`; conviene rotarla.**
+- **`dav_cambios`:** `9e01b6a` agrega `pruebas.local.runsettings` explícito al `.gitignore`. Las otras líneas ya estaban.
+- **Proveedores (MNT-08):** se cargaron con el MCP llamando a `cat.fn_proveedor_crear`, a nombre de `admin` (id 1). Quedaron en la bitácora como MNT-08 `CREAR` ×5. Son ids 414 a 418, sin RTN, contacto ni teléfono:
+  - Distribuidora Médica Central
+  - Droguería del Norte
+  - Insumos Hospitalarios S. de R.L.
+  - Farmacéutica Nacional
+  - Suministros Clínicos Unidos
