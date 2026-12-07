@@ -200,6 +200,10 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 6 | `V006__seg_pantallas_y_permisos.sql` | 2 | `518d66a3…` |
 | 7 | `V007__seg_usuarios.sql` | 2 | `f7edbac4…` |
 | 8 | `V008__seg_roles_permisos_bitacora.sql` | 2 | `a1d8fe84…` |
+| 9 | `V009__cfg_consultorio_completo.sql` | 3A | `6a012a65…` |
+| 10 | `V010__cfg_tipos_documento_y_cai.sql` | 3A | `2b6975fa…` |
+| 11 | `V011__cfg_parametros.sql` | 3A | `10a9187d…` |
+| 12 | `V012__cfg_cierre_mes_estructura.sql` | 3A | `b5730094…` |
 
 ### `public`
 
@@ -214,6 +218,53 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | `cfg.fn_error(p_codigo, p_mensaje, p_tipo default null)` | Lanza un error de negocio 510xx–518xx; `p_tipo` va en `HINT` (§6). Rechaza códigos fuera de rango y tipos desconocidos |
 | `cfg.consultorio` | Una sola fila (`uq_consultorio_unico` sobre `(true)`). Fase 1: `nombre`, `logo_login` + `logo_login_tipo_mime` (PNG/JPEG ≤ 512 KB), `color_primario` (`#1F5F8B`), `color_secundario` (`#2A9D8F`), auditoría. Colores `CHECK ~ '^#[0-9A-F]{6}$'` (mayúsculas). Fila inicial con nombre "Consultorio médico", que se cambia en CFG-01 (Fase 3) |
 | `cfg.fn_consultorio_obtener_publico()` | Nombre, logo de login y colores, para el login sin token |
+
+#### Fase 3A: datos del consultorio (V009)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.consultorio` (columnas nuevas) | `direccion(300)`, `telefonos(100)` (un solo campo, F3-6), `correo(150)`, `rtn char(14)` opcional (`^[0-9]{14}$`, F3-5), `leyenda_factura(500)`, `leyenda_recibo(500)` (F3-7), `logo_factura` + `logo_factura_tipo_mime` (PNG/JPEG ≤ 512 KB) |
+| `cfg.fn_colores_predeterminados()` | `#1F5F8B` y `#2A9D8F`. Única fuente; una prueba verifica que las constantes de la API coinciden |
+| `cfg.fn_consultorio_json()`, `cfg.fn_consultorio_obtener()` | Datos para CFG-01 (la foto de bitácora lleva los logos como `{tipo, bytes}`, sin la imagen) |
+| `cfg.fn_consultorio_bloquear()` | `FOR UPDATE` de la fila; devuelve la foto `antes` |
+| `cfg.fn_consultorio_editar(...)` | 51101, 51102. Bitácora CFG-01 `EDITAR` |
+| `cfg.fn_consultorio_logo_guardar(p_tipo, p_logo, p_mime, ...)` | `LOGIN` o `FACTURA`; `null` quita el logo. 51103 |
+| `cfg.fn_consultorio_colores_guardar(...)`, `cfg.fn_consultorio_colores_restaurar(...)` | Guardan en mayúsculas. 51104. Bitácora `EDITAR` con `cambio = 'COLORES'` |
+
+#### Fase 3A: tipos de documento y CAI (V010)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.tipo_documento` | `codigo` `FACTURA` \| `RECIBO`, `nombre`, `es_fiscal`, `prefijo`, `digitos`, `numero_siguiente`. La factura no tiene numeración propia (la da el CAI); el recibo sí (`CHECK`). Seed: Factura (fiscal) y Recibo interno (`RI-`, 6 dígitos, siguiente 1). No se desactivan (F3-8) |
+| `cfg.tipo_documento_cambio` | Historia de cambios del recibo: `campo` `PREFIJO` \| `NUMERO_SIGUIENTE`, valor anterior y nuevo, fecha y usuario. Para explicar saltos en el reporte de recibos |
+| `cfg.cai` | `cai char(37)` en mayúsculas (`uq_cai_cai`), `establecimiento char(3)`, `punto_emision char(3)`, `tipo char(2)`, `rango_inicial`, `rango_final`, `numero_siguiente` (entre el inicial y final + 1), `fecha_limite date`, `activo`, `facturas_emitidas` (lo incrementa la Fase 6). Un solo CAI activo por tipo de documento (`uq_cai_activo`) |
+| `cfg.fn_numero_sar(est, punto, tipo, numero)` | `000-001-01-00000001` |
+| `cfg.fn_numero_recibo(prefijo, digitos, numero)` | `RI-000001` |
+| `cfg.fn_tipo_documento_listar()` | Con `proximo_numero` tal como se imprimirá (null: factura sin CAI activo con números) |
+| `cfg.fn_tipo_documento_editar(...)` | `FOR UPDATE`. 51110 a 51114. El correlativo del recibo solo sube; cada cambio va a `tipo_documento_cambio` y a la bitácora CFG-03 |
+| `cfg.fn_cai_listar(p_limite)` | Historial con `numero_desde`, `numero_hasta` y `total_filas` |
+| `cfg.fn_cai_validar(...)` | 51105 a 51109, 51115 (rangos que se cruzan con el mismo establecimiento, punto y tipo, F3-2) y 51116 |
+| `cfg.fn_cai_crear(...) → integer` | Bloquea el tipo de documento, desactiva el CAI anterior y deja el nuevo activo con el siguiente = inicial. Bitácora CFG-02 `CREAR` |
+| `cfg.fn_cai_corregir(...)` | Solo el activo (51118) y sin facturas (51119). Bitácora CFG-02 `EDITAR` |
+
+#### Fase 3A: parámetros generales (V011)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.parametro` | `codigo` (PK), `grupo`, `nombre`, `descripcion`, `tipo` `OPCION` \| `ENTERO` \| `HORA`, `opciones[]`, `minimo`, `maximo`, `valor` (texto), `orden` |
+| Seeds | `FACTURAR_SIN_STOCK = ADVERTIR` (ADVERTIR/BLOQUEAR), `MOSTRAR_LOGO_FACTURA = NO`, `RECIBO_CALCULA_ISV = SI`, `CAJA_OBLIGATORIA = NO`, `CAI_ALERTA_DIAS = 30` (1–365), `CAI_ALERTA_NUMEROS = 50` (1–1 000 000), `AGENDA_HORA_INICIO = 08:00`, `AGENDA_HORA_FIN = 17:00`, `CITA_DURACION_MINUTOS = 30` (5–240) |
+| `cfg.fn_parametro_listar()`, `cfg.fn_parametro_valor(p_codigo)` | Lectura; `fn_parametro_valor` lanza 51120 si no existe |
+| `cfg.fn_parametro_normalizar(...)` | Valida y normaliza según el tipo (51121) |
+| `cfg.fn_parametros_guardar(p_parametros jsonb, ...)` | Guarda varios juntos; 51122 si la agenda empieza después de terminar. La bitácora CFG-04 lleva solo los que cambiaron |
+| `seg.pantalla` | V011 habilita CFG-01 a CFG-04 |
+
+#### Fase 3A: cierre de mes, estructura (V012)
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.cierre_mes` | `anio`, `mes` (únicos juntos), `estado` `CERRADO` \| `REABIERTO`, `version`, fecha y usuario de cierre y de reapertura. La pantalla CFG-05 llega en la Fase 9 |
+| `cfg.fn_periodo_clave(p_fecha) → integer` | `yyyymm` |
+| `cfg.fn_periodo_verificar_abierto(p_fecha)` | `pg_advisory_xact_lock_shared(hashtext('cfg.cierre_mes'), yyyymm)` (nivel 1 del orden de bloqueos) y 51123 si el mes está cerrado. Toda operación fechada (fac, caja, inv, egr) la llama primero |
 
 ### `seg`
 
@@ -296,9 +347,35 @@ Cada código: esquema, regla, `HINT` y función que lo lanza. Los errores del lo
 
 Errores de la API sin código (Fase 2): contraseña actual incorrecta, política de contraseñas (con la lista en `errors`) y contraseña igual a la actual → 422; sin permiso o con cambio de contraseña pendiente → 403. Los duplicados `uq_usuario_nombre_usuario` y `uq_rol_nombre` (23505) se traducen a mensaje de negocio.
 
+| 51101 | — (422) | El nombre del consultorio es obligatorio. | `cfg.fn_consultorio_editar` |
+| 51102 | — (422) | El RTN debe tener 14 dígitos, sin guiones. | `cfg.fn_consultorio_editar` |
+| 51103 | — (422) | El logo debe ser el de login o el de factura. / … PNG o JPEG. / … más de 512 KB. | `cfg.fn_consultorio_logo_guardar` |
+| 51104 | — (422) | El color primario/secundario debe tener el formato #RRGGBB. | `cfg.fn_consultorio_colores_guardar` |
+| 51105 | — (422) | El CAI debe tener el formato XXXXXX-…-XX (hexadecimal). | `cfg.fn_cai_validar` |
+| 51106 | — (422) | El establecimiento y el punto de emisión llevan 3 dígitos, y el tipo 2. | `cfg.fn_cai_validar` |
+| 51107 | — (422) | El rango debe ir de 1 a 99999999 y el final no puede ser menor que el inicial. | `cfg.fn_cai_validar` |
+| 51108 | — (422) | El número siguiente debe estar dentro del rango. | `cfg.fn_cai_validar` |
+| 51109 | — (422) | La fecha límite de emisión debe ser hoy o una fecha posterior. | `cfg.fn_cai_validar` |
+| 51110 | `NO_ENCONTRADO` (404) | El tipo de documento no existe. | `cfg.fn_tipo_documento_editar` |
+| 51111 | — (422) | El nombre del tipo de documento es obligatorio. | `cfg.fn_tipo_documento_editar` |
+| 51112 | — (422) | La factura SAR toma su numeración del CAI (Parámetros SAR). | `cfg.fn_tipo_documento_editar` |
+| 51113 | — (422) | El prefijo admite de 1 a 10 letras, números o guiones. | `cfg.fn_tipo_documento_editar` |
+| 51114 | — (422) | El correlativo del recibo solo puede subir… / no puede pasar de 999999. | `cfg.fn_tipo_documento_editar` |
+| 51115 | — (422) | El rango se cruza con el del CAI X (desde–hasta). | `cfg.fn_cai_validar` |
+| 51116 | — (422) | Ese CAI ya está registrado. | `cfg.fn_cai_validar` (y `uq_cai_cai` en el middleware) |
+| 51117 | `NO_ENCONTRADO` (404) | El CAI no existe. | `cfg.fn_cai_corregir` |
+| 51118 | — (422) | Solo se corrige el CAI activo. | `cfg.fn_cai_corregir` |
+| 51119 | — (422) | El CAI ya tiene facturas emitidas y no se puede corregir. | `cfg.fn_cai_corregir` |
+| 51120 | `NO_ENCONTRADO` (404) | El parámetro X no existe. | `cfg.fn_parametro_valor`, `cfg.fn_parametros_guardar` |
+| 51121 | — (422) | Valor no válido para el parámetro (opción, entero fuera de rango, hora) o lista mal formada. | `cfg.fn_parametro_normalizar`, `cfg.fn_parametros_guardar` |
+| 51122 | — (422) | La hora de inicio de la agenda debe ser anterior a la hora de fin. | `cfg.fn_parametros_guardar` |
+| 51123 | — (422) | El mes MM/YYYY está cerrado. | `cfg.fn_periodo_verificar_abierto` |
+
+Errores de la API sin código (Fase 3A): el logo se valida también en la API por sus bytes (PNG o JPEG, ≤ 512 KB) antes de llegar a la base → 422. `uq_cai_activo` (23505) se traduce a mensaje de negocio.
+
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|

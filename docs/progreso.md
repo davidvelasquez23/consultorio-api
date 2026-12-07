@@ -10,7 +10,7 @@
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
-| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
+| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06), en revisión; 3B pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
@@ -318,3 +318,41 @@ Alcance: CFG-01 a CFG-04, con la edición de los colores en CFG-01, y la estruct
 | F3-7 | Leyendas: `leyenda_factura` y `leyenda_recibo`, texto libre. **Pendiente con el contador:** el texto de la leyenda del pie de la factura SAR (especificación §9.3) |
 | F3-8 | Recibo interno: prefijo `RI-` editable y 6 dígitos fijos. De los tipos de documento solo se edita el nombre; no se desactivan |
 | F3-9 | V012 (estructura de `cfg.cierre_mes` y `cfg.fn_periodo_verificar_abierto`) va en la Fase 3A |
+
+## Fase 3A · 2026-12-06
+
+### Base de datos (`aed2478`)
+
+- V009 a V012 aplicadas con el MCP (`aplicar_migracion`) y verificadas con `query`: 6 tablas en `cfg`, 27 funciones, seeds de parámetros y tipos de documento, CFG-01 a CFG-04 habilitadas (el menú del administrador tiene 8 pantallas).
+- `fn_numero_sar('000','001','01',1)` → `000-001-01-00000001`; recibo → `RI-000001`.
+- Al cerrar la fase la base quedó sin datos de prueba: 0 CAIs, 0 cierres, 0 cambios de tipo de documento, recibo en `RI-`/1, colores predeterminados y parámetros en sus valores iniciales.
+
+### Backend (`36f0534`)
+
+- `ConfiguracionRepository`, servicios `ConsultorioService`, `CaiService`, `TiposDocumentoService`, `ParametrosService` y sus controladores (`/api/cfg/consultorio`, `/api/cfg/cai`, `/api/cfg/tipos-documento`, `/api/cfg/parametros`), con `[Permiso]` en cada endpoint.
+- Logos por `multipart/form-data` (campo `archivo`); `Imagenes` detecta PNG/JPEG por los bytes y limita a 512 KB.
+- `EstadoCai` calcula el estado (ACTIVO, POR_VENCER, POR_AGOTARSE, VENCIDO, AGOTADO, INACTIVO) y las alertas con `CAI_ALERTA_DIAS` y `CAI_ALERTA_NUMEROS`, con la fecha de Honduras de la base.
+
+### Frontend (`cfbbba8`)
+
+- Módulo `cfg` en su propio chunk, con los componentes de `src/componentes/`.
+- CFG-01: datos generales, logos de login y factura, colores con vista previa y restauración.
+- CFG-02: CAI activo con estado, barra de uso y alertas; historial; registrar y corregir con vista previa del número.
+- CFG-03: nombre de los dos tipos; prefijo y correlativo del recibo, que solo sube.
+- CFG-04: parámetros por grupo; se envía solo lo que cambió y se puede descartar.
+
+### Pruebas
+
+- Backend: 154 en verde (`dotnet test --project Consultorio.Tests`): unitarias (`ImagenesTests`, `EstadoCaiTests`), de base con rollback (`ConfiguracionBaseTests`) y HTTP (`ConfiguracionHttpTests`). Se ajustaron dos de la Fase 2: el menú ahora usa INV-01 como pantalla no habilitada y el conteo del menú del administrador sale de la base.
+- Frontend: 48 en verde (helpers de `modulos/cfg/cfg.js`: colores, imágenes, numeración, CAI, parámetros); lint y build en verde.
+
+### Pendientes y notas para revisión
+
+- **Pendiente con el contador (F3-7):** texto de la leyenda del pie de la factura SAR.
+- Los mínimos y máximos de los parámetros enteros (`CAI_ALERTA_DIAS` 1–365, `CAI_ALERTA_NUMEROS` 1–1 000 000, `CITA_DURACION_MINUTOS` 5–240) los propuse yo; conviene confirmarlos.
+- `facturas_emitidas` en `cfg.cai` decide si un CAI se puede corregir; la Fase 6 debe incrementarla al facturar.
+- "Ligar a un médico" (SEG-02) sigue pendiente para la Fase 3B, con `cat.medico`.
+- Las pantallas no se probaron en el navegador contra la API.
+- Vitest falla al cargar todas las suites si se ejecuta desde una ruta con la unidad en minúscula (`c:\…`); desde `C:\…` pasa. Es del entorno, no del código.
+
+**Fase 3A terminada.** Siguiente: Fase 3B (MNT-01 a MNT-08), cuando el usuario dé el OK.
