@@ -645,3 +645,24 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - **Única falla, ya corregida:** `ConfiguracionHttpTests.Parametros_se_listan_por_grupo_y_un_valor_invalido_da_422` esperaba 9 parámetros, y `AGENDA_DIAS` (V017) es el décimo. Ahora espera 10 y comprueba que `AGENDA_DIAS` venga como `multiple`.
 - Después de las pruebas, la base quedó sin datos de prueba: 0 pacientes, 0 citas y 0 médicos. Siguen los 5 proveedores, `AGENDA_DIAS = LU,MA,MI,JU,VI,SA` y `CITA_DURACION_MINUTOS = 30`.
 - **Fase 4A terminada.** Sigue la 4B: expediente e impresiones.
+
+---
+
+## Fase 4B · Decisiones (2026-12-06)
+
+Alcance: CLI-01 a CLI-05 e impresiones IMP-01 a IMP-03. Las notas aclaratorias y las constancias (IMP-04) son de la Fase 9.
+
+| # | Decisión |
+|---|---|
+| F4B-1 | **Una atención no requiere cita.** Si viene de una cita programada del mismo paciente, al guardarla la cita pasa a `ATENDIDA` en la misma transacción. Una cita tiene a lo sumo una atención |
+| F4B-2 | **Signos vitales, todos opcionales:** presión arterial (sistólica y diastólica), frecuencia cardíaca, frecuencia respiratoria, temperatura (°C), peso (kg), talla (cm), IMC (calculado), saturación de O₂ (%) y glucosa capilar (mg/dL). Solo se validan **rangos amplios de captura** para atrapar errores de digitación, no reglas clínicas: presión 40–300 / 20–200, FC 20–250, FR 5–80, temperatura 30–45, peso 0.5–400, talla 30–250, saturación 50–100, glucosa 10–1000. Los rangos están en un solo lugar (`cli.signo_vital_rango`), para poder ajustarlos |
+| F4B-3 | **Línea de receta:** medicamento (texto libre o tomado de un artículo), presentación, dosis o indicaciones, duración y cantidad. Si se toma de un artículo, la línea guarda una copia del nombre y la presentación |
+| F4B-4 | **Las atenciones no se anulan.** `ANULAR` de CLI-02 queda para las constancias (Fase 9) |
+| F4B-5 | **Editar una atención:** solo el mismo día, y solo el médico que la hizo o el administrador |
+| F4B-6 | **Impresiones:** carta o media carta, con el encabezado del consultorio (**logo del login**) y los colores del tema, sin montos |
+| F4B-7 | **Firma de la receta:** la imagen de la firma del médico si la tiene, con el nombre y el número de colegiación debajo. Si no tiene, una línea para firmar a mano |
+| F4B-8 | **IMP-03:** sin rango máximo; por defecto, el último año |
+| F4B-9 | **Bitácora de adjuntos:** se registran la subida, la anulación y **cada descarga** |
+| F4B-10 | **El mes cerrado no aplica a datos clínicos** (atenciones, recetas, antecedentes y adjuntos) |
+| F4B-11 | **Adjuntos:** detrás de la interfaz `IAlmacenArchivos`. Por ahora, una carpeta local del backend (`almacen/`, configurable e ignorada por Git); en la Fase 10 se conecta a R2 o a un disco de Render sin cambiar pantallas ni base. En la base solo van los metadatos. Nunca se sirven públicamente: se descargan por la API con permiso |
+| F4B-12 | **La atención queda lista para la Fase 9:** las notas aclaratorias y las constancias se ligarán a `cli.atencion`; IMP-02 ya devuelve la lista de notas (vacía por ahora) |
