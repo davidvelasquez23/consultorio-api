@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A construida (2026-12-06); faltan las pruebas con base (`conexion.local.json` se borró otra vez). 4B pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -531,3 +531,84 @@ Alcance: PAC-01 (pacientes) y PAC-02 (agenda). El expediente y las impresiones (
 | F4A-8 | **Atendida:** en la 4A se marca a mano (PAC-02 · `EDITAR`). Una cita atendida o cancelada ya no cambia |
 | F4A-9 | **Días de atención:** parámetro nuevo `AGENDA_DIAS` en CFG-04, con valor inicial de lunes a sábado. No se permiten citas en los días que no estén incluidos |
 | F4A-10 | **Para la Fase 4B:** una atención **no requiere cita** (pacientes sin cita) |
+
+## Fase 4A · 2026-12-06
+
+Conexión confirmada con el MCP: `clinica_kw1m`.
+
+### Base de datos (`f348153`)
+
+- **V017 a V020** aplicadas con `aplicar_migracion` y verificadas con `query`:
+  - tablas `pac.paciente` y `pac.cita`, y 16 funciones en `pac`;
+  - `cfg.fn_dia_codigo`, `cfg.fn_dia_nombre` y `cfg.fn_agenda_atiende`;
+  - `uq_paciente_identificacion`, `ex_cita_medico`, `ex_cita_paciente`, `ix_paciente_nombre_completo` (trigramas) e `ix_paciente_duplicado`;
+  - extensión `btree_gist` 1.8;
+  - `AGENDA_DIAS = LU,MA,MI,JU,VI,SA`;
+  - PAC-01 y PAC-02 habilitadas.
+- **`AGENDA_DIAS` sin borrar restricciones:** es un parámetro `OPCION` con una columna nueva, `multiple`. Así no hubo que tocar `ck_parametro_tipo`, cosa que habría requerido un `ALTER … DROP CONSTRAINT`, bloqueado por el candado.
+- **Cruces de citas:** los garantiza la base con restricciones de exclusión, además de la validación con mensaje. Así, dos citas simultáneas nunca quedan ambas guardadas.
+- **Verificación con el MCP en la base real:** las reglas se probaron en un bloque `DO` con `ASSERT` que termina en error a propósito, así que todo se revirtió. Pasaron:
+  - identificación única por tipo, formato, mayúsculas del pasaporte y normalización del correo y del tipo de sangre;
+  - posible duplicado (409 `DUPLICADO`, con el número y la identidad del existente) y su confirmación;
+  - búsqueda por palabras sin tildes, por identidad y por teléfono; fecha de nacimiento futura;
+  - bitácora de pacientes y de citas;
+  - cruces por médico y por paciente; citas seguidas permitidas; horario, domingo, pasado y duración;
+  - atender una cita futura, motivo de la cancelación, una cancelada que ya no cambia, y el horario libre después de cancelar;
+  - exclusión con `INSERT` directo (`ex_cita_medico`);
+  - normalización de `AGENDA_DIAS` (`" do , lu,LU"` → `LU,DO`) y la regla de al menos un día.
+- Después, la base quedó sin datos de prueba: 0 pacientes, 0 citas, 0 registros de PAC en la bitácora y `AGENDA_DIAS` intacto.
+
+### Backend (`544d83c`)
+
+- `/api/pac/pacientes`:
+  - búsqueda con tope de 200, crear y editar;
+  - `confirmarDuplicado` para guardar a pesar del aviso.
+- `/api/pac/citas`:
+  - `opciones`: médicos activos, horario, duración, días y el médico ligado al usuario;
+  - `pacientes`: búsqueda desde la agenda con el `VER` de PAC-02, con tope de 20;
+  - listado por rango, de 31 días como máximo;
+  - crear, reprogramar (`PUT`), `cancelar` y `atender`. Las tres últimas usan `EDITAR`.
+- La hora de la cita va sin zona (hora de Honduras); si llega con zona (`Z`), responde 400 en vez de moverla.
+- Los parámetros de CFG-04 traen `multiple`. El middleware traduce `uq_paciente_identificacion`.
+
+### Frontend (`3d3bd74`)
+
+- Módulo `pac` en su propio chunk.
+- **PAC-01:**
+  - búsqueda rápida y tabla con edad y tipo de sangre;
+  - formulario con identificación opcional (la identidad se formatea mientras se escribe);
+  - aviso de posible duplicado con "Guardar de todos modos".
+- **PAC-02:**
+  - vista por **día** (una columna por médico, o un solo médico) o por **semana** (un médico, solo los días de atención);
+  - franjas según `CITA_DURACION_MINUTOS`; los días que no se atienden salen rayados;
+  - las franjas libres y futuras abren "Nueva cita", donde el paciente se busca o se crea ahí mismo (con PAC-01 · `CREAR`);
+  - el detalle permite reprogramar, cancelar con motivo y marcar atendida (solo citas de hoy o anteriores);
+  - tabla de citas del período, incluidas las canceladas;
+  - si el usuario está ligado a un médico, la agenda abre en ese médico.
+- **CFG-04:** `AGENDA_DIAS` con casillas por día.
+
+### Pruebas
+
+| Conjunto | Resultado |
+|---|---|
+| Backend sin base | 53 de 53 en verde (incluida la auditoría de endpoints, que cubre los nuevos) |
+| Backend con base | **163 omitidas: `conexion.local.json` no existe.** Incluyen las nuevas: `PacientesBaseTests` (20), `PacientesHttpTests` (10) y `AgendaConcurrenciaTests` (2), que aún no se han ejecutado |
+| Reglas en la base real | Verificadas con el MCP (ver arriba) |
+| Frontend | 73 de 73 (16 nuevas en `pac.test.js` y 1 en `cfg.test.js`); `npm run lint` y `npm run build` limpios |
+
+### `conexion.local.json` y `pruebas.local.runsettings` se borraron otra vez
+
+- **Causa:** la misma de la Fase 3B. A las 22:47, fuera de esta sesión, se hizo en `main` el commit `abd7442` ("rty"), que versiona `pruebas.local.runsettings`. Luego se fusionó `dav_cambios` en `main` (`55d6ce6`) y a las 22:52 se volvió a `dav_cambios`.
+- `main` y `origin/main` versionan **los dos** archivos, así que el cambio de rama los borró del disco.
+- `pruebas.local.runsettings` lo recreé desde su plantilla: no tiene secretos. `conexion.local.json` es del usuario: el agente no lo crea.
+- **Para que no vuelva a pasar:** sacar los dos archivos de `main` con `git rm --cached` (el usuario decide, porque implica commit en `main`), o no cambiar a `main` en esta copia de trabajo.
+
+### Pendientes y notas para revisión
+
+1. **Recrear `conexion.local.json`** y correr `dotnet test --project Consultorio.Tests` desde `backend/`. La fase no se cierra hasta que pasen todas, incluidas las 32 nuevas y las 2 de concurrencia.
+2. **Agregado por mí:** una cita de un día futuro no se marca atendida (51321).
+3. **Agregado por mí:** el listado de citas abarca 31 días como máximo, y la búsqueda de pacientes desde la agenda trae 20 resultados.
+4. **Agregado por mí:** al reprogramar, si solo cambia el motivo, no se valida el horario. Así se puede anotar algo en una cita vencida que sigue programada.
+5. **Cambiar los parámetros de la agenda** (horario o días) no afecta las citas ya agendadas fuera del nuevo horario: se conservan.
+6. **Desactivar un médico no cancela sus citas futuras.** La agenda las muestra en "Todos" solo si el médico sigue activo; en la tabla del período sí salen.
+7. Las pantallas no se probaron en el navegador contra la API (requiere `conexion.local.json`).
