@@ -35,12 +35,23 @@ public sealed partial class OpcionesR2
     public IReadOnlyList<string> Errores()
     {
         var errores = Datos().Where(d => string.IsNullOrWhiteSpace(d.Valor)).Select(d => $"Falta {Variable(d.Nombre)}.").ToList();
-        if (!string.IsNullOrWhiteSpace(CuentaId) && !FormatoCuenta().IsMatch(CuentaId.Trim()))
-            errores.Add($"{Variable(nameof(CuentaId))} debe ser el Account ID de Cloudflare (32 caracteres hexadecimales).");
+        if (!string.IsNullOrWhiteSpace(CuentaId) && !FormatoCuenta().IsMatch(Cuenta))
+            errores.Add($"{Variable(nameof(CuentaId))} debe ser el Account ID de Cloudflare (32 caracteres hexadecimales): {ProblemaCuenta()}.");
         if (!string.IsNullOrWhiteSpace(Bucket) && !FormatoBucket().IsMatch(Bucket.Trim()))
             errores.Add($"{Variable(nameof(Bucket))} no es un nombre de bucket válido (minúsculas, números y guiones, 3 a 63).");
         return errores;
     }
+
+    /// <summary>La cuenta como va en la URL (el dominio no distingue mayúsculas).</summary>
+    public string Cuenta => (CuentaId ?? "").Trim().ToLowerInvariant();
+
+    // Qué le pasa a la cuenta, sin mostrarla.
+    private string ProblemaCuenta() =>
+        Cuenta.Contains("://") || Cuenta.Contains('.') || Cuenta.Contains('/')
+            ? "parece una URL o un dominio; ponga solo el Account ID"
+            : Cuenta.Length != 32
+                ? $"tiene {Cuenta.Length} caracteres"
+                : "tiene caracteres que no son 0-9 ni a-f (¿comillas o espacios en medio?)";
 
     // Validar la cuenta impide armar con ella otra URL que la de R2.
     [GeneratedRegex("^[0-9a-f]{32}$")]
@@ -76,7 +87,7 @@ public sealed class AlmacenR2 : IAlmacenArchivos, IDisposable
     {
         var config = new AmazonS3Config
         {
-            ServiceURL = $"https://{o.CuentaId!.Trim()}.r2.cloudflarestorage.com",
+            ServiceURL = $"https://{o.Cuenta}.r2.cloudflarestorage.com",
             AuthenticationRegion = "auto",
             ForcePathStyle = true,
             // R2 no admite todas las sumas de verificación que el SDK agrega por omisión.

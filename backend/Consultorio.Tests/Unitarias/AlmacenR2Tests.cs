@@ -84,6 +84,14 @@ public sealed class AlmacenR2Tests
         Assert.Empty(r2.Peticiones);
     }
 
+    [Fact]
+    public async Task Las_pruebas_nunca_usan_el_R2_real_de_la_configuracion_local()
+    {
+        // Aunque conexion.local.json tenga Almacen:R2, la API de pruebas usa su carpeta temporal
+        await using var api = new ApiFactory();
+        Assert.IsType<AlmacenLocal>(api.Services.GetService(typeof(IAlmacenArchivos)));
+    }
+
     // ---------- Elección del almacén ----------
 
     private static IConfiguration Configuracion(Dictionary<string, string?> valores) =>
@@ -140,7 +148,27 @@ public sealed class AlmacenR2Tests
         e = Assert.Throws<InvalidOperationException>(() =>
             Almacenes.Crear(Configuracion(cuentaMala), new Entorno("Production"), new LogEnMemoria()));
         Assert.Contains("Almacen__R2__CuentaId", e.Message);
+        Assert.Contains("parece una URL", e.Message);
+        Assert.DoesNotContain("evil", e.Message);
         Assert.DoesNotContain(R2Simulado.SecretKey, e.Message);
+
+        cuentaMala["Almacen:R2:CuentaId"] = R2Simulado.Cuenta[..31];
+        e = Assert.Throws<InvalidOperationException>(() =>
+            Almacenes.Crear(Configuracion(cuentaMala), new Entorno("Production"), new LogEnMemoria()));
+        Assert.Contains("tiene 31 caracteres", e.Message);
+        Assert.DoesNotContain(R2Simulado.Cuenta[..31], e.Message);
+    }
+
+    [Fact]
+    public async Task La_cuenta_en_mayusculas_o_con_espacios_alrededor_se_acepta()
+    {
+        var r2 = new R2Simulado();
+        var o = R2Simulado.Opciones();
+        o.CuentaId = $"  {R2Simulado.Cuenta.ToUpperInvariant()} ";
+        Assert.Empty(o.Errores());
+        using var almacen = AlmacenR2.Crear(o, r2.Fabrica());
+        await almacen.GuardarAsync(Clave(), [1]);
+        Assert.StartsWith($"https://{R2Simulado.Cuenta}.r2.cloudflarestorage.com/", r2.Peticiones.Single().Url.ToString());
     }
 
     private sealed class Entorno(string nombre) : IHostEnvironment

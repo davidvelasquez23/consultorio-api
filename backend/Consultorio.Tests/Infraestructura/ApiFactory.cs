@@ -32,8 +32,8 @@ public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000, IAlm
         {
             if (db is not null)
                 services.Replace(ServiceDescriptor.Singleton<IDb>(db));
-            if (almacen is not null)
-                services.Replace(ServiceDescriptor.Singleton(almacen));
+            // Siempre un almacén de prueba: nunca el R2 real que pueda tener conexion.local.json.
+            services.Replace(ServiceDescriptor.Singleton(almacen ?? new AlmacenLocal(RutaAlmacen)));
         });
     }
 
