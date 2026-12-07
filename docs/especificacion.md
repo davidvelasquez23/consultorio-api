@@ -23,7 +23,8 @@ registra en `docs/progreso.md`.
 | 2 | Seguridad: SEG-02 a SEG-06, permisos y menú dinámico | Pendiente |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
-| 5 | Inventario (INV-01 a INV-05) | Pendiente |
+| 4C | Varias sucursales (CFG-06), operando con una (ver la sección 4.10) | Pendiente |
+| 5 | Inventario (INV-01 a INV-06) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
@@ -44,7 +45,7 @@ insumos y constancia queda ligado a él.
   ----------------------- ----------------------- -----------------------
   1                       Seguridad               SEG-01 a SEG-06
 
-  2                       Configuración general   CFG-01 a CFG-05
+  2                       Configuración general   CFG-01 a CFG-06
 
   3                       Mantenimientos          MNT-01 a MNT-08
                           (catálogos)             
@@ -54,7 +55,7 @@ insumos y constancia queda ligado a él.
   5                       Expediente clínico e    CLI-01 a CLI-05, IMP-01
                           impresiones             a IMP-04
 
-  6                       Inventario              INV-01 a INV-05
+  6                       Inventario              INV-01 a INV-06
 
   7                       Facturación y caja      FAC-01 a FAC-05
 
@@ -183,7 +184,8 @@ desactivar un rol con usuarios activos.
                                                   límite,
                                                   establecimiento, punto
                                                   de emisión, tipo y
-                                                  correlativo
+                                                  correlativo; por
+                                                  sucursal
 
   CFG-03                  Tipos de documento      Factura SAR y recibo
                                                   interno, con prefijo y
@@ -199,6 +201,11 @@ desactivar un rol con usuarios activos.
                                                   REP-03, cerrar, reabrir
                                                   el último con motivo e
                                                   historial con su foto
+
+  CFG-06                  Sucursales              Código, nombre,
+                                                  dirección, teléfono,
+                                                  establecimiento SAR y
+                                                  estado (sección 4.10)
   -----------------------------------------------------------------------
 
 Reglas: - Número SAR `000-001-01-00000001`. El recibo interno usa su
@@ -451,11 +458,17 @@ el contenido borrado.
   INV-05                  Alertas                 Artículos bajo mínimo o
                                                   agotados, también en el
                                                   dashboard
+
+  INV-06                  Traspasos               Envía cantidades de
+                                                  una sucursal a otra,
+                                                  sin egreso ni cambio
+                                                  de costo (4.10)
   -----------------------------------------------------------------------
 
 Reglas: - Todo cambio de existencia es un movimiento inmutable ligado a
-su origen: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE` o
-`DEV_ANULACION`. - El costo es promedio ponderado: lo recalcula la
+su origen: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`,
+`DEV_ANULACION`, `TRASPASO_SALIDA` o `TRASPASO_ENTRADA`. - La existencia
+es por sucursal y el costo promedio es global (sección 4.10). - El costo es promedio ponderado: lo recalcula la
 compra y no lo cambian ni el ajuste ni el consumo. - El costo 0 se
 permite para las muestras médicas, y en ese caso no hay egreso. - Anular
 una compra exige existencia suficiente. - Ningún ajuste deja la
@@ -620,6 +633,53 @@ cobrado en recibos internos se informa aparte y no se suma a los
 ingresos. Cada reporte se imprime con el encabezado del consultorio y
 los filtros aplicados.
 
+### 4.10 Sucursales (Fase 4C)
+
+El sistema queda listo para varias sucursales, pero opera con una
+("Principal", código `PRI`). **Mientras haya una sola sucursal activa,
+la interfaz no muestra nada nuevo** (ni selector, ni columnas, ni
+filtros); solo existe la pantalla CFG-06 para quien tenga su permiso.
+
+**Qué se comparte y qué es por sucursal:**
+
+| Área | Alcance |
+|---|---|
+| Usuarios, roles, permisos | Compartidos. El usuario se asigna a una o varias sucursales; el administrador (rol de sistema) las tiene todas de forma implícita |
+| Bitácora | Compartida; cada entrada guarda la sucursal en que se hizo |
+| Datos del consultorio (nombre, RTN, logos, colores, leyendas) y parámetros (CFG-04, también horario y días de la agenda) | Compartidos |
+| Impresiones | Encabezado con la dirección y el teléfono **de la sucursal**; la factura SAR queda pendiente con el contador (sección 9) |
+| CAI y correlativo SAR | **Por sucursal:** el establecimiento del CAI es el de la sucursal; un CAI activo por sucursal y tipo |
+| Recibo interno | Una sola serie para todas |
+| Catálogos (médicos, servicios, artículos, impuestos, formas de pago, categorías, proveedores) | Compartidos, con los mismos precios |
+| Costo promedio | **Global**, en el artículo, como hasta ahora (por confirmar con el contador) |
+| Pacientes y expediente clínico | Compartidos: un expediente por paciente. La atención guarda la sucursal donde se hizo |
+| Agenda | Por sucursal. Los médicos atienden en varias; el cruce de citas de un médico o de un paciente es global |
+| Inventario (existencias, movimientos, compras, ajustes, consumo) | **Por sucursal.** Traspasos entre sucursales (INV-06): solo mueven cantidades, sin egreso ni cambio de costo |
+| Facturación | Por sucursal, con el CAI de la sucursal activa; **se anula solo desde la sucursal que emitió** |
+| Caja | Por sucursal; **una caja abierta por usuario en total** |
+| Egresos | Por sucursal |
+| Cierre de mes | **General**, con la foto de REP-03 consolidada y por sucursal |
+| Reportes y dashboard | Filtro de sucursal (la activa por omisión); "Todas" solo para quien tenga todas las sucursales |
+
+**Sucursal activa:**
+- La sesión trabaja en una sucursal, que va en el token y la API
+  verifica en la base en cada petición (asignación vigente y sucursal
+  activa). Las operaciones toman la sucursal de la sesión, nunca de los
+  datos enviados.
+- En el login se elige la sucursal solo si el usuario tiene varias, con
+  la última usada preseleccionada. Sin ninguna sucursal activa no entra.
+- El selector de la barra superior aparece solo si el usuario tiene
+  varias; cambiar de sucursal no cierra la sesión y queda en la
+  bitácora.
+- En SEG-02, las casillas de sucursales por usuario se ven solo si hay
+  más de una sucursal activa.
+
+**CFG-06 (`VER`, `CREAR`, `EDITAR`):** código corto único en mayúsculas,
+nombre único, dirección, teléfono, establecimiento SAR (3 dígitos,
+único) y estado. No se desactiva la última sucursal activa ni una con
+una caja abierta. El establecimiento no cambia si la sucursal ya tiene
+CAI registrados. Cada cambio queda en la bitácora.
+
 ## 5. Cómo se conectan los módulos
 
   -------------------------------------------------------------------------------
@@ -700,7 +760,7 @@ cierre:** el cierre y las operaciones del período deben coordinarse con
 bloqueos transaccionales PostgreSQL para que una operación concurrente
 no quede confirmada después del cierre. No depender solo de validaciones
 en React o en el backend. - **Orden global de bloqueos:** toda operación
-toma sus bloqueos siempre en este orden (cierre de mes → sesión de caja →
+toma sus bloqueos siempre en este orden (cierre de mes → sucursal → sesión de caja →
 tipo de documento → CAI → documento → salida de caja → compra o consumo →
 artículos → egreso), para evitar deadlocks.
 
@@ -756,8 +816,6 @@ artículos → egreso), para evitar deadlocks.
 -   **Catálogo CIE-10:** falta una fuente en español con licencia que
     permita usarlo. Hoy el diagnóstico es texto libre.
 -   **Lotes y fechas de vencimiento:** cambian el núcleo del inventario.
--   **Varios médicos con agendas separadas por sucursal, o varias
-    sucursales:** por confirmar.
 
 ## 9. Pendientes con el contador
 
@@ -775,6 +833,11 @@ artículos → egreso), para evitar deadlocks.
     ingreso.
 9.  Confirmar el egreso al costo promedio para el consumo interno y las
     líneas no cobradas.
+10. Con varias sucursales: qué datos del establecimiento lleva la
+    factura SAR (dirección, teléfono, nombre de la sucursal) y si
+    cambia algo en REP-04.
+11. Confirmar el costo promedio **global** (uno por artículo para toda
+    la empresa) aunque la existencia sea por sucursal.
 
 ## 10. Puesta en producción en Render
 
