@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A construida (2026-12-06); faltan las pruebas con base (`conexion.local.json` se borró otra vez). 4B pendiente |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -632,3 +632,16 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
   - Insumos Hospitalarios S. de R.L.
   - Farmacéutica Nacional
   - Suministros Clínicos Unidos
+
+### Cierre de la Fase 4A (2026-12-06)
+
+- Con `conexion.local.json` recreado por el usuario se corrieron todas las pruebas.
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **216 de 216 en verde, 0 omitidas.** Incluye `PacientesBaseTests` (20), `PacientesHttpTests` (10) y `AgendaConcurrenciaTests` (2) |
+| Frontend | 73 de 73; `npm run lint` y `npm run build` limpios |
+
+- **Única falla, ya corregida:** `ConfiguracionHttpTests.Parametros_se_listan_por_grupo_y_un_valor_invalido_da_422` esperaba 9 parámetros, y `AGENDA_DIAS` (V017) es el décimo. Ahora espera 10 y comprueba que `AGENDA_DIAS` venga como `multiple`.
+- Después de las pruebas, la base quedó sin datos de prueba: 0 pacientes, 0 citas y 0 médicos. Siguen los 5 proveedores, `AGENDA_DIAS = LU,MA,MI,JU,VI,SA` y `CITA_DURACION_MINUTOS = 30`.
+- **Fase 4A terminada.** Sigue la 4B: expediente e impresiones.
