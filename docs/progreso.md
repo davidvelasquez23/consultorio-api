@@ -365,3 +365,20 @@ Alcance: CFG-01 a CFG-04, con la edición de los colores en CFG-01, y la estruct
 - Pendiente con el contador: texto de la leyenda del pie de la factura SAR (F3-7).
 
 **Fase 3A terminada.** Siguiente: Fase 3B (MNT-01 a MNT-08), cuando el usuario dé el OK.
+
+---
+
+## Fase 3B · Decisiones (2026-12-06)
+
+Alcance: MNT-01 a MNT-08 y "ligar a un médico" en SEG-02.
+
+| # | Decisión |
+|---|---|
+| F3B-1 | **Médico:** título opcional (Dr., Dra.; para las impresiones), nombre, especialidad (texto libre, opcional), número de colegiación (opcional, único si se llena), teléfono, firma y sello (PNG/JPEG ≤ 512 KB). Un usuario se liga a un solo médico y un médico a un solo usuario. No se liga un médico inactivo; desactivar un médico no quita el vínculo |
+| F3B-2 | **Servicio:** nombre único, precio sin ISV mayor que 0 (el servicio gratis lleva 100 % de descuento al facturar) e impuesto. Sin código |
+| F3B-3 | **Artículo:** código opcional (texto, único si se llena, sin importar mayúsculas), nombre único, presentación opcional (texto libre: tableta, frasco, caja…), categoría, precio sin ISV mayor que 0, costo promedio ≥ 0 (0 para muestras médicas), impuesto, control de inventario y existencia mínima (entero ≥ 0, solo con control de inventario). La búsqueda también busca por código. Sin unidad de medida |
+| F3B-4 | **Impuestos:** código fijo `EXENTO`, `ISV15`, `ISV18`, que decide la columna de los totales (exento, gravado 15, gravado 18) aunque cambie el porcentaje. El Exento queda en 0 % y su porcentaje no se edita. **No se crean ni se desactivan. Pendiente: el usuario lo confirma con el contador** |
+| F3B-5 | **Formas de pago:** seed Efectivo, Tarjeta y Transferencia. Solo "Efectivo" lleva `es_efectivo`; viene en el seed, la marca no se cambia y esa forma no se desactiva (la caja depende de ella). Además, siempre queda al menos una forma activa |
+| F3B-6 | **Categorías de gasto:** seed solo de las dos de sistema ("Compras de insumos" y "Consumo de insumos"), que no se editan ni se desactivan. Las demás las crea el usuario |
+| F3B-7 | **Proveedor:** nombre obligatorio y único (sin importar mayúsculas ni tildes); RTN opcional, 14 dígitos, único si se llena; teléfono y contacto en texto libre |
+| F3B-8 | **Nombres únicos** en todos los catálogos, sin importar mayúsculas ni tildes, también contra los inactivos |
