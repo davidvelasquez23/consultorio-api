@@ -13,7 +13,7 @@
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
 | 4C | Varias sucursales (CFG-06), operando con una | **Terminada (2026-12-07)**, en revisión |
-| 5 | Inventario (INV-01 a INV-06) | Pendiente |
+| 5 | Inventario (INV-01 a INV-05): 5A y 5B | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |

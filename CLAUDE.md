@@ -31,7 +31,7 @@ existió una versión en SQL Server en este repo.
 - Errores de negocio con códigos 510xx–518xx por esquema, generados en PostgreSQL y traducidos por el middleware. Nunca exponer excepciones ni detalles de la base.
 - Confirmaciones (por ejemplo, facturar sin stock) responden 409.
 - Hora de Honduras: una sola función en la base (`cfg.fn_ahora()`, zona `America/Tegucigalpa`) y `TimeProvider` en el backend con la misma zona. El frontend toma "hoy" de `GET /api/sistema/fecha`.
-- Orden global de bloqueos: cierre de mes → sucursal → sesión de caja → tipo de documento → CAI → documento → salida de caja → compra o consumo → artículos → egreso.
+- Orden global de bloqueos: cierre de mes → sucursal → sesión de caja → tipo de documento → CAI → documento → salida de caja → compra, consumo o ajuste → artículos → egreso.
 
 ## Reglas de trabajo
 
