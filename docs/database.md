@@ -161,14 +161,15 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | # | Nivel | Mecanismo propuesto |
 |---|---|---|
 | 1 | Cierre de mes | `pg_advisory_xact_lock_shared(<clave CIERRE>, yyyymm)` en cada operación fechada; `pg_advisory_xact_lock` (exclusivo) al cerrar o reabrir. Así el cierre espera a las operaciones en curso y las posteriores ven el mes cerrado |
-| 2 | Sesión de caja | `SELECT … FROM fac.caja_sesion … FOR UPDATE` |
-| 3 | Tipo de documento | `FOR UPDATE` sobre `cfg.tipo_documento` (correlativo del recibo) |
-| 4 | CAI | `FOR UPDATE` sobre `cfg.cai` (correlativo SAR) |
-| 5 | Documento | `FOR UPDATE` sobre `fac.documento` (anulación) |
-| 6 | Salida de caja | `FOR UPDATE` sobre `fac.caja_salida` |
-| 7 | Compra o consumo | `FOR UPDATE` sobre `inv.compra` / `egr.consumo` |
-| 8 | Artículos | `FOR UPDATE` sobre `inv.existencia`, ordenados por `articulo_id` |
-| 9 | Egreso | `FOR UPDATE` sobre `egr.egreso` |
+| 2 | Sucursal (Fase 4C) | `cfg.fn_sucursal_verificar_activa(id)`: `FOR SHARE` sobre `cfg.sucursal` y 51139 si está inactiva. Toda operación de una sucursal la toma. Desactivar (`cfg.fn_sucursal_cambiar_estado`, V031) toma antes `pg_advisory_xact_lock(hashtext('cfg.fn_sucursal_cambiar_estado'))`, que solo ordena los cambios de estado entre sí, y luego **solo la sucursal que cambia** `FOR UPDATE`: espera a las operaciones en curso en ella y las que esperaban fallan con 51139 |
+| 3 | Sesión de caja | `SELECT … FROM fac.caja_sesion … FOR UPDATE` |
+| 4 | Tipo de documento | `FOR UPDATE` sobre `cfg.tipo_documento` (correlativo del recibo) |
+| 5 | CAI | `FOR UPDATE` sobre `cfg.cai` (correlativo SAR) |
+| 6 | Documento | `FOR UPDATE` sobre `fac.documento` (anulación) |
+| 7 | Salida de caja | `FOR UPDATE` sobre `fac.caja_salida` |
+| 8 | Compra o consumo | `FOR UPDATE` sobre `inv.compra` / `egr.consumo` |
+| 9 | Artículos | `FOR UPDATE` sobre `inv.existencia`, ordenados por `articulo_id` |
+| 10 | Egreso | `FOR UPDATE` sobre `egr.egreso` |
 
 - La verificación de período abierto (`cfg.fn_periodo_verificar_abierto(fecha)`) toma el nivel 1 y comprueba el estado **dentro de la misma transacción** que modifica los datos.
 - Los correlativos se asignan con `UPDATE … RETURNING` sobre la fila bloqueada, no con secuencias (las secuencias dejan huecos). Las recetas y constancias sí usan secuencias porque pueden tener huecos (especificación §7).
@@ -219,6 +220,10 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 25 | `V025__seg_habilitar_expediente.sql` | 4B | `9c476cca…` |
 | 26 | `V026__cli_firma_nota_consulta.sql` | 4B (revisión) | `7db782cd…` |
 | 27 | `V027__cli_eliminar_historial_bitacora_impresion.sql` | 4B (revisión 2) | `7adb00cb…` |
+| 28 | `V028__cfg_sucursales_sesion.sql` | 4C | `038ad848…` |
+| 29 | `V029__cfg_cai_por_sucursal.sql` | 4C | `efb16141…` |
+| 30 | `V030__pac_cli_sucursal.sql` | 4C | `481556e9…` |
+| 31 | `V031__cfg_sucursal_estado_candado.sql` | 4C | `ebe91ccf…` |
 
 ### `public`
 
@@ -395,6 +400,44 @@ No aplica el bloqueo por mes cerrado (F4B-10). Nada se borra: los antecedentes s
 
 Almacén de adjuntos: `IAlmacenArchivos` en la API. `Almacenes.Crear` elige al arrancar: **Cloudflare R2** (`AlmacenR2`, bucket privado, API S3 con `AWSSDK.S3`) si están las cuatro variables `Almacen__R2__CuentaId`, `Almacen__R2__Bucket`, `Almacen__R2__AccessKeyId` y `Almacen__R2__SecretAccessKey`; si no hay ninguna, la carpeta local (`AlmacenLocal`, `Almacen:Ruta`, por omisión `almacen/`, ignorada por Git); si faltan algunas o la cuenta no es válida, la API no arranca y el mensaje nombra las variables, nunca sus valores. En R2 una clave nunca se sobrescribe (`If-None-Match: *`), no hay enlaces públicos ni prefirmados y el log solo muestra el bucket. Claves `adjuntos/yyyy/MM/<guid>.<pdf|jpg|png>`, generadas y validadas por la API. La API reconoce el tipo por el contenido (no por el nombre), guarda el archivo antes de registrarlo y lo descarta si el registro falla.
 
+### Sucursales (Fase 4C: V028 a V031)
+
+La empresa opera con una o varias sucursales (especificación §4.10). Mientras haya una sola activa, la interfaz no muestra nada nuevo. Decisiones del usuario (2026-12-07): precios iguales en todas; **costo promedio global** por artículo (por confirmar con el contador) y existencia por sucursal (Fase 5); traspasos en la Fase 5 (INV-06) solo con cantidades; cierre de mes general; cruce de citas global; recibo interno con una sola serie; agenda (horario y días) compartida; un expediente por paciente; una caja abierta por usuario en total; se anula solo desde la sucursal que emitió; el administrador tiene todas de forma implícita.
+
+**Sucursal de la sesión.** El token lleva el claim `suc`; en cada petición la API valida el par usuario–sucursal con `seg.fn_sesion_obtener(usuario, version, sucursal)`. `Db` antepone a cada sentencia `SELECT set_config('consultorio.sucursal_id', @__sucursal_sesion, true)` en el mismo lote (una transacción implícita: el valor muere con ella). `cfg.fn_sucursal_sesion()` lo lee; lo usan la bitácora y el encabezado de las impresiones. Las funciones que crean datos de una sucursal la reciben como **parámetro explícito** (`p_sucursal_id`), no del GUC.
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.sucursal` (V028) | `codigo(10)` `^[A-Z0-9]{2,10}$` único, `nombre(100)` único (`fn_texto_clave`), `direccion(300)`, `telefono(100)`, `establecimiento char(3)` `^[0-9]{3}$` único, `activo`, auditoría. Seed: **Principal** (`PRI`), establecimiento `000` (no había CAI), dirección y teléfonos copiados de `cfg.consultorio` |
+| `cfg.fn_sucursal_sesion() → integer` | `current_setting('consultorio.sucursal_id', true)`; `NULL` fuera de una petición |
+| `cfg.fn_sucursales_activas() → integer` | Cuántas activas (la interfaz muestra el selector y las columnas solo con más de una) |
+| `cfg.fn_sucursal_verificar_activa(p_id)` | Nivel 2 del orden de bloqueos: `FOR SHARE`; 51139 si no existe o está inactiva |
+| `cfg.fn_sucursal_json`, `cfg.fn_sucursal_listar(p_texto, p_activo, p_limite, p_id default null)` | Con `tiene_cai`, `usuarios` (asignados activos) y `total_filas` |
+| `cfg.fn_sucursal_validar`, `_crear`, `_editar` | Código en mayúsculas. 51130 a 51135; 51137 si cambia el establecimiento y la sucursal ya tiene CAI. Bitácora CFG-06 `CREAR` / `EDITAR` |
+| `cfg.fn_sucursal_cambiar_estado(...)` (V031) | Candado de transacción de los cambios de estado + la sucursal `FOR UPDATE`; 51136, 51138 (la última activa). Bitácora CFG-06 `ACTIVAR` / `DESACTIVAR`. Pendiente para la Fase 9: no desactivar con una caja abierta |
+| `cfg.cai.sucursal_id` (V028) | `NOT NULL`, FK. V029 cambia `uq_cai_activo` por `uq_cai_activo_sucursal (sucursal_id, tipo_documento_id) WHERE activo`: un CAI activo por tipo **en cada sucursal** |
+| `cfg.fn_cai_establecimiento_validar(p_sucursal_id, p_establecimiento)` (V029) | 51124 si el establecimiento del CAI no es el de la sucursal |
+| `cfg.fn_cai_crear(p_sucursal_id, …)`, `cfg.fn_cai_corregir(p_sucursal_id, p_cai_id, …)`, `cfg.fn_cai_listar(p_sucursal_id, p_limite)`, `cfg.fn_tipo_documento_listar(p_sucursal_id)` (V029) | Sobrecargas por sucursal: el CAI se registra, corrige y lista en la sucursal de la sesión; el próximo número de la factura sale del CAI activo de esa sucursal |
+| `pac.cita.sucursal_id`, `cli.atencion.sucursal_id` (V030) | `NOT NULL`, FK, existentes llevados a `PRI`. `ix_cita_sucursal_inicio`. El cruce de citas (`ex_cita_medico`, `ex_cita_paciente`) sigue siendo **global** |
+| `cli.adjunto.sucursal_id` (V030) | Opcional (los anteriores quedan `NULL`) |
+| `pac.fn_cita_crear(p_sucursal_id, …)`, `pac.fn_cita_listar(p_sucursal_id, …, p_id default null)` (V030) | Crear verifica la sucursal (nivel 2). Listar filtra por sucursal (`NULL` = todas) y trae `sucursal_id` y `sucursal_nombre`. `pac.fn_cita_json` incluye `sucursalId` |
+| `cli.fn_atencion_crear(p_sucursal_id, …)`, `cli.fn_adjunto_crear(p_sucursal_id, …)` (V030) | La atención de una cita toma la sucursal de la cita; verifica la sucursal antes de bloquear la cita |
+| `cli.fn_encabezado_impresion()` (V030) | Dirección y teléfono de la sucursal de la sesión, o los del consultorio si no tiene. La factura SAR queda pendiente con el contador (especificación §9) |
+| `seg.usuario_sucursal` (V028) | `(usuario_id, sucursal_id)` PK, `activo`, auditoría. Quitar una sucursal pone `activo = false`. Seed: los usuarios existentes en `PRI` |
+| `seg.usuario.sucursal_ultima_id`, `seg.bitacora.sucursal_id` (V028) | Última usada (preseleccionada en el login) y sucursal de la sesión en cada entrada de la bitácora |
+| `seg.fn_bitacora_registrar(...)` (V028) | Reemplazada: guarda `cfg.fn_sucursal_sesion()` |
+| `seg.fn_usuario_sucursal_permitida(usuario, sucursal) → boolean` | Asignada activa o administrador (todas, implícito); y la sucursal activa |
+| `seg.fn_usuario_sucursales(usuario)` | Las activas que puede usar: `sucursal_id`, `codigo`, `nombre`, `ultima` |
+| `seg.fn_usuario_sucursales_asignadas(usuario) → integer[]` | Asignación guardada (casillas de SEG-02) |
+| `seg.fn_usuario_sucursales_guardar(usuario, int[], accion, ip)` | Lista `NULL` (la interfaz no muestra las casillas): solo se acepta con una sola sucursal activa y asigna esa; si hay más, 51013. Lista vacía: 51013. 51014 alguna inexistente o inactiva; 51003. Quitar una pone `activo = false` (las de sucursales inactivas se conservan). Se encadena con `fn_usuario_crear`/`fn_usuario_editar` en una sola sentencia. Bitácora SEG-02 con `cambio = 'SUCURSALES'` |
+| `seg.fn_login_sucursal_resolver(usuario, pedida) → integer` | La pedida (51015 si no puede), o la única, o `NULL` (el login responde `requiereSucursal` con la lista, sin token ni bitácora). 51016 sin ninguna sucursal activa |
+| `seg.fn_login_registrar_exito(usuario, p_sucursal_id, ip)` | Guarda `sucursal_ultima_id` y registra `LOGIN` en esa sucursal |
+| `seg.fn_sesion_obtener(usuario, version, sucursal)` | Además: la sesión no es válida si la sucursal ya no está permitida o activa (401) |
+| `seg.fn_sesion_cambiar_sucursal(usuario, sucursal, ip)` | 51015; guarda la última y registra SEG-01 `CAMBIAR_SUCURSAL`. La API emite un token nuevo con la misma versión de sesión (no cierra sesión) |
+| `seg.pantalla` | CFG-06 Sucursales (orden 6, habilitada) con `VER`, `CREAR`, `EDITAR` |
+
+**Sobrecargas obsoletas (se conservan, decisión del usuario).** Quedan en la base y se quitan en la limpieza de la Fase 10 con autorización: `seg.fn_sesion_obtener(int,int)`, `seg.fn_login_registrar_exito(int,varchar)` (la nueva la llama por dentro), `cfg.fn_cai_crear` (9 args), `cfg.fn_cai_corregir` (11 args), `cfg.fn_cai_listar(int)`, `cfg.fn_tipo_documento_listar()`, `pac.fn_cita_crear` (7 args), `pac.fn_cita_listar` (7 args), `cli.fn_atencion_crear` (10 args), `cli.fn_adjunto_crear` (9 args). Las de creación ya fallan por el `NOT NULL` de `sucursal_id`; la API no usa ninguna.
+
 ### `seg`
 
 | Objeto | Descripción |
@@ -414,8 +457,8 @@ Almacén de adjuntos: `IAlmacenArchivos` en la API. `Almacenes.Crear` elige al a
 | Objeto | Descripción |
 |---|---|
 | `seg.modulo` | 10 módulos (`codigo` de 3 letras minúsculas, `nombre`, `orden` del menú) |
-| `seg.pantalla` | 46 pantallas: `codigo` (`^[A-Z]{3}-[0-9]{2}$`), `modulo_id`, `nombre`, `ruta` (`/<módulo>/<código>`), `orden`, `habilitada`. Solo SEG-02, SEG-03, SEG-04 y SEG-06 están habilitadas; cada fase habilita las suyas. SEG-01 y SEG-05 no llevan permisos (login y cambio de contraseña son de cualquier usuario). IMP-01 a IMP-04 y FAC-02 usan el permiso de su pantalla de origen |
-| `seg.pantalla_accion` | 118 pares pantalla–acción aplicables (§11). `accion IN ('VER','CREAR','EDITAR','ANULAR','IMPRIMIR','RECIBO','SIN_STOCK')` |
+| `seg.pantalla` | 46 pantallas (47 desde V028, con CFG-06): `codigo` (`^[A-Z]{3}-[0-9]{2}$`), `modulo_id`, `nombre`, `ruta` (`/<módulo>/<código>`), `orden`, `habilitada`. Solo SEG-02, SEG-03, SEG-04 y SEG-06 están habilitadas; cada fase habilita las suyas. SEG-01 y SEG-05 no llevan permisos (login y cambio de contraseña son de cualquier usuario). IMP-01 a IMP-04 y FAC-02 usan el permiso de su pantalla de origen |
+| `seg.pantalla_accion` | 118 pares pantalla–acción aplicables (122 hoy, §11). `accion IN ('VER','CREAR','EDITAR','ANULAR','IMPRIMIR','RECIBO','SIN_STOCK')` |
 | `seg.rol_permiso` | `(rol_id, pantalla_id, accion)` → `permitido`, fecha y usuario de modificación. FK a `pantalla_accion`: solo acciones aplicables. Quitar un permiso pone `permitido = false` (nada se borra) |
 | `ix_bitacora_pantalla_codigo_fecha`, `ix_bitacora_accion_fecha` | Filtros de SEG-06 |
 | `seg.fn_permisos_rol(p_rol_id)` | Permisos **efectivos**: el rol `es_sistema` tiene todos (F2-1); un rol inactivo, ninguno. La usa la autorización de la API |
@@ -475,6 +518,10 @@ Cada código: esquema, regla, `HINT` y función que lo lanza. Los errores del lo
 | 51010 | — (422) | La lista de permisos no tiene el formato esperado. / La acción X no aplica a esa pantalla. | `seg.fn_permisos_guardar` |
 | 51011 | — (422) | El médico "X" está inactivo y no se puede ligar. | `seg.fn_usuario_medico_ligar` |
 | 51012 | — (422) | El médico "X" ya está ligado al usuario Y. | `seg.fn_usuario_medico_ligar` (y `uq_usuario_medico_id` en el middleware) |
+| 51013 | — (422) | Elija al menos una sucursal para el usuario. | `seg.fn_usuario_sucursales_guardar` |
+| 51014 | — (422) | Una de las sucursales elegidas no existe o está inactiva. | `seg.fn_usuario_sucursales_guardar` |
+| 51015 | — (422) | No tiene acceso a esa sucursal o está inactiva. | `seg.fn_login_sucursal_resolver`, `seg.fn_login_registrar_exito` (sobrecarga con sucursal), `seg.fn_sesion_cambiar_sucursal` |
+| 51016 | — (422) | No tiene una sucursal activa asignada. Consulte con el administrador. | `seg.fn_login_sucursal_resolver` |
 
 Errores de la API sin código (Fase 2): contraseña actual incorrecta, política de contraseñas (con la lista en `errors`) y contraseña igual a la actual → 422; sin permiso o con cambio de contraseña pendiente → 403. Los duplicados `uq_usuario_nombre_usuario` y `uq_rol_nombre` (23505) se traducen a mensaje de negocio.
 
@@ -501,6 +548,17 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51121 | — (422) | Valor no válido para el parámetro (opción, entero fuera de rango, hora) o lista mal formada. | `cfg.fn_parametro_normalizar`, `cfg.fn_parametros_guardar` |
 | 51122 | — (422) | La hora de inicio de la agenda debe ser anterior a la hora de fin. | `cfg.fn_parametros_guardar` |
 | 51123 | — (422) | El mes MM/YYYY está cerrado. | `cfg.fn_periodo_verificar_abierto` |
+| 51124 | — (422) | El establecimiento del CAI debe ser el de la sucursal (X). | `cfg.fn_cai_establecimiento_validar` |
+| 51130 | — (422) | El código lleva de 2 a 10 letras o números, sin espacios. | `cfg.fn_sucursal_validar` |
+| 51131 | — (422) | El nombre es obligatorio. | `cfg.fn_sucursal_validar` |
+| 51132 | — (422) | El establecimiento SAR lleva 3 dígitos. | `cfg.fn_sucursal_validar` |
+| 51133 | — (422) | Ya existe una sucursal con el código X. | `cfg.fn_sucursal_validar` |
+| 51134 | — (422) | Ya existe una sucursal con ese nombre. | `cfg.fn_sucursal_validar` |
+| 51135 | — (422) | Ya existe una sucursal con el establecimiento X. | `cfg.fn_sucursal_validar` |
+| 51136 | `NO_ENCONTRADO` (404) | La sucursal no existe. | `cfg.fn_sucursal_editar`, `cfg.fn_sucursal_cambiar_estado` |
+| 51137 | — (422) | La sucursal ya tiene CAI registrados: su establecimiento no se puede cambiar. | `cfg.fn_sucursal_editar` |
+| 51138 | — (422) | Es la única sucursal activa: no se puede desactivar. | `cfg.fn_sucursal_cambiar_estado` |
+| 51139 | — (422) | La sucursal no existe o está inactiva. | `cfg.fn_sucursal_verificar_activa` |
 
 | 51201 | `NO_ENCONTRADO` (404) | El impuesto no existe. | `cat.fn_impuesto_editar`, `cat.fn_impuesto_verificar` |
 | 51202 | — (422) | El nombre es obligatorio. | Funciones de crear y editar de `cat` |
@@ -594,7 +652,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 119 acciones (V027 agrega `ELIMINAR` en CLI-05). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|
@@ -625,6 +683,7 @@ Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 119 a
 | Configuración | CFG-03 Tipos de documento | VER, EDITAR |
 | Configuración | CFG-04 Parámetros generales | VER, EDITAR |
 | Configuración | CFG-05 Cierre de mes | VER, EDITAR (cerrar el mes), ANULAR (reabrir) |
+| Configuración | CFG-06 Sucursales | VER, CREAR, EDITAR |
 | Seguridad | SEG-02 Usuarios | VER, CREAR, EDITAR (editar, activar o desactivar, resetear contraseña) |
 | Seguridad | SEG-03 Roles | VER, CREAR, EDITAR (editar, activar o desactivar) |
 | Seguridad | SEG-04 Permisos | VER, EDITAR |

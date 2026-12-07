@@ -57,7 +57,7 @@ public sealed class PacientesBaseTests
         return fecha;
     }
 
-    private const string CrearCita = "SELECT pac.fn_cita_crear(@paciente, @medico, @inicio, @duracion, @motivo, NULL, NULL)";
+    private const string CrearCita = "SELECT pac.fn_cita_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, @inicio, @duracion, @motivo, NULL, NULL)";
 
     private static Task<int> CitaAsync(DbPrueba db, int paciente, int medico, DateTime inicio, int duracion = 30) =>
         db.ScalarAsync<int>(CrearCita, new { paciente, medico, inicio, duracion, motivo = (string?)"Control" });
@@ -68,7 +68,7 @@ public sealed class PacientesBaseTests
     /// <summary>Cita programada insertada directo (sin validar fecha): para citas de días pasados.</summary>
     private static Task<int> CitaDirectaAsync(DbPrueba db, int paciente, int medico, DateTime inicio) =>
         db.ScalarAsync<int>(
-            "INSERT INTO pac.cita (paciente_id, medico_id, inicio, fin) VALUES (@paciente, @medico, @inicio, @fin) RETURNING cita_id",
+            "INSERT INTO pac.cita (sucursal_id, paciente_id, medico_id, inicio, fin) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, @inicio, @fin) RETURNING cita_id",
             new { paciente, medico, inicio, fin = inicio.AddMinutes(30) });
 
     // ---------- PAC-01: identificación ----------
@@ -264,7 +264,7 @@ public sealed class PacientesBaseTests
         await CitaDirectaAsync(db, p1, medico, inicio);
 
         var e = await ErrorAsync(db,
-            "INSERT INTO pac.cita (paciente_id, medico_id, inicio, fin) VALUES (@p2, @medico, @i, @f)",
+            "INSERT INTO pac.cita (sucursal_id, paciente_id, medico_id, inicio, fin) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p2, @medico, @i, @f)",
             new { p2, medico, i = inicio.AddMinutes(10), f = inicio.AddMinutes(40) });
         Assert.Equal(PostgresErrorCodes.ExclusionViolation, e.SqlState);
         Assert.Equal("ex_cita_medico", e.ConstraintName);

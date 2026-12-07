@@ -17,6 +17,8 @@ if (builder.Environment.IsDevelopment() && ConexionLocal.Buscar() is { } archivo
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RelojHonduras>();
 builder.Services.AddSingleton<ConexionDb>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<ISucursalSesion, SucursalSesionHttp>();
 builder.Services.AddSingleton<IDb, Db>();
 // Adjuntos clínicos (F4B-11): Cloudflare R2 si están las variables Almacen__R2__*; si no, la carpeta
 // local Almacen:Ruta. Ver Almacenes.Crear.
@@ -64,6 +66,7 @@ builder.Services.AddScoped<IAtencionesService, AtencionesService>();
 builder.Services.AddScoped<IRecetasService, RecetasService>();
 builder.Services.AddScoped<IAdjuntosService, AdjuntosService>();
 builder.Services.AddScoped<IHistorialService, HistorialService>();
+builder.Services.AddScoped<ISucursalesService, SucursalesService>();
 
 // ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
 builder.Services.AddSingleton<CachePermisos>();

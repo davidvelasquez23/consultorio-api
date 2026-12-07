@@ -94,6 +94,9 @@ public sealed class CitaDto
     /// <summary>PROGRAMADA, ATENDIDA o CANCELADA.</summary>
     public string Estado { get; init; } = "";
     public string? MotivoCancelacion { get; init; }
+    /// <summary>Sucursal de la cita (Fase 4C). La agenda muestra la de la sesión.</summary>
+    public int SucursalId { get; init; }
+    public string Sucursal { get; init; } = "";
 }
 
 public sealed class CitaCrearRequest

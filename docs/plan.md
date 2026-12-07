@@ -68,6 +68,8 @@
 | CLI-05 historial | 4 (clínico) | 6 (facturas, pagos), 7 (insumos), 9 (notas, constancias) |
 | FAC-04 anulación | 6 (inventario y egresos) | 9 (devolución de efectivo en caja) |
 | Documentos sin caja (`CAJA_OBLIGATORIA = NO`) | 6 | 9 (sesión de caja y cuadre) |
+| Sucursal de la sesión (`cfg.sucursal`, `fn_sucursal_verificar_activa`) | 4C | 5 a 9 (cada operación por sucursal) |
+| CFG-06: no desactivar con caja abierta | 4C (regla anotada) | 9 (cuando exista la caja) |
 
 ---
 
@@ -220,7 +222,53 @@
 
 ---
 
-## Fase 5 · Inventario (INV-01 a INV-05)
+## Fase 4C · Varias sucursales (CFG-06), operando con una
+
+Diseño aprobado el 2026-12-07 (especificación §4.10). Mientras haya una sola sucursal activa, la interfaz no muestra nada nuevo; solo CFG-06 para quien tenga su permiso.
+
+### Base de datos
+- **V028 · Sucursales y sesión:**
+  - `cfg.sucursal`: `codigo` corto único en mayúsculas, `nombre` único (con `cfg.fn_texto_clave`), `direccion`, `telefono`, `establecimiento char(3)` único, `activo`, auditoría. Seed "Principal", `PRI`, con el establecimiento del CAI activo o `000` si no hay.
+  - Funciones de listar, crear, editar y cambiar estado: no se desactiva la última activa; el establecimiento no cambia con CAI registrados. La regla "no con una caja abierta" se completa en la Fase 9, cuando exista la caja.
+  - `cfg.fn_sucursal_verificar_activa(p_sucursal_id)`: `FOR SHARE` de la sucursal y error si está inactiva. Es el nivel 2 del orden de bloqueos (cierre de mes → **sucursal** → sesión de caja → …), y la toman las operaciones por sucursal.
+  - `seg.usuario_sucursal (usuario_id, sucursal_id, activo)`, con los usuarios actuales en Principal; `seg.usuario.sucursal_ultima_id`. El rol de sistema tiene todas de forma implícita.
+  - `seg.bitacora.sucursal_id`: columna nueva; las filas existentes no se tocan. `seg.fn_bitacora_registrar` la toma de `current_setting('consultorio.sucursal_id', true)`, que la API fija en cada transacción.
+  - `seg.fn_sesion_obtener` valida la sucursal del token: asignada y activa.
+  - Pantalla CFG-06 con `VER`, `CREAR` y `EDITAR`.
+- **V029 · CAI por sucursal:** `cfg.cai.sucursal_id` (los actuales pasan a Principal). Un CAI activo por (sucursal, tipo) y el establecimiento del CAI igual al de la sucursal. Crear, corregir y listar trabajan en la sucursal activa; el próximo número de la factura (CFG-03) también es el de esa sucursal. El recibo sigue con una sola serie.
+- **V030 · Agenda y expediente:**
+  - `pac.cita.sucursal_id` y `cli.atencion.sucursal_id`, obligatorios; `cli.adjunto.sucursal_id`, informativo. Lo existente pasa a Principal.
+  - Crear cita, atención o adjunto toma la sucursal de la sesión; la agenda filtra por ella. El cruce de citas sigue global.
+  - La atención que viene de una cita usa la sucursal de la cita.
+  - Las impresiones llevan la dirección y el teléfono de la sucursal.
+
+### Backend
+- El token lleva `sucursal`; `SesionActual.SucursalId`. Cada consulta fija `consultorio.sucursal_id` en su transacción.
+- Login: con una sola sucursal entra directo; con varias, responde con la lista (la última preseleccionada) y el cliente repite el login eligiendo una.
+- `POST /api/auth/sucursal` cambia de sucursal: token nuevo, sin subir `version_sesion`, con bitácora.
+- `GET /api/auth/yo` devuelve la sucursal activa, las del usuario y `variasSucursales`.
+- CFG-06: `/api/cfg/sucursales`. SEG-02: sucursales del usuario.
+
+### Frontend
+- Login con selector, solo si el usuario tiene varias. Selector en la barra superior, solo si el usuario tiene varias.
+- Casillas de sucursales en SEG-02, solo si hay más de una activa. Pantalla CFG-06.
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Con una sola sucursal todo funciona como antes | Pruebas existentes en verde + HTTP de `yo` (`variasSucursales = false`) |
+| Sucursal: código, nombre y establecimiento únicos; no se desactiva la última activa; establecimiento fijo con CAI | Integración |
+| Usuario sin la sucursal o sucursal inactiva: no entra; token con sucursal quitada → 401 | HTTP |
+| Login con varias sucursales pide elegir; cambiar de sucursal da token nuevo sin cerrar sesión y deja bitácora | HTTP |
+| Administrador: todas las sucursales sin asignarlas | Integración |
+| CAI por sucursal: uno activo por sucursal y tipo; establecimiento igual al de la sucursal | Integración |
+| Cita y atención en la sucursal de la sesión; agenda filtrada; cruce global de médico y paciente | Integración + HTTP |
+| Bitácora guarda la sucursal | Integración |
+| Desactivar una sucursal mientras se crea una cita en ella | Concurrencia |
+
+---
+
+## Fase 5 · Inventario (INV-01 a INV-06)
 
 ### Base de datos
 - `inv.existencia` (por artículo: cantidad **entera** y costo promedio; todas las cantidades de inventario, compras, ajustes, consumos y líneas de artículos son enteras), `inv.movimiento` (inmutable: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`, con tabla y id de origen), `inv.compra` + `inv.compra_linea`, `inv.ajuste` + `inv.ajuste_linea` (número propio).
@@ -230,8 +278,14 @@
   - El costo promedio ya existe en `cat.articulo.costo_promedio` (`numeric(18,6)`, V013): la compra lo recalcula ahí, después de bloquear `inv.existencia` del artículo (nivel 8 del orden de bloqueos). `inv.existencia` lleva solo la cantidad, salvo que en esta fase se decida mover el costo, con su migración.
   - Reemplazar `cat.fn_articulo_tiene_movimientos(p_articulo_id)` (V013 la deja devolviendo `false`) con `CREATE OR REPLACE` para que consulte `inv.movimiento`. De ella depende que MNT-03 bloquee la edición del costo y del control de inventario (51214).
 
+- **Requisitos de la Fase 4C (sucursales):**
+  - `inv.existencia` por (artículo, sucursal); movimientos, compras y ajustes con `sucursal_id` de la sesión y `cfg.fn_sucursal_verificar_activa` (nivel 2 del orden de bloqueos). El bloqueo de artículos es por (artículo, sucursal), en orden de id.
+  - **Costo promedio global** en `cat.articulo.costo_promedio` (confirmar con el contador): la compra lo recalcula con la existencia total de la empresa.
+  - **INV-06 Traspasos:** sucursal de origen = la de la sesión, destino otra activa. Movimientos `TRASPASO_SALIDA` y `TRASPASO_ENTRADA` en la misma transacción, sin egreso y sin recalcular el costo; no deja la existencia de origen en negativo; número propio; respeta el mes cerrado.
+  - INV-01, INV-04 e INV-05 muestran la sucursal activa.
+
 ### Backend y frontend
-- Endpoints `/api/inv/existencias`, `/compras`, `/ajustes`, `/kardex`, `/alertas`.
+- Endpoints `/api/inv/existencias`, `/compras`, `/ajustes`, `/kardex`, `/alertas`, `/traspasos`.
 - INV-01 a INV-05; impresión de ajustes y del kárdex.
 
 ### Reglas cubiertas y pruebas
@@ -256,6 +310,8 @@
 - Funciones: `fac.fn_documento_emitir` (correlativo SAR o de recibo dentro de la transacción; CAI vigente y con rango; existencia según `FACTURAR_SIN_STOCK`; movimientos `VENTA`/`CONSUMO`; egreso de líneas no cobradas; pagos = total), `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula consumos y egresos de líneas no cobradas).
 - **Requisito de la Fase 3A:** `fac.fn_documento_emitir` incrementa `cfg.cai.facturas_emitidas` en la **misma transacción** de emisión, con el CAI ya bloqueado (`FOR UPDATE`) junto con su `numero_siguiente`. Esa columna decide si CFG-02 permite corregir el CAI (51119): sin ella, un CAI con facturas se podría corregir.
 - **Requisito de la Fase 4B (eliminar historial clínico, V027):** si `fac.documento` liga una atención, la FK debe permitir que la atención se borre y el documento se conserve sin el vínculo (`ON DELETE SET NULL`, o `cli.fn_historial_eliminar` lo pone en `NULL` antes de borrar). El documento fiscal nunca se borra. Prueba: eliminar el historial de un paciente con factura ligada deja la factura intacta.
+
+- **Requisitos de la Fase 4C (sucursales):** `fac.documento.sucursal_id` de la sesión; se emite con el CAI activo de esa sucursal y descuenta su existencia; **se anula solo desde la sucursal que emitió**; FAC-03 busca en la sucursal activa. El recibo interno tiene una sola serie. Los datos del establecimiento en la hoja matricial quedan pendientes con el contador (especificación §9).
 
 ### Backend y frontend
 - Endpoints `/api/fac/documentos` (emitir, consultar con tope, anular), `/api/fac/documentos/{id}/impresion`.
@@ -289,6 +345,8 @@
 - Funciones: `egr.fn_gasto_registrar/editar/anular`, `egr.fn_consumo_registrar/anular`.
 - **Requisito de la Fase 4B (eliminar historial clínico, V027):** igual que las facturas, un consumo (o movimiento de inventario, Fase 5/6) ligado a una atención se conserva y pierde el vínculo. Con su prueba.
 
+- **Requisitos de la Fase 4C (sucursales):** gasto y consumo interno con `sucursal_id` de la sesión; el consumo descuenta la existencia de esa sucursal. "Proveedor + documento no se repiten" sigue siendo global.
+
 ### Backend y frontend
 - Endpoints `/api/egr/gastos`, `/api/egr/consumos`.
 - EGR-01 (tres orígenes; solo los manuales se crean, editan y anulan), EGR-02. Botón "Insumos usados" de CLI-02 habilitado; CLI-05 suma insumos.
@@ -310,6 +368,8 @@
 
 ### Base de datos
 - Funciones de consulta en `rep` (`rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_utilidad_mes` — reutilizada por la fotografía del cierre —, `rep.fn_contador_sar`, `rep.fn_recibos`, `rep.fn_historial_financiero_paciente`, `rep.fn_existencias_valorizadas`, `rep.fn_movimientos_inventario`, `rep.fn_consumo_interno`, `rep.fn_articulos_mas_movidos`) e índices de apoyo.
+
+- **Requisitos de la Fase 4C (sucursales):** cada reporte con filtro de sucursal (la activa por omisión); "Todas" solo para quien tenga todas las sucursales (el administrador). El filtro se ve solo si hay más de una sucursal activa. REP-04 sale por CAI, así que queda por sucursal. DSH-01 muestra la sucursal activa.
 
 ### Backend y frontend
 - Endpoints `/api/rep/...` y `/api/dsh` (cada bloque según permisos del rol). Excel de REP-04 (librería según D10).
@@ -335,6 +395,10 @@
 - `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes`).
 - `cli.nota_aclaratoria`, `cli.constancia` (constancia o incapacidad; número por secuencia; anulación con motivo).
 - **Requisito de la Fase 4B (eliminar historial clínico, V027):** las notas aclaratorias y constancias son clínicas: `cli.fn_historial_eliminar` debe borrarlas también (y contarlas en la bitácora), y su bitácora guarda solo ids, estado y motivo. Con su prueba.
+- **Requisitos de la Fase 4C (sucursales):**
+  - Cierre de mes **general**: la foto de REP-03 se guarda consolidada y por sucursal.
+  - Caja: `fac.caja_sesion.sucursal_id`; **una caja abierta por usuario en total**; la devolución al anular va a una caja de la misma sucursal.
+  - CFG-06 no desactiva una sucursal con una caja abierta (con su prueba).
 - `fac.caja_sesion`, `fac.caja_salida`, `fac.caja_cierre_detalle` (contado por forma de pago); funciones de abrir, salida (con gasto opcional, códigos `517xx`), anular salida, cerrar, corte parcial; integración con emisión y anulación de documentos (devolución de efectivo).
 
 ### Backend y frontend
@@ -368,6 +432,7 @@
 - **Static Site:** build `npm ci && npm run build`, publicación `dist`, rewrite SPA.
 - **Adjuntos persistentes** (D3) con su respaldo; pruebas de lectura, descarga, sustitución lógica y conservación tras reinicio y redeploy.
 - **Respaldos:** plan de pago de la base con backups/PITR, retención confirmada, prueba real de restauración en un entorno separado, procedimiento documentado (responsable y frecuencia).
+- **Sucursales reales** (Fase 4C): cargar sus datos y CAI en CFG-06 y CFG-02, y asignar los usuarios en SEG-02.
 - **Limpieza de la bitácora y de los datos generados durante la construcción**, con la autorización del usuario: un script en `db/scripts/`, revisado, autorizado y ejecutado con el MCP. Comprende las entradas de `seg.bitacora` de la construcción (inmutable: el script desactiva su protección solo en esa transacción), los datos de prueba (por ejemplo, los pacientes "(Datos de prueba)" del script 002 y su historial) y los adjuntos de prueba con sus archivos en R2. Después rige "nada se borra".
 - **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
 - Revisión de logs sin datos clínicos (10.7).

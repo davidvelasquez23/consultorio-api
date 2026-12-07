@@ -59,7 +59,7 @@ public sealed class ClinicaHttpTests
             new { n = Nombre("med"), col = DbPrueba.NombreUnico("col"), firma = conFirma ? Png : null, mime = conFirma ? "image/png" : null });
 
     private static Task<int> AtencionAsync(DbPrueba db, int paciente, int medico) =>
-        db.ScalarAsync<int>("SELECT cli.fn_atencion_crear(@paciente, @medico, NULL, 'Control', NULL, NULL, 'Sano', NULL, NULL, NULL)",
+        db.ScalarAsync<int>("SELECT cli.fn_atencion_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, NULL, 'Control', NULL, NULL, 'Sano', NULL, NULL, NULL)",
             new { paciente, medico });
 
     private static Task<int> RecetaAsync(DbPrueba db, int atencion) =>
@@ -160,7 +160,7 @@ public sealed class ClinicaHttpTests
         var paciente = await PacienteAsync(db);
         var medico = await MedicoAsync(db);
         var cita = await db.ScalarAsync<int>(
-            "INSERT INTO pac.cita (paciente_id, medico_id, inicio, fin) VALUES (@paciente, @medico, cfg.fn_ahora()::date + time '00:05', cfg.fn_ahora()::date + time '00:35') RETURNING cita_id",
+            "INSERT INTO pac.cita (sucursal_id, paciente_id, medico_id, inicio, fin) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, cfg.fn_ahora()::date + time '00:05', cfg.fn_ahora()::date + time '00:35') RETURNING cita_id",
             new { paciente, medico });
 
         var a = await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, "/api/cli/atenciones", token,

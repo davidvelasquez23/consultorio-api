@@ -36,13 +36,16 @@ public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository 
         const int limite = ListadoConTope<UsuarioDto>.LimitePorDefecto;
         var filas = await usuarios.ListarAsync(texto, rolId, activo, limite);
         var medicos = await MedicosPorUsuarioAsync();
-        return ListadoConTope<UsuarioDto>.Crear(filas, f => f.TotalFilas, f => Mapear(f, medicos), limite);
+        var sucursales = await usuarios.SucursalesAsignadasAsync(filas.Select(f => f.UsuarioId).ToList());
+        return ListadoConTope<UsuarioDto>.Crear(filas, f => f.TotalFilas, f => Mapear(f, medicos, sucursales), limite);
     }
 
-    public async Task<UsuarioDto> ObtenerAsync(int usuarioId) =>
-        Mapear(await usuarios.ObtenerAsync(usuarioId)
-               ?? throw new ReglaNegocioException("El usuario no existe.", StatusCodes.Status404NotFound),
-            await MedicosPorUsuarioAsync());
+    public async Task<UsuarioDto> ObtenerAsync(int usuarioId)
+    {
+        var f = await usuarios.ObtenerAsync(usuarioId)
+                ?? throw new ReglaNegocioException("El usuario no existe.", StatusCodes.Status404NotFound);
+        return Mapear(f, await MedicosPorUsuarioAsync(), await usuarios.SucursalesAsignadasAsync([usuarioId]));
+    }
 
     /// <summary>Médicos activos para ligar (sin exigir MNT-01), con el usuario al que ya están ligados.</summary>
     public async Task<IReadOnlyList<MedicoLigableDto>> MedicosLigablesAsync() =>
@@ -66,13 +69,14 @@ public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository 
     {
         var temporal = GeneradorContrasena.Generar();
         var id = await usuarios.CrearAsync(r.NombreUsuario.Trim(), r.NombreCompleto.Trim(), r.Correo, r.RolId, r.MedicoId,
-            hasher.Hash(temporal), usuarioAccionId, ip);
+            r.SucursalIds, hasher.Hash(temporal), usuarioAccionId, ip);
         return new ContrasenaTemporalDto { UsuarioId = id, NombreUsuario = r.NombreUsuario.Trim(), ContrasenaTemporal = temporal };
     }
 
     public async Task<UsuarioDto> EditarAsync(int usuarioId, UsuarioEditarRequest r, int usuarioAccionId, string? ip)
     {
-        await usuarios.EditarAsync(usuarioId, r.NombreCompleto.Trim(), r.Correo, r.RolId, r.MedicoId, usuarioAccionId, ip);
+        await usuarios.EditarAsync(usuarioId, r.NombreCompleto.Trim(), r.Correo, r.RolId, r.MedicoId, r.SucursalIds,
+            usuarioAccionId, ip);
         return await ObtenerAsync(usuarioId);
     }
 
@@ -90,8 +94,10 @@ public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository 
         return new ContrasenaTemporalDto { UsuarioId = usuarioId, NombreUsuario = u.NombreUsuario, ContrasenaTemporal = temporal };
     }
 
-    private static UsuarioDto Mapear(UsuarioFila f, Dictionary<int, UsuarioMedicoFila> medicos) => new()
+    private static UsuarioDto Mapear(UsuarioFila f, Dictionary<int, UsuarioMedicoFila> medicos,
+        IReadOnlyDictionary<int, int[]> sucursales) => new()
     {
+        SucursalIds = sucursales.TryGetValue(f.UsuarioId, out var s) ? s : [],
         MedicoId = medicos.TryGetValue(f.UsuarioId, out var m) ? m.MedicoId : null,
         Medico = m?.MedicoNombre,
         UsuarioId = f.UsuarioId,

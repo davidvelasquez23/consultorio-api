@@ -15,7 +15,7 @@ namespace Consultorio.Tests.Integracion;
 /// </summary>
 public sealed class AgendaConcurrenciaTests
 {
-    private const string CrearCita = "SELECT pac.fn_cita_crear(@p, @m, @i, 30, NULL, NULL, NULL)";
+    private const string CrearCita = "SELECT pac.fn_cita_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, @i, 30, NULL, NULL, NULL)";
 
     private sealed record Datos(int Paciente1, int Paciente2, int Medico1, int Medico2, DateTime Inicio);
 
@@ -87,7 +87,7 @@ public sealed class AgendaConcurrenciaTests
         {
             await using var txA = await cnA.BeginTransactionAsync();
             await EjecutarAsync(cnA, txA,
-                "INSERT INTO pac.cita (paciente_id, medico_id, inicio, fin) VALUES (@p, @m, @i, @f)",
+                "INSERT INTO pac.cita (sucursal_id, paciente_id, medico_id, inicio, fin) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, @i, @f)",
                 ("p", primera.Paciente), ("m", primera.Medico), ("i", d.Inicio), ("f", d.Inicio.AddMinutes(30)));
 
             await using var txB = await cnB.BeginTransactionAsync();

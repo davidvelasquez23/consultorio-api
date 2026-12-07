@@ -7,7 +7,7 @@ namespace Consultorio.Api.Controllers;
 
 /// <summary>SEG-02 Usuarios.</summary>
 [Route("api/seg/usuarios")]
-public sealed class UsuariosController(IUsuariosService servicio) : ConsultorioControllerBase
+public sealed class UsuariosController(IUsuariosService servicio, ISucursalesService sucursales) : ConsultorioControllerBase
 {
     private const string P = "SEG-02";
 
@@ -33,6 +33,12 @@ public sealed class UsuariosController(IUsuariosService servicio) : ConsultorioC
     [Permiso(P, Acciones.Ver)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<MedicoLigableDto>>>> MedicosLigables() =>
         Ok(ApiResponse.Ok(await servicio.MedicosLigablesAsync()));
+
+    /// <summary>Sucursales activas para asignar (sin exigir CFG-06). La interfaz las muestra si hay más de una.</summary>
+    [HttpGet("sucursales-asignables")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<OpcionDto>>>> SucursalesAsignables() =>
+        Ok(ApiResponse.Ok(await sucursales.ActivasAsync()));
 
     /// <summary>Crea el usuario con una contraseña temporal que se muestra una sola vez.</summary>
     [HttpPost]

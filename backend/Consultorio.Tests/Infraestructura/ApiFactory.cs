@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace Consultorio.Tests.Infraestructura;
 
@@ -31,10 +32,22 @@ public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000, IAlm
         builder.ConfigureTestServices(services =>
         {
             if (db is not null)
-                services.Replace(ServiceDescriptor.Singleton<IDb>(db));
+                services.Replace(ServiceDescriptor.Singleton<IDb>(db)); // instancia: la API no la desecha
             // Siempre un almacén de prueba: nunca el R2 real que pueda tener conexion.local.json.
             services.Replace(ServiceDescriptor.Singleton(almacen ?? new AlmacenLocal(RutaAlmacen)));
         });
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        // Como Db: cada consulta lleva la sucursal de la sesión de la petición en curso
+        if (db is not null)
+        {
+            var sesion = host.Services.GetRequiredService<ISucursalSesion>();
+            db.SucursalDeSesion = () => sesion.SucursalId;
+        }
+        return host;
     }
 
     /// <summary>Archivos que quedaron en el almacén de esta API.</summary>
@@ -56,6 +69,14 @@ public static class Http
     public static async Task<string> TokenAsync(this HttpClient cliente, string usuario, string contrasena)
     {
         var r = await cliente.LoginAsync(usuario, contrasena);
+        r.EnsureSuccessStatusCode();
+        return (await r.JsonAsync()).GetProperty("data").GetProperty("token").GetString()!;
+    }
+
+    /// <summary>Token de la sesión en una sucursal elegida (usuario con varias).</summary>
+    public static async Task<string> TokenAsync(this HttpClient cliente, string usuario, string contrasena, int sucursalId)
+    {
+        var r = await cliente.PostAsJsonAsync("/api/auth/login", new { nombreUsuario = usuario, contrasena, sucursalId });
         r.EnsureSuccessStatusCode();
         return (await r.JsonAsync()).GetProperty("data").GetProperty("token").GetString()!;
     }

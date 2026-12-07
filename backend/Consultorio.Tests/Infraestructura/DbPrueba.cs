@@ -30,6 +30,8 @@ public static class ConexionPrueba
 /// Nada de lo que hace la prueba (ni la API dentro de ella) queda en la base.
 /// Cada sentencia corre dentro de un SAVEPOINT, para que un error esperado (por ejemplo, un
 /// 51xxx de la base) no invalide la transacción y la prueba pueda seguir.
+/// Como <see cref="Db"/>, con sesión fija la sucursal de la sesión (GUC consultorio.sucursal_id) antes de cada
+/// sentencia: <see cref="SucursalDeSesion"/> la da la API de prueba (de la petición en curso).
 /// </summary>
 public sealed class DbPrueba : IDb, IAsyncDisposable
 {
@@ -37,6 +39,9 @@ public sealed class DbPrueba : IDb, IAsyncDisposable
     private readonly NpgsqlTransaction _tx;
     private readonly SemaphoreSlim _turno = new(1, 1);
     private int _savepoint;
+
+    /// <summary>Sucursal de la sesión de la petición en curso (la pone <see cref="ApiFactory"/>).</summary>
+    public Func<int?>? SucursalDeSesion { get; set; }
 
     private DbPrueba(NpgsqlConnection cn, NpgsqlTransaction tx)
     {
@@ -74,6 +79,9 @@ public sealed class DbPrueba : IDb, IAsyncDisposable
             await _tx.SaveAsync(nombre);
             try
             {
+                if (SucursalDeSesion?.Invoke() is int sucursal)
+                    await _cn.ExecuteAsync(GucSucursal.Fijar,
+                        new Dictionary<string, object> { [GucSucursal.Parametro] = sucursal.ToString() }, _tx);
                 var resultado = await accion();
                 await _tx.ReleaseAsync(nombre);
                 return resultado;
@@ -99,19 +107,55 @@ public sealed class DbPrueba : IDb, IAsyncDisposable
         ScalarAsync<int>("INSERT INTO seg.rol (nombre) VALUES (@nombre) RETURNING rol_id",
             new { nombre = "[PRUEBA] " + NombreUnico("rol") });
 
-    /// <summary>Crea un usuario de prueba con la contraseña dada (BCrypt factor 4, rápido) y devuelve su id.</summary>
+    /// <summary>
+    /// Crea un usuario de prueba con la contraseña dada (BCrypt factor 4, rápido) y devuelve su id.
+    /// Queda asignado a la sucursal Principal (o a las que se indiquen).
+    /// </summary>
     public async Task<int> CrearUsuarioAsync(string nombreUsuario, string contrasena, int? rolId = null,
-        bool debeCambiarContrasena = true)
+        bool debeCambiarContrasena = true, params int[] sucursales)
     {
         rolId ??= await ScalarAsync<int>("SELECT rol_id FROM seg.rol WHERE nombre = 'Recepción'");
-        return await ScalarAsync<int>(
+        var id = await ScalarAsync<int>(
             """
             INSERT INTO seg.usuario (nombre_usuario, nombre_completo, contrasena_hash, rol_id, debe_cambiar_contrasena)
             VALUES (@nombreUsuario, '[PRUEBA] ' || @nombreUsuario, @hash, @rolId, @debeCambiarContrasena)
             RETURNING usuario_id
             """,
             new { nombreUsuario, hash = BCrypt.Net.BCrypt.HashPassword(contrasena, 4), rolId, debeCambiarContrasena });
+        if (sucursales.Length == 0) sucursales = [await SucursalPrincipalAsync()];
+        await ExecuteAsync("INSERT INTO seg.usuario_sucursal (usuario_id, sucursal_id) SELECT @id, unnest(@sucursales)",
+            new { id, sucursales });
+        return id;
     }
+
+    // ---------- Sucursales (Fase 4C) ----------
+
+    public Task<int> SucursalPrincipalAsync() =>
+        ScalarAsync<int>("SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'");
+
+    /// <summary>Sucursal de prueba activa; el establecimiento, uno libre que empieza con 8 si no se indica.</summary>
+    public Task<int> CrearSucursalAsync(string? establecimiento = null) =>
+        ScalarAsync<int>(
+            """
+            INSERT INTO cfg.sucursal (codigo, nombre, establecimiento)
+            SELECT @codigo, '[PRUEBA] ' || @codigo,
+                   coalesce(@establecimiento,
+                            (SELECT e FROM (SELECT '8' || lpad(n::text, 2, '0') AS e FROM generate_series(0, 99) n) x
+                             WHERE NOT EXISTS (SELECT 1 FROM cfg.sucursal s WHERE s.establecimiento = x.e)
+                             ORDER BY random() LIMIT 1))
+            RETURNING sucursal_id
+            """,
+            new { codigo = "T" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), establecimiento });
+
+    /// <summary>La sucursal con ese establecimiento; si no hay, una de prueba con él.</summary>
+    public async Task<int> SucursalConEstablecimientoAsync(string establecimiento) =>
+        await QueryFirstOrDefaultAsync<int?>("SELECT sucursal_id FROM cfg.sucursal WHERE establecimiento = @establecimiento",
+            new { establecimiento })
+        ?? await CrearSucursalAsync(establecimiento);
+
+    /// <summary>Fija la sucursal de la "sesión" para lo que siga en la transacción (como la API en cada consulta).</summary>
+    public Task FijarSucursalAsync(int sucursalId) =>
+        ExecuteAsync(GucSucursal.Fijar, new Dictionary<string, object> { [GucSucursal.Parametro] = sucursalId.ToString() });
 
     public Task<int> RolAdministradorAsync() =>
         ScalarAsync<int>("SELECT rol_id FROM seg.rol WHERE es_sistema ORDER BY rol_id LIMIT 1");

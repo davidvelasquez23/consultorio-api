@@ -58,14 +58,21 @@ public sealed class ConsultorioController(IConsultorioService servicio) : Consul
 
 /// <summary>CFG-02 Parámetros SAR (CAI).</summary>
 [Route("api/cfg/cai")]
-public sealed class CaiController(ICaiService servicio) : ConsultorioControllerBase
+public sealed class CaiController(ICaiService servicio, ISucursalesService sucursales) : ConsultorioControllerBase
 {
     private const string P = "CFG-02";
 
+    /// <summary>Los CAI de la sucursal de la sesión.</summary>
     [HttpGet]
     [Permiso(P, Acciones.Ver)]
     public async Task<ActionResult<ApiResponse<ListadoConTope<CaiDto>>>> Listar() =>
         Ok(ApiResponse.Ok(await servicio.ListarAsync()));
+
+    /// <summary>La sucursal de la sesión: el CAI se registra en ella y lleva su establecimiento.</summary>
+    [HttpGet("sucursal")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<SucursalSesionDto>>> Sucursal() =>
+        Ok(ApiResponse.Ok(await sucursales.DeLaSesionAsync()));
 
     /// <summary>Registra un CAI nuevo: queda activo y el anterior inactivo.</summary>
     [HttpPost]
@@ -113,4 +120,33 @@ public sealed class ParametrosController(IParametrosService servicio) : Consulto
     [Permiso(P, Acciones.Editar)]
     public async Task<ActionResult<ApiResponse<IReadOnlyList<ParametroDto>>>> Guardar([FromBody] ParametrosGuardarRequest request) =>
         Ok(ApiResponse.Ok(await servicio.GuardarAsync(request, UsuarioId, Ip), "Parámetros guardados."));
+}
+
+/// <summary>CFG-06 Sucursales.</summary>
+[Route("api/cfg/sucursales")]
+public sealed class SucursalesController(ISucursalesService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CFG-06";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<SucursalDto>>>> Listar([FromQuery] string? texto, [FromQuery] bool? activo) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(texto, activo)));
+
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<SucursalDto>>> Crear([FromBody] SucursalGuardarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CrearAsync(request, UsuarioId, Ip), "Sucursal creada."));
+
+    [HttpPut("{id:int}")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<SucursalDto>>> Editar(int id, [FromBody] SucursalGuardarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.EditarAsync(id, request, UsuarioId, Ip), "Sucursal actualizada."));
+
+    /// <summary>Activar o desactivar usa EDITAR. No se desactiva la última activa.</summary>
+    [HttpPut("{id:int}/estado")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<SucursalDto>>> CambiarEstado(int id, [FromBody] EstadoRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CambiarEstadoAsync(id, request.Activo, UsuarioId, Ip),
+            request.Activo ? "Sucursal activada." : "Sucursal desactivada."));
 }

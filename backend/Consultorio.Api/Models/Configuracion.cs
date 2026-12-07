@@ -67,3 +67,18 @@ public sealed class ParametroFila
     public string Valor { get; init; } = "";
     public short Orden { get; init; }
 }
+
+/// <summary>Fila de cfg.fn_sucursal_listar (CFG-06).</summary>
+public sealed class SucursalFila
+{
+    public int SucursalId { get; init; }
+    public string Codigo { get; init; } = "";
+    public string Nombre { get; init; } = "";
+    public string? Direccion { get; init; }
+    public string? Telefono { get; init; }
+    public string Establecimiento { get; init; } = "";
+    public bool Activo { get; init; }
+    public bool TieneCai { get; init; }
+    public int Usuarios { get; init; }
+    public long TotalFilas { get; init; }
+}

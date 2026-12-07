@@ -24,7 +24,7 @@ public interface IPacientesRepository
     Task<int?> MedicoDelUsuarioAsync(int usuarioId);
 }
 
-public sealed class PacientesRepository(IDb db) : IPacientesRepository
+public sealed class PacientesRepository(IDb db, ISucursalSesion sesion) : IPacientesRepository
 {
     private const string ArgumentosPaciente =
         """
@@ -64,17 +64,25 @@ public sealed class PacientesRepository(IDb db) : IPacientesRepository
     public Task EditarPacienteAsync(int id, PacienteGuardarRequest r, int usuarioAccionId, string? ip) =>
         db.ExecuteAsync($"SELECT pac.fn_paciente_editar(@id, {ArgumentosPaciente})", ParametrosPaciente(r, usuarioAccionId, ip, id));
 
+    /// <summary>La agenda de la sucursal de la sesión (con <paramref name="id"/>, la cita sin filtrar por sucursal).</summary>
     public Task<IReadOnlyList<CitaFila>> ListarCitasAsync(DateTime desde, DateTime hasta, int? medicoId, int? pacienteId,
         string? estado, int limite, int? id = null) =>
         db.QueryAsync<CitaFila>(
-            "SELECT * FROM pac.fn_cita_listar(@desde::date, @hasta::date, @medicoId, @pacienteId, @estado, @limite, @id)",
-            new { desde, hasta, medicoId, pacienteId, estado, limite, id });
+            """
+            SELECT * FROM pac.fn_cita_listar(@sucursalId, @desde::date, @hasta::date, @medicoId, @pacienteId, @estado,
+                                             @limite, @id)
+            """,
+            new { sucursalId = sesion.Requerida(), desde, hasta, medicoId, pacienteId, estado, limite, id });
 
+    /// <summary>En la sucursal de la sesión.</summary>
     public async Task<int> CrearCitaAsync(int pacienteId, int medicoId, DateTime inicio, int duracionMinutos, string? motivo,
         int usuarioAccionId, string? ip) =>
         await db.QueryFirstOrDefaultAsync<int>(
-            "SELECT pac.fn_cita_crear(@pacienteId, @medicoId, @inicio::timestamp, @duracionMinutos, @motivo, @usuarioAccionId, @ip)",
-            new { pacienteId, medicoId, inicio, duracionMinutos, motivo, usuarioAccionId, ip });
+            """
+            SELECT pac.fn_cita_crear(@sucursalId, @pacienteId, @medicoId, @inicio::timestamp, @duracionMinutos, @motivo,
+                                     @usuarioAccionId, @ip)
+            """,
+            new { sucursalId = sesion.Requerida(), pacienteId, medicoId, inicio, duracionMinutos, motivo, usuarioAccionId, ip });
 
     public Task ReprogramarCitaAsync(int id, int medicoId, DateTime inicio, int duracionMinutos, string? motivo,
         int usuarioAccionId, string? ip) =>

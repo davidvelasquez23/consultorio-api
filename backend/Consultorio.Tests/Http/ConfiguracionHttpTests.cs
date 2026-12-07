@@ -196,14 +196,32 @@ public sealed class ConfiguracionHttpTests
 
     // ---------- CFG-02 ----------
 
+    /// <summary>
+    /// El CAI se registra en la sucursal de la sesión y lleva su establecimiento: el administrador entra en una
+    /// sucursal de prueba (solo existe en la transacción), para no tocar Principal ni chocar con datos reales.
+    /// Devuelve el token de esa sesión y el establecimiento.
+    /// </summary>
+    private static async Task<(string Token, string Est)> SesionEnSucursalDePruebaAsync(DbPrueba db, HttpClient cliente)
+    {
+        var est = ConfiguracionBaseTests.EstablecimientoPrueba();
+        var sucursal = await db.SucursalConEstablecimientoAsync(est);
+        var admin = DbPrueba.NombreUnico();
+        await db.CrearUsuarioAsync(admin, Contrasena, await db.RolAdministradorAsync(), debeCambiarContrasena: false);
+        var token = await cliente.TokenAsync(admin, Contrasena, sucursal);
+        var datos = (await (await cliente.GetConTokenAsync("/api/cfg/cai/sucursal", token)).JsonAsync()).GetProperty("data");
+        Assert.Equal(est, datos.GetProperty("establecimiento").GetString());
+        Assert.Equal(sucursal, datos.GetProperty("sucursalId").GetInt32());
+        return (token, est);
+    }
+
     [Fact]
     public async Task Registrar_un_CAI_devuelve_su_estado_con_las_alertas_de_los_parametros()
     {
         await using var db = await DbPrueba.AbrirAsync();
         await using var api = new ApiFactory(db);
-        var (cliente, token) = await AdminAsync(db, api);
+        var cliente = api.CreateClient();
+        var (token, est) = await SesionEnSucursalDePruebaAsync(db, cliente);
         var hoy = DateOnly.FromDateTime(await db.ScalarAsync<DateTime>("SELECT cfg.fn_ahora()"));
-        var est = ConfiguracionBaseTests.EstablecimientoPrueba();
 
         var r = await cliente.EnviarAsync(HttpMethod.Post, "/api/cfg/cai", token, new
         {
@@ -226,8 +244,8 @@ public sealed class ConfiguracionHttpTests
     {
         await using var db = await DbPrueba.AbrirAsync();
         await using var api = new ApiFactory(db);
-        var (cliente, token) = await AdminAsync(db, api);
-        var est = ConfiguracionBaseTests.EstablecimientoPrueba();
+        var cliente = api.CreateClient();
+        var (token, est) = await SesionEnSucursalDePruebaAsync(db, cliente);
         object Cuerpo(int inicial, int final) => new
         {
             cai = ConfiguracionBaseTests.CaiAleatorio(), establecimiento = est, puntoEmision = "001", tipo = "01",

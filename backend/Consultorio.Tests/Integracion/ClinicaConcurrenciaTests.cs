@@ -14,7 +14,7 @@ namespace Consultorio.Tests.Integracion;
 public sealed class ClinicaConcurrenciaTests
 {
     private const string CrearAtencion =
-        "SELECT cli.fn_atencion_crear(@p, @m, @c, 'Control', NULL, NULL, NULL, NULL, NULL, NULL)";
+        "SELECT cli.fn_atencion_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, @c, 'Control', NULL, NULL, NULL, NULL, NULL, NULL)";
 
     private sealed record Datos(int Paciente, int Medico, int Cita);
 
@@ -34,8 +34,8 @@ public sealed class ClinicaConcurrenciaTests
                 // Cita de hoy, ya empezada: se puede atender
                 var cita = await EscalarAsync<int>(cn, null,
                     """
-                    INSERT INTO pac.cita (paciente_id, medico_id, inicio, fin)
-                    VALUES (@p, @m, cfg.fn_ahora()::date + time '00:05', cfg.fn_ahora()::date + time '00:35') RETURNING cita_id
+                    INSERT INTO pac.cita (sucursal_id, paciente_id, medico_id, inicio, fin)
+                    VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, cfg.fn_ahora()::date + time '00:05', cfg.fn_ahora()::date + time '00:35') RETURNING cita_id
                     """, ("p", paciente), ("m", medico));
                 datos = new Datos(paciente, medico, cita);
             }
@@ -84,7 +84,7 @@ public sealed class ClinicaConcurrenciaTests
             await EjecutarAsync(cnA, txA, "SELECT 1 FROM pac.cita WHERE cita_id = @c FOR UPDATE", ("c", d.Cita));
             await EjecutarAsync(cnA, txA, "UPDATE pac.cita SET estado = 'ATENDIDA' WHERE cita_id = @c", ("c", d.Cita));
             await EjecutarAsync(cnA, txA,
-                "INSERT INTO cli.atencion (paciente_id, medico_id, cita_id, motivo) VALUES (@p, @m, @c, 'Control')",
+                "INSERT INTO cli.atencion (sucursal_id, paciente_id, medico_id, cita_id, motivo) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, @c, 'Control')",
                 ("p", d.Paciente), ("m", d.Medico), ("c", d.Cita));
 
             await using var txB = await cnB.BeginTransactionAsync();
@@ -107,10 +107,10 @@ public sealed class ClinicaConcurrenciaTests
         {
             nombre = await EscalarAsync<string>(cn, null, "SELECT nombres || ' ' || apellidos FROM pac.paciente WHERE paciente_id = @p",
                 ("p", d.Paciente));
-            await EjecutarAsync(cn, null, "INSERT INTO cli.atencion (paciente_id, medico_id, motivo) VALUES (@p, @m, 'Anterior')",
+            await EjecutarAsync(cn, null, "INSERT INTO cli.atencion (sucursal_id, paciente_id, medico_id, motivo) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, 'Anterior')",
                 ("p", d.Paciente), ("m", d.Medico));
         }
-        const string Nueva = "SELECT cli.fn_atencion_crear(@p, @m, NULL, 'Nueva', NULL, NULL, NULL, NULL, NULL, NULL)";
+        const string Nueva = "SELECT cli.fn_atencion_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, NULL, 'Nueva', NULL, NULL, NULL, NULL, NULL, NULL)";
 
         // 1) Función real: la atención nueva espera el bloqueo del paciente; si el borrado se revierte, se crea.
         await using (var cnA = await AbrirAsync())
@@ -155,7 +155,7 @@ public sealed class ClinicaConcurrenciaTests
         int atencion;
         await using (var cn = await AbrirAsync())
             atencion = await EscalarAsync<int>(cn, null,
-                "INSERT INTO cli.atencion (paciente_id, medico_id, motivo) VALUES (@p, @m, 'Control') RETURNING atencion_id",
+                "INSERT INTO cli.atencion (sucursal_id, paciente_id, medico_id, motivo) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, 'Control') RETURNING atencion_id",
                 ("p", d.Paciente), ("m", d.Medico));
 
         async Task<long> RecetaAsync(NpgsqlConnection cn, NpgsqlTransaction tx)

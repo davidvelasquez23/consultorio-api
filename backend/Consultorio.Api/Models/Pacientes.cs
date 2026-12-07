@@ -36,5 +36,7 @@ public sealed class CitaFila
     public string? Motivo { get; init; }
     public string Estado { get; init; } = "";
     public string? MotivoCancelacion { get; init; }
+    public int SucursalId { get; init; }
+    public string SucursalNombre { get; init; } = "";
     public long TotalFilas { get; init; }
 }

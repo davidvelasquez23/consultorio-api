@@ -222,3 +222,72 @@ public sealed class ParametrosService(IConfiguracionRepository repositorio) : IP
         return await ListarAsync();
     }
 }
+
+// ---------- CFG-06 ----------
+
+public interface ISucursalesService
+{
+    Task<ListadoConTope<SucursalDto>> ListarAsync(string? texto, bool? activo);
+    Task<SucursalDto> CrearAsync(SucursalGuardarRequest r, int usuarioAccionId, string? ip);
+    Task<SucursalDto> EditarAsync(int id, SucursalGuardarRequest r, int usuarioAccionId, string? ip);
+    Task<SucursalDto> CambiarEstadoAsync(int id, bool activo, int usuarioAccionId, string? ip);
+    /// <summary>Activas, para las casillas de SEG-02 (se muestran si hay más de una).</summary>
+    Task<IReadOnlyList<OpcionDto>> ActivasAsync();
+    Task<SucursalSesionDto> DeLaSesionAsync();
+}
+
+/// <summary>Las reglas (únicos, última activa, establecimiento con CAI) las hace cumplir la base.</summary>
+public sealed class SucursalesService(IConfiguracionRepository repositorio, ISucursalSesion sesion) : ISucursalesService
+{
+    public async Task<ListadoConTope<SucursalDto>> ListarAsync(string? texto, bool? activo) =>
+        ListadoConTope<SucursalDto>.Crear(
+            await repositorio.ListarSucursalesAsync(texto, activo, ListadoConTope<SucursalDto>.LimitePorDefecto),
+            f => f.TotalFilas, Mapear, ListadoConTope<SucursalDto>.LimitePorDefecto);
+
+    private async Task<SucursalFila> FilaAsync(int id) =>
+        (await repositorio.ListarSucursalesAsync(null, null, 1, id)).FirstOrDefault()
+        ?? throw new ReglaNegocioException("La sucursal no existe.", StatusCodes.Status404NotFound);
+
+    public async Task<SucursalDto> CrearAsync(SucursalGuardarRequest r, int usuarioAccionId, string? ip) =>
+        Mapear(await FilaAsync(await repositorio.CrearSucursalAsync(r.Codigo, r.Nombre, r.Direccion, r.Telefono,
+            r.Establecimiento, usuarioAccionId, ip)));
+
+    public async Task<SucursalDto> EditarAsync(int id, SucursalGuardarRequest r, int usuarioAccionId, string? ip)
+    {
+        await repositorio.EditarSucursalAsync(id, r.Codigo, r.Nombre, r.Direccion, r.Telefono, r.Establecimiento,
+            usuarioAccionId, ip);
+        return Mapear(await FilaAsync(id));
+    }
+
+    public async Task<SucursalDto> CambiarEstadoAsync(int id, bool activo, int usuarioAccionId, string? ip)
+    {
+        await repositorio.CambiarEstadoSucursalAsync(id, activo, usuarioAccionId, ip);
+        return Mapear(await FilaAsync(id));
+    }
+
+    public async Task<IReadOnlyList<OpcionDto>> ActivasAsync() =>
+        (await repositorio.ListarSucursalesAsync(null, true, int.MaxValue))
+        .Select(s => new OpcionDto { Id = s.SucursalId, Nombre = s.Nombre }).ToList();
+
+    public async Task<SucursalSesionDto> DeLaSesionAsync()
+    {
+        var s = await FilaAsync(sesion.Requerida());
+        return new SucursalSesionDto
+        {
+            SucursalId = s.SucursalId, Codigo = s.Codigo, Nombre = s.Nombre, Establecimiento = s.Establecimiento
+        };
+    }
+
+    private static SucursalDto Mapear(SucursalFila f) => new()
+    {
+        SucursalId = f.SucursalId,
+        Codigo = f.Codigo,
+        Nombre = f.Nombre,
+        Direccion = f.Direccion,
+        Telefono = f.Telefono,
+        Establecimiento = f.Establecimiento,
+        Activo = f.Activo,
+        TieneCai = f.TieneCai,
+        Usuarios = f.Usuarios
+    };
+}

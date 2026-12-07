@@ -12,7 +12,8 @@
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
-| 5 | Inventario (INV-01 a INV-05) | Pendiente |
+| 4C | Varias sucursales (CFG-06), operando con una | **Terminada (2026-12-07)**, en revisión |
+| 5 | Inventario (INV-01 a INV-06) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
@@ -821,4 +822,52 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - No se probó por los endpoints de la API, porque una subida deja una fila en `cli.adjunto` y entradas en la bitácora, que no se borran.
 - **Pruebas**: backend 270 en total, 269 en verde y 1 omitida (la de R2 real, que requiere la variable).
 - **Pendiente para la Fase 10**: en Render, subir, ver, descargar y anular un adjunto, y comprobar que el archivo sigue ahí después de un redespliegue.
+
+---
+
+## Fase 4C · 2026-12-07 · Varias sucursales (CFG-06)
+
+Diseño aprobado por el usuario con sus 14 respuestas (especificación §4.10 y `plan.md`, commit `4a89a0b`). Mientras haya una sola sucursal activa, la interfaz no muestra nada nuevo.
+
+### Base de datos (`5d824e3`, `e23407d`, `6c6353d`)
+
+- **V028**: `cfg.sucursal` con la sucursal **Principal** (`PRI`, establecimiento `000` porque no hay CAI). Además:
+  - `seg.usuario_sucursal`, con los 3 usuarios en PRI;
+  - `seg.usuario.sucursal_ultima_id`, `seg.bitacora.sucursal_id` y `cfg.cai.sucursal_id`;
+  - las funciones de sucursales, de la sesión y del login por sucursal;
+  - la pantalla CFG-06.
+- **V029**: un CAI activo por tipo **en cada sucursal** y el establecimiento del CAI igual al de su sucursal (51124). Lleva `DROP INDEX cfg.uq_cai_activo /* autorizado */`, que autorizó el usuario para esa sentencia.
+- **V030**: `sucursal_id` en `pac.cita` y `cli.atencion` (obligatorio, los existentes en PRI) y en `cli.adjunto` (opcional). Agrega sobrecargas por sucursal de crear y listar citas y de crear atenciones y adjuntos. El encabezado de las impresiones usa la dirección y el teléfono de la sucursal.
+- **V031**: desactivar una sucursal ya no bloquea todas las sucursales. Con el bloqueo general, las pruebas en paralelo entraban en deadlock. Ahora un candado de transacción ordena los cambios de estado entre sí y solo se bloquea la sucursal que cambia.
+- Las cuatro se aplicaron con el MCP y se verificaron en el catálogo: índices, `NOT NULL`, sobrecargas y `schema_migrations` hasta la 31. `database.md` está al día: §7 con la sucursal como nivel 2, §9 con la sección de sucursales, §10 con los códigos 51013–51016, 51124 y 51130–51139, y §11 con 47 pantallas y 122 acciones.
+
+### Backend (`87a9e83`)
+
+- **Token y sesión**:
+  - el token lleva la sucursal (claim `suc`);
+  - en cada petición se valida el par usuario–sucursal;
+  - `Db` fija `consultorio.sucursal_id` en el mismo lote de cada sentencia, y con eso la bitácora y las impresiones saben la sucursal.
+- **Login**: si el usuario tiene varias sucursales y no eligió una, responde `requiereSucursal` con la lista, sin token. `POST /api/auth/sucursal` cambia de sucursal sin cerrar sesión y queda en la bitácora (`CAMBIAR_SUCURSAL`).
+- **CFG-06** en `api/cfg/sucursales`. El CAI usa la sucursal de la sesión (`GET api/cfg/cai/sucursal`). SEG-02 guarda las sucursales de cada usuario. Citas, atenciones y adjuntos se crean en la sucursal de la sesión; la atención de una cita, en la de la cita.
+
+### Frontend (`66fdd34`)
+
+- Login: un selector de sucursal, solo cuando la respuesta lo pide, con la última usada preseleccionada.
+- Barra superior: selector de sucursal, solo con varias sucursales. Al cambiar, guarda el token nuevo y recarga.
+- CFG-06: pantalla nueva. Las casillas de sucursales de SEG-02 solo aparecen con más de una sucursal activa.
+- CAI: el establecimiento sale de la sucursal y no se edita.
+
+### Pruebas
+
+- Backend: **295 en total, 294 en verde, 1 omitida** (R2 real), con concurrencia activada. Nuevas: `SucursalesBaseTests` (15), `SucursalesHttpTests` (8) y `SucursalesConcurrenciaTests` (desactivar contra crear cita, sin paralelismo). Se ajustaron las pruebas existentes a las sobrecargas por sucursal.
+- Frontend: **98 de 98**; `lint` y `build` limpios.
+- La base quedó limpia: 1 sucursal, 3 asignaciones y ningún CAI.
+
+### Pendientes y notas
+
+- **Costo promedio global** (uno por artículo para toda la empresa; la existencia, por sucursal): el usuario lo confirma con el contador antes de la Fase 5.
+- **Factura SAR**: está pendiente con el contador qué datos del establecimiento lleva (especificación §9).
+- **CFG-06, "no desactivar una sucursal con una caja abierta"**: queda anotada en `fn_sucursal_cambiar_estado` y se aplica en la Fase 9, cuando exista la caja.
+- **Sobrecargas obsoletas**: se dejaron en la base, como decidió el usuario. La lista está en `database.md` §9 y se quitan en la Fase 10 con autorización.
+- **Las APIs que corren hoy tienen código viejo**: la local (proceso en ejecución) y la de Render (despliega desde `main`). Sin `sucursal_id` ya no pueden crear citas, atenciones, adjuntos ni CAI. Hay que reiniciar la API local con el código nuevo, y en Render fusionar a `main` cuando el usuario lo pida. Al reiniciar, los tokens anteriores (sin `suc`) dan 401: basta con volver a entrar.
 

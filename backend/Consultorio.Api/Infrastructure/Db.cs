@@ -16,25 +16,46 @@ public interface IDb
     Task<int> ExecuteAsync(string sql, object? parametros = null);
 }
 
-/// <summary>Implementación de producción: una conexión del pool por llamada, con autocommit.</summary>
-public sealed class Db(ConexionDb conexion) : IDb
+/// <summary>
+/// Implementación de producción: una conexión del pool por llamada, con autocommit.
+/// Con sesión, la sucursal va en la misma llamada: <see cref="GucSucursal.Fijar"/> y la sentencia se mandan
+/// juntas (un solo viaje), y Npgsql las corre en una transacción implícita, así que el GUC local vale
+/// para la sentencia y muere con ella.
+/// </summary>
+public sealed class Db(ConexionDb conexion, ISucursalSesion sesion) : IDb
 {
     public async Task<T?> QueryFirstOrDefaultAsync<T>(string sql, object? parametros = null)
     {
         await using var cn = await conexion.DataSource.OpenConnectionAsync();
-        return await cn.QueryFirstOrDefaultAsync<T>(sql, parametros);
+        if (sesion.SucursalId is not int sucursal) return await cn.QueryFirstOrDefaultAsync<T>(sql, parametros);
+        await using var lector = await cn.QueryMultipleAsync(ConSucursal(sql), Parametros(parametros, sucursal));
+        await lector.ReadAsync();
+        return await lector.ReadFirstOrDefaultAsync<T>();
     }
 
     public async Task<IReadOnlyList<T>> QueryAsync<T>(string sql, object? parametros = null)
     {
         await using var cn = await conexion.DataSource.OpenConnectionAsync();
-        return (await cn.QueryAsync<T>(sql, parametros)).AsList();
+        if (sesion.SucursalId is not int sucursal) return (await cn.QueryAsync<T>(sql, parametros)).AsList();
+        await using var lector = await cn.QueryMultipleAsync(ConSucursal(sql), Parametros(parametros, sucursal));
+        await lector.ReadAsync();
+        return (await lector.ReadAsync<T>()).AsList();
     }
 
     public async Task<int> ExecuteAsync(string sql, object? parametros = null)
     {
         await using var cn = await conexion.DataSource.OpenConnectionAsync();
-        return await cn.ExecuteAsync(sql, parametros);
+        if (sesion.SucursalId is not int sucursal) return await cn.ExecuteAsync(sql, parametros);
+        return await cn.ExecuteAsync(ConSucursal(sql), Parametros(parametros, sucursal));
+    }
+
+    private static string ConSucursal(string sql) => GucSucursal.Fijar + ";" + Environment.NewLine + sql;
+
+    internal static DynamicParameters Parametros(object? parametros, int sucursal)
+    {
+        var p = parametros is null ? new DynamicParameters() : new DynamicParameters(parametros);
+        p.Add(GucSucursal.Parametro, sucursal.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return p;
     }
 }
 
