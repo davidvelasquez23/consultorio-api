@@ -1,66 +1,59 @@
-# Consultorio médico: API (.NET 10 + Dapper)
+# Consultorio médico: API (.NET 10 + Dapper + PostgreSQL)
 
-Backend del sistema de gestión de consultorio médico (Honduras).
-Estamos en la **Fase 10**: migración de SQL Server a PostgreSQL en Render
-(base `clinica_kw1m`) y puesta en producción.
+Backend de un sistema de gestión de consultorio médico en Honduras.
+**Proyecto nuevo, construido desde cero sobre PostgreSQL.** No existe ni
+existió una versión en SQL Server en este repo.
 
-## Documentos que mandan
+## Documentos
 
-- `docs/plan-fase10-postgresql.md`: especificación funcional completa y plan de la Fase 10. **Es la fuente de verdad.**
-- `docs/database.md`: esquema de base, procedimientos y códigos de error.
-- `docs/plan.md`: plan general del sistema.
-- `docs/progreso.md`: bitácora de avance. Leerla al iniciar cada sesión y actualizarla al cerrar cada etapa.
+- `docs/especificacion.md`: **especificación funcional** (módulos, pantallas, reglas de negocio, decisiones). Es la fuente de verdad de *qué* hace el sistema.
+  - La sección 1 tiene las fases de construcción y la sección 12 cómo se trabaja.
+- `docs/plan.md`: plan de construcción por fases (lo crea la Fase 0).
+- `docs/database.md`: esquema real de la base, funciones y códigos de error. Se mantiene al día en cada fase.
+- `docs/progreso.md`: bitácora de avance. Leerla al iniciar cada sesión y actualizarla al cerrar cada fase.
 
 ## Repositorios
 
-| Repo | Ruta | Contenido |
-|---|---|---|
-| Backend (este) | `C:\proyectos\consultorios\consultorio backend\consultorio-api` | .NET 10 Web API, Dapper, migraciones, pruebas |
-| Frontend | `C:\proyectos\consultorios\consultorio frontend\consultorio` | React + Vite, una carpeta por módulo |
+| Repo | Ruta |
+|---|---|
+| Backend (este) | `C:\proyectos\consultorios\consultorio backend\consultorio-api` |
+| Frontend | `C:\proyectos\consultorios\consultorio frontend\consultorio` (directorio adicional) |
 
-El frontend está agregado como directorio adicional. Solo se modifica cuando
-un cambio del backend lo exige; los contratos `{ success, data, message, errors }`
-y `{ items, totalFilas, limite, truncado }` no cambian.
+## Stack y arquitectura
 
-## Comandos
-
-```powershell
-dotnet build
-dotnet test
-# frontend
-cd "C:\proyectos\consultorios\consultorio frontend\consultorio"; npm run lint; npm run build
-```
-
-(Si los comandos reales del proyecto son otros, corregir esta sección.)
-
-## Arquitectura que se conserva
-
+- .NET 10 Web API · Dapper · Npgsql · JWT · BCrypt.
 - Controller delgado → Service → Repository (Dapper). `[Permiso("PANTALLA","ACCION")]` en cada endpoint.
-- Consultas siempre parametrizadas. Nada se borra: los registros cambian de estado.
-- Errores de negocio con códigos 510xx–518xx según esquema (`seg`, `cfg`, `cat`, `pac`, `cli`, `inv`, `fac`, `egr`, `rep`). Nunca exponer excepciones ni detalles de la base.
+- Respuesta uniforme `{ success, data, message, errors }`. Listados con tope `{ items, totalFilas, limite, truncado }`.
+- Consultas siempre parametrizadas. **Nada se borra:** los registros cambian de estado.
+- Esquemas PostgreSQL: `seg`, `cfg`, `cat`, `pac`, `cli`, `inv`, `fac`, `egr`, `rep`. Nombres en `snake_case`.
+- Migraciones SQL versionadas en el repo; nunca cambios de esquema hechos a mano en la base.
+- Lógica crítica en la base (funciones PL/pgSQL dentro de transacciones): correlativos SAR y recibos, inventario y costo promedio, caja y bloqueo de meses cerrados.
+- Errores de negocio con códigos 510xx–518xx por esquema, generados en PostgreSQL y traducidos por el middleware. Nunca exponer excepciones ni detalles de la base.
 - Confirmaciones (por ejemplo, facturar sin stock) responden 409.
-- Hora de Honduras: una sola fuente en la base (equivalente a `cfg.fn_Ahora()`) y `TimeProvider` en el backend. En Linux/Render usar la zona IANA `America/Tegucigalpa`.
+- Hora de Honduras: una sola función en la base (`cfg.fn_ahora()`, zona `America/Tegucigalpa`) y `TimeProvider` en el backend con la misma zona. El frontend toma "hoy" de `GET /api/sistema/fecha`.
 - Orden global de bloqueos: cierre de mes → sesión de caja → tipo de documento → CAI → documento → salida de caja → compra o consumo → artículos → egreso.
 
-## Reglas de trabajo (obligatorias)
+## Reglas de trabajo
 
-1. **No reconstruir desde cero** ni reemplazar módulos que funcionan. Adaptar.
-2. **No inventar reglas** clínicas, fiscales ni contables. Si algo es ambiguo, documentarlo en `docs/progreso.md` y preguntar.
-3. **No agregar funcionalidades** que no estén en el plan.
-4. Trabajar **por etapas** (ver `docs/progreso.md`). Al terminar una etapa: pruebas en verde, actualizar `docs/progreso.md`, commit y detenerse a esperar revisión.
-5. No dar por migrado un módulo hasta que sus pruebas pasen contra PostgreSQL.
+1. Construir **por fases** (ver `docs/plan.md`). Una fase por sesión. Al terminar: pruebas en verde, actualizar `docs/progreso.md` y `docs/database.md`, commit y **detenerse** para revisión.
+2. **No inventar reglas** clínicas, fiscales ni contables. Si algo es ambiguo, anotarlo en `docs/progreso.md` y preguntar.
+3. **No agregar funcionalidades** fuera de la especificación (ver sección 8 "Fuera de alcance").
+4. Cada regla de negocio lleva su prueba automática.
 
 ## Base de datos y MCP
 
-- El MCP de PostgreSQL apunta a Render. **Antes de cualquier escritura**, confirmar motor, servidor y base (`clinica_kw1m`) y pedirme autorización explícita.
-- Todo cambio de esquema va primero como **migración versionada en Git**; el MCP no sustituye el control de versiones.
-- **Prohibido:** `DROP`, `TRUNCATE`, `DELETE` masivo, reiniciar secuencias o cualquier operación destructiva.
-- Las pruebas de integración corren contra un PostgreSQL **local**, nunca contra Render.
-- Nunca imprimir credenciales ni cadenas de conexión (ni en código, ni en logs, ni en documentos).
+- Se trabaja **directamente** sobre PostgreSQL en Render, base `clinica_kw1m`, accesible por el MCP. Es un servicio de producción, pero el sistema aún no está en uso, así que se construye ahí.
+- Al iniciar cada sesión, confirmar con el MCP que la conexión es a `clinica_kw1m`.
+- Todo objeto (esquemas, tablas, funciones, índices, seeds) se escribe **primero** como migración versionada en `db/migrations/` (`V001__descripcion.sql`, `V002__...`), se hace commit y **después** se aplica en la base con el MCP. La base siempre se puede reconstruir desde Git.
+- Llevar en la base una tabla de control de migraciones aplicadas (por ejemplo `public.schema_migrations`) para no aplicar dos veces la misma.
+- Durante la construcción se pueden crear y alterar objetos libremente.
+- Prohibido sin mi autorización explícita: `DROP` de esquemas o tablas con datos, `TRUNCATE` y `DELETE` masivo.
+- Las pruebas automáticas que escriban en la base usan transacciones con rollback. Los datos de prueba que queden se marcan y se limpian antes de la puesta en producción (Fase 10).
+- Nunca imprimir credenciales ni cadenas de conexión. En la API la conexión sale de variables de entorno (Render) o de user-secrets (local).
 
 ## Git
 
-- Dos repos independientes. Trabajar en la rama `fase-10-postgresql` en **ambos**. Nunca commit ni push a `main`.
-- Commits separados por repo y por paso lógico. Si un cambio toca ambos, usar el mismo prefijo: `fase10(<esquema o pantalla>): ...`.
+- Rama de trabajo: `dav_cambios` en ambos repos. Nunca commit ni push a `main`.
+- Commits separados por repo y por paso lógico. Si un cambio toca ambos repos, usar el mismo prefijo: `fase<N>(<pantalla>): ...`.
 - **No hacer push** salvo que yo lo pida (Render despliega automáticamente desde `main`).
-- Nunca subir `.mcp.json` con credenciales, `.env`, ni `.claude/settings.local.json`.
+- Nunca subir `.env`, `.mcp.json` con credenciales, `appsettings.*.json` con secretos ni `.claude/settings.local.json`.
