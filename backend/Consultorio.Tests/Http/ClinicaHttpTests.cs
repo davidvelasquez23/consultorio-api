@@ -317,11 +317,13 @@ public sealed class ClinicaHttpTests
         SinMontos(imp1);
         Assert.Equal(1L, await BitacoraAsync(db, "cli.receta", receta, "IMPRIMIR"));
 
-        // IMP-02 Nota de consulta, con las alergias y la lista de notas (vacía hasta la Fase 9)
+        // IMP-02 Nota de consulta, con las alergias, la lista de notas (vacía hasta la Fase 9) y la firma
+        // del médico igual que la receta (V026)
         var imp2 = await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, $"/api/cli/atenciones/{atencion}/impresion", token));
         Assert.Equal(1, imp2.GetProperty("alergias").GetArrayLength());
         Assert.Equal(0, imp2.GetProperty("atencion").GetProperty("notas").GetArrayLength());
-        Assert.Equal(JsonValueKind.Null, imp2.GetProperty("atencion").GetProperty("medico").GetProperty("firma").ValueKind);
+        Assert.Equal("image/png", imp2.GetProperty("medico").GetProperty("firma").GetProperty("tipoMime").GetString());
+        Assert.False(string.IsNullOrEmpty(imp2.GetProperty("medico").GetProperty("numeroColegiacion").GetString()));
         SinMontos(imp2);
         Assert.Equal(1L, await BitacoraAsync(db, "cli.atencion", atencion, "IMPRIMIR"));
 
@@ -339,6 +341,47 @@ public sealed class ClinicaHttpTests
         var anulada = await cliente.EnviarAsync(HttpMethod.Post, $"/api/cli/recetas/{receta}/impresion", token);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, anulada.StatusCode);
         Assert.Equal(1L, await BitacoraAsync(db, "cli.receta", receta, "IMPRIMIR"));
+    }
+
+    [Fact]
+    public async Task Nota_de_consulta_de_un_medico_sin_firma_lleva_sus_datos_sin_imagen()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        await using var api = new ApiFactory(db);
+        var (cliente, token, _) = await AdminAsync(db, api);
+        var atencion = await AtencionAsync(db, await PacienteAsync(db), await MedicoAsync(db));
+
+        var imp2 = await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, $"/api/cli/atenciones/{atencion}/impresion", token));
+        Assert.Equal(JsonValueKind.Null, imp2.GetProperty("medico").GetProperty("firma").ValueKind);
+        Assert.False(string.IsNullOrEmpty(imp2.GetProperty("medico").GetProperty("nombre").GetString()));
+    }
+
+    // ---------- Paciente del expediente ----------
+
+    [Fact]
+    public async Task Buscar_pacientes_desde_el_expediente_exige_VER_en_PAC_01_o_en_alguna_pantalla_CLI()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        await using var api = new ApiFactory(db);
+        var paciente = await PacienteAsync(db);
+        var nombre = await db.ScalarAsync<string>("SELECT nombres FROM pac.paciente WHERE paciente_id = @paciente", new { paciente });
+
+        foreach (var permiso in new[] { ("PAC-01", "VER"), ("CLI-04", "VER"), ("CLI-05", "VER") })
+        {
+            var (cliente, token, _) = await ConPermisosAsync(db, api, null, permiso);
+            var lista = await DataAsync(await cliente.GetConTokenAsync($"/api/cli/pacientes?texto={Uri.EscapeDataString(nombre)}", token));
+            Assert.Equal(paciente, lista.GetProperty("items")[0].GetProperty("pacienteId").GetInt32());
+            var uno = await DataAsync(await cliente.GetConTokenAsync($"/api/cli/pacientes/{paciente}", token));
+            Assert.Equal(nombre, uno.GetProperty("nombres").GetString());
+        }
+
+        // Sin VER en PAC-01 ni en CLI (aunque tenga la agenda o CREAR en CLI): 403
+        var (otro, tokenOtro, _) = await ConPermisosAsync(db, api, null, ("PAC-02", "VER"), ("CLI-01", "CREAR"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await otro.GetConTokenAsync("/api/cli/pacientes?texto=a", tokenOtro)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await otro.GetConTokenAsync($"/api/cli/pacientes/{paciente}", tokenOtro)).StatusCode);
+
+        var (medico, tokenMedico, _) = await ConPermisosAsync(db, api, null, ("CLI-02", "VER"));
+        Assert.Equal(HttpStatusCode.NotFound, (await medico.GetConTokenAsync("/api/cli/pacientes/0", tokenMedico)).StatusCode);
     }
 
     [Fact]

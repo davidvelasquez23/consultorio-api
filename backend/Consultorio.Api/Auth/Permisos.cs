@@ -64,6 +64,39 @@ public sealed class PermisoAttribute(string pantalla, string accion) : Attribute
 }
 
 /// <summary>
+/// Exige la acción en <b>al menos una</b> de las pantallas. Por ejemplo, buscar pacientes desde el
+/// expediente: VER en PAC-01 o en cualquier pantalla CLI. Igual que <see cref="PermisoAttribute"/>
+/// en lo demás (contraseña pendiente, 403).
+/// </summary>
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false)]
+public sealed class PermisoEnAlgunaAttribute(string accion, params string[] pantallas) : Attribute, IAsyncAuthorizationFilter
+{
+    public string Accion { get; } = accion;
+    public IReadOnlyList<string> Pantallas { get; } = pantallas;
+
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
+    {
+        var sesion = SesionActual.De(context.HttpContext);
+        if (sesion is null) return;
+
+        if (sesion.DebeCambiarContrasena)
+        {
+            context.Result = Prohibido(Seguridad.MsgDebeCambiarContrasena);
+            return;
+        }
+
+        var permisos = context.HttpContext.RequestServices.GetRequiredService<IPermisoService>();
+        foreach (var pantalla in Pantallas)
+            if (await permisos.TieneAsync(sesion.RolId, pantalla, Accion))
+                return;
+        context.Result = Prohibido(Seguridad.MsgSinPermiso);
+    }
+
+    private static ObjectResult Prohibido(string mensaje) =>
+        new(ApiResponse.Fail(mensaje)) { StatusCode = StatusCodes.Status403Forbidden };
+}
+
+/// <summary>
 /// Endpoint para cualquier usuario autenticado, sin permiso de pantalla (su sesión, su menú,
 /// la fecha, el cambio de su contraseña). Lo exige la prueba que recorre los endpoints.
 /// </summary>

@@ -9,6 +9,24 @@ namespace Consultorio.Api.Controllers;
 // CLI-01 a CLI-05. Las impresiones (IMP-01 a IMP-03) usan IMPRIMIR de su pantalla de origen, se
 // piden con POST (cada una queda en la bitácora) y devuelven solo datos clínicos, sin montos.
 
+/// <summary>
+/// Paciente del expediente: búsqueda y datos del encabezado, con VER en PAC-01 o en cualquier
+/// pantalla CLI (revisión de la 4B). Solo lectura; crear y editar siguen en PAC-01.
+/// </summary>
+[Route("api/cli/pacientes")]
+public sealed class ExpedientePacientesController(IPacientesService servicio) : ConsultorioControllerBase
+{
+    [HttpGet]
+    [PermisoEnAlguna(Acciones.Ver, "PAC-01", "CLI-01", "CLI-02", "CLI-03", "CLI-04", "CLI-05")]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteDto>>>> Listar([FromQuery] string? texto) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(texto)));
+
+    [HttpGet("{id:int}")]
+    [PermisoEnAlguna(Acciones.Ver, "PAC-01", "CLI-01", "CLI-02", "CLI-03", "CLI-04", "CLI-05")]
+    public async Task<ActionResult<ApiResponse<PacienteDto>>> Obtener(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ObtenerAsync(id)));
+}
+
 /// <summary>CLI-01 Antecedentes.</summary>
 [Route("api/cli/antecedentes")]
 public sealed class AntecedentesController(IAntecedentesService servicio) : ConsultorioControllerBase
