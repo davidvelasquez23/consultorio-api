@@ -1,0 +1,6 @@
+{
+  "_ayuda": "Copiar como conexion.local.json (ignorado por Git). Lo usan solo la API en local y las pruebas. Formato Npgsql: Host=...;Port=5432;Database=...;Username=...;Password=...;SSL Mode=Require",
+  "ConnectionStrings": {
+    "Consultorio": ""
+  }
+}

@@ -64,15 +64,21 @@ Búsqueda sin tildes: extensiones `unaccent` y `pg_trgm` (ambas *trusted*, insta
 
 ### Flujo (regla fija: todo con el MCP, sin migrador)
 
-1. Escribir `db/migrations/V<NNN>__<descripcion>.sql`.
+1. Escribir `db/migrations/V<NNN>__<descripcion>.sql`, **sin** `BEGIN`/`COMMIT`/`ROLLBACK`.
 2. Commit.
-3. Consultar con el MCP `public.schema_migrations` para confirmar que esa versión no está aplicada y que la anterior sí.
-4. Aplicar el contenido del archivo con el MCP, dentro de una transacción (`BEGIN … COMMIT`, o una sola llamada si el servidor MCP ya envuelve en transacción).
-5. Registrar con el MCP la fila en `public.schema_migrations`.
-6. Verificar con el MCP en el catálogo (`information_schema`, `pg_proc`, `pg_indexes`…) que los objetos existen.
-7. Actualizar §9 y §10 de este documento.
+3. Herramienta MCP `aplicar_migracion` con el nombre del archivo. En **una sola transacción**:
+   - toma un advisory lock;
+   - comprueba que esa versión no está aplicada y que la anterior sí;
+   - ejecuta el contenido **tal como está en HEAD**;
+   - inserta la fila en `public.schema_migrations`.
+   
+   Si algo falla, no queda nada aplicado. Rechaza archivos sin commit o con cambios pendientes.
+4. Verificar con la herramienta `query` en el catálogo (`information_schema`, `pg_proc`, `pg_indexes`…) que los objetos existen.
+5. Actualizar §9 y §10 de este documento.
 
-El **checksum** es el SHA-256 del contenido **confirmado en Git** (`git show HEAD:db/migrations/V001__….sql | sha256sum`), para que no cambie con la conversión de fin de línea de Windows. Calcularlo así solo lee el archivo; no toca la base.
+El **checksum** es el SHA-256 de los bytes del archivo **en HEAD** (lo que devuelve `git show HEAD:<ruta>`), así no cambia con la conversión de fin de línea de Windows. Lo calcula la herramienta.
+
+Todo pasa por el **candado** del MCP: `DROP`, `ALTER … DROP`, `TRUNCATE`, y `DELETE`/`UPDATE` sin `WHERE` solo se ejecutan si el archivo o la sentencia llevan `/* autorizado */`, que se agrega únicamente con autorización explícita del usuario.
 
 ### Tabla de control
 
@@ -85,7 +91,7 @@ CREATE TABLE public.schema_migrations (
 );
 ```
 
-`V001` crea esta tabla y se registra a sí misma al final.
+`V001` crea esta tabla. La herramienta registra la propia `V001` al terminar, dentro de la misma transacción. Ninguna migración inserta su fila por su cuenta.
 
 ## 5. Hora de Honduras
 
@@ -181,7 +187,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 
 ### Estado al cierre de la Fase 0 (antes de la primera migración)
 
-Objetos creados antes de este plan con `database/aplicar.mjs`, **sin tabla de control** y con nombres PascalCase sin comillas (PostgreSQL los guardó en minúsculas). No siguen las convenciones de este documento. Decisión D1 (autorizada): se eliminan en la Fase 1 con `db/scripts/001_limpieza_objetos_previos.sql`, ejecutado con el MCP tras un OK explícito.
+Objetos creados antes de este plan con `database/aplicar.mjs`, **sin tabla de control** y con nombres PascalCase sin comillas (PostgreSQL los guardó en minúsculas). No siguen las convenciones de este documento. Decisión D1 (autorizada): se eliminan en la Fase 1 con `db/scripts/001__limpieza_objetos_previos.sql`, ejecutado con `ejecutar_script` del MCP tras un OK explícito.
 
 | Objeto | Filas |
 |---|---|

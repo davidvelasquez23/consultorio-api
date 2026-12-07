@@ -50,23 +50,45 @@ existió una versión en SQL Server en este repo.
 
 - Se trabaja **directamente** sobre PostgreSQL en Render, base `clinica_kw1m`, accesible por el MCP. Es un servicio de producción, pero el sistema aún no está en uso, así que se construye ahí.
 - Al iniciar cada sesión, confirmar con el MCP que la conexión es a `clinica_kw1m`.
-- **Flujo de migraciones (sin migrador):**
-  1. Todo objeto (esquemas, tablas, funciones, índices, seeds) se escribe **primero** como migración versionada en `db/migrations/` (`V001__descripcion.sql`, `V002__...`).
-  2. Se hace commit de la migración.
-  3. Se aplica en la base **con el MCP**.
-  4. Se registra **con el MCP** en `public.schema_migrations` (versión, nombre, checksum SHA-256 del archivo, fecha).
-  5. Se verifica **con el MCP** que los objetos existen (catálogo de PostgreSQL).
-  6. Se actualiza `docs/database.md`.
-  - Antes de aplicar, consultar `public.schema_migrations` para no aplicar dos veces la misma versión. Una migración aplicada nunca se edita: una corrección es una migración nueva. La base siempre se puede reconstruir desde Git.
-- Scripts que no son migraciones (por ejemplo, limpiezas autorizadas) van en `db/scripts/` y también se ejecutan con el MCP.
+
+### El MCP (servidor propio)
+
+- `mcp/postgres.mjs`: servidor MCP propio, hecho con `@modelcontextprotocol/sdk` y `pg`, que son dependencias locales del `package.json` del backend. No se usan paquetes MCP de terceros. Lo lanza `.mcp.json`; el del frontend apunta al mismo archivo.
+- Toma su URL de `DATABASE_URL` en el `.env` del backend. Esa es la configuración del MCP: el agente no abre el `.env` ni lo usa para nada más. Nunca muestra la URL ni sus partes.
+- Herramientas:
+  - `query`: lectura y escritura. Varias sentencias sin parámetros corren en una sola transacción implícita.
+  - `aplicar_migracion`: ejecuta un archivo de `db/migrations/` **tal como está en el commit** (HEAD), todo o nada, y lo registra en `public.schema_migrations` en la misma transacción. Rechaza archivos sin commit o con cambios pendientes, versiones ya aplicadas, saltos de versión y archivos con `BEGIN`/`COMMIT` propios.
+  - `ejecutar_script`: igual para `db/scripts/`, sin registro en `schema_migrations`.
+- **Candado** (`mcp/candado.mjs`): las tres herramientas rechazan `DROP` (incluido `ALTER … DROP`), `TRUNCATE`, y `DELETE` o `UPDATE` sin `WHERE`, salvo que el texto lleve el comentario `/* autorizado */`. **El agente solo agrega `/* autorizado */` cuando el usuario lo autoriza explícitamente para esa sentencia o ese archivo.**
+- Si se cambia `mcp/`, hay que recargar VS Code para que el MCP se reinicie.
+
+### Flujo de migraciones (sin migrador)
+
+1. Todo objeto (esquemas, tablas, funciones, índices, seeds) se escribe **primero** como migración versionada en `db/migrations/` (`V001__descripcion.sql`, `V002__...`), sin `BEGIN`/`COMMIT`.
+2. Se hace commit de la migración.
+3. Se aplica **con el MCP** (`aplicar_migracion`). En la misma transacción se registra en `public.schema_migrations`: versión, nombre, checksum SHA-256 del archivo confirmado y fecha.
+4. Se verifica **con el MCP** (`query` sobre el catálogo de PostgreSQL) que los objetos existen.
+5. Se actualiza `docs/database.md`.
+
+- Una migración aplicada nunca se edita: una corrección es una migración nueva. La base siempre se puede reconstruir desde Git.
+- Scripts que no son migraciones (por ejemplo, limpiezas autorizadas) van en `db/scripts/NNN__descripcion.sql` y se ejecutan con `ejecutar_script`.
+
+### Reglas
+
 - Durante la construcción se pueden crear y alterar objetos libremente.
 - Prohibido sin mi autorización explícita: `DROP` de esquemas o tablas con datos, `TRUNCATE` y `DELETE` masivo.
-- Las pruebas automáticas que escriban en la base usan transacciones con rollback. Los datos de prueba que queden se marcan y se limpian antes de la puesta en producción (Fase 10).
-- Nunca imprimir credenciales ni cadenas de conexión. En Render, la conexión de la API sale de las variables de entorno del servicio. La conexión de la API y de las pruebas en local está pendiente de decidir (D4 en `docs/progreso.md`).
+- Las pruebas automáticas que escriban en la base usan transacciones con rollback, también las de concurrencia. Los datos de prueba que queden se marcan y se limpian antes de la puesta en producción (Fase 10).
+- Nunca imprimir credenciales ni cadenas de conexión.
+
+### Conexión de la API y de las pruebas (excepción acotada a la regla fija)
+
+- En Render, la API toma la conexión de las variables de entorno del servicio.
+- En local, **solo el proceso de la API y el de las pruebas** leen `conexion.local.json`, en la raíz del backend. Ese archivo está ignorado por Git, lo crea y lo mantiene el usuario, y su plantilla sin valores es `conexion.local.example.json`.
+- **El agente nunca abre, lee, imprime ni edita `conexion.local.json`**, y no lo usa para trabajar con la base. Eso sigue siendo solo con el MCP.
 
 ## Git
 
 - Rama de trabajo: `dav_cambios` en ambos repos. Nunca commit ni push a `main`.
 - Commits separados por repo y por paso lógico. Si un cambio toca ambos repos, usar el mismo prefijo: `fase<N>(<pantalla>): ...`.
 - **No hacer push** salvo que yo lo pida (Render despliega automáticamente desde `main`).
-- Nunca subir `.env`, `.mcp.json` con credenciales, `appsettings.*.json` con secretos ni `.claude/settings.local.json`.
+- Nunca subir `.env`, `conexion.local.json`, `.mcp.json` con credenciales, `appsettings.*.json` con secretos ni `.claude/settings.local.json`.

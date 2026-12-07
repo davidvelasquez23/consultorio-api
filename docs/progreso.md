@@ -67,12 +67,12 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
 |---|---|
 | Orden de fases | El de la especificación (§1) |
 | Base | Se empieza desde cero |
-| D1 | **Autorizado.** Script `db/scripts/001_limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*`. Se ejecuta con el MCP en la Fase 1, **con OK explícito del usuario** en esa sesión |
+| D1 | **Autorizado.** Script `db/scripts/001__limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*`. Se ejecuta con el MCP en la Fase 1, **con OK explícito del usuario** en esa sesión |
 | D2 | **Sin migrador.** Migración en `db/migrations/` → commit → aplicar con el MCP → registrar en `public.schema_migrations` (versión, nombre, checksum, fecha) con el MCP → verificar los objetos con el MCP. Flujo en `CLAUDE.md` y `docs/database.md` §4 |
 | D3 | Se decide en la Fase 4 (preferencia: Cloudflare R2) |
-| D4 | xUnit v3 + `WebApplicationFactory`. Falta decidir cómo se conecta (ver abajo) |
+| D4 | xUnit v3 + `WebApplicationFactory`. **Opción A aprobada:** `conexion.local.json` en la raíz del backend, ignorado por Git, solo para la API local y las pruebas; el agente nunca lo abre. Pruebas con base siempre con rollback, también las de concurrencia |
 | D5 | El usuario revisa los planes en Render |
-| D6 | Admin inicial creado con el MCP en un seed, con contraseña temporal entregada al usuario en la conversación (nunca en Git) y cambio obligatorio en el primer ingreso |
+| D6 | Admin inicial en un seed versionado aplicado con el MCP. El seed lleva **solo el hash BCrypt**; la contraseña temporal se entrega únicamente en la conversación. Cambio obligatorio en el primer ingreso |
 | D7 | El bloqueo por mes cerrado aplica a `fac`, caja, `inv` y `egr`; no a lo clínico (`pac`, `cli`) |
 | D8 | `timestamp(0)` en hora local de Honduras con `cfg.fn_ahora()` |
 | D9 | JavaScript, React Router 7, CSS propio, sesión en `sessionStorage` |
@@ -86,30 +86,30 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
 
 ---
 
-## Pendiente antes de la Fase 1
+## Fase 0 · Segunda ronda de decisiones (2026-12-06)
 
-### MCP con escritura
-Lo cambia el usuario (ver arriba). Sin eso no se puede aplicar `V001`.
+### MCP propio (decisión 1)
+- `mcp/postgres.mjs` se reescribió como **servidor MCP propio** con `@modelcontextprotocol/sdk` 1.32, `pg` 8.23 y `zod` 4.6, instalados como dependencias locales del `package.json` del backend. No usa paquetes MCP de terceros ni `npx`.
+- Sigue tomando la URL de `DATABASE_URL` en el `.env` del backend, como antes. Nunca la muestra: los mensajes de error ocultan la URL, el usuario, la contraseña y el host.
+- Herramientas: `query` (lectura y escritura), `aplicar_migracion` (archivo de `db/migrations/` en HEAD, todo o nada, con registro en `schema_migrations` en la misma transacción) y `ejecutar_script` (archivo de `db/scripts/` en HEAD, todo o nada).
+- Candado en `mcp/candado.mjs`: rechaza `DROP` (incluido `ALTER … DROP`), `TRUNCATE`, y `DELETE`/`UPDATE` sin `WHERE`, salvo con `/* autorizado */`. Ignora comentarios, literales de texto e identificadores entre comillas, y no confunde `ON DELETE`, `ON UPDATE`, `FOR UPDATE`, `DO UPDATE SET` ni triggers `BEFORE UPDATE`.
+- Se eliminaron `database/aplicar.mjs` y el script `db:aplicar`. El único camino a la base es el MCP.
+- Verificado **sin conectarse a la base**:
+  - `node --check`;
+  - 27 casos del candado sin fallos;
+  - arranque por protocolo MCP con una URL ficticia (`127.0.0.1`): lista las 3 herramientas, el candado bloquea, rechaza archivos sin commit y nombres con rutas, y el error de conexión sale sin datos de la URL.
+- **Pendiente:** el usuario recarga VS Code y se prueba el MCP nuevo contra `clinica_kw1m`. Hasta entonces sigue corriendo el servidor viejo, que es de solo lectura.
 
-### D4 · Cómo corren la API y las pruebas de integración
-Con la regla fija, yo no me conecto a la base fuera del MCP. Pero la API, cuando corre en local o dentro de `WebApplicationFactory`, necesita su propia conexión, y el MCP no le sirve a un proceso .NET.
+### D4 (decisión 2)
+- Opción A aprobada. Se agregó `conexion.local.json` al `.gitignore` y se creó `conexion.local.example.json` sin valores. `CLAUDE.md` documenta la excepción acotada.
 
-**Opción A (recomendada): un archivo de conexión local del proyecto, solo para el proceso de la API y de las pruebas.**
-- El usuario crea `backend/conexion.local.json` (ignorado por Git, dentro del repo, nada global). Yo no lo abro, no lo imprimo ni lo uso para trabajar con la base: eso sigue siendo solo con el MCP.
-- La API en local y el proyecto de pruebas leen la conexión de ese archivo. En Render, de las variables del servicio.
-- Pruebas:
-  - unitarias y HTTP sin base, con repositorios falsos;
-  - de integración contra `clinica_kw1m`, cada una **en transacción con rollback**, sin dejar datos;
-  - **de concurrencia también con rollback**, usando dos conexiones. Ejemplo: A emite y retiene el bloqueo del CAI; se comprueba que B espera; A hace rollback; B obtiene el mismo número, es decir, sin hueco; B hace rollback.
-- Si el archivo no existe, las pruebas de base se marcan como omitidas y el resto corre.
-- Hace falta que el usuario apruebe esta **excepción acotada** a la regla fija: el proceso de la API y de las pruebas se conecta por su archivo; el agente no.
+### D6 (decisión 3)
+- Hash BCrypt de la contraseña temporal en el seed versionado; la contraseña en texto solo en la conversación (Fase 1).
 
-**Opción B: sin ninguna excepción.**
-- .NET solo con pruebas unitarias y HTTP sin base.
-- Las reglas de la base se prueban con scripts `db/tests/*.sql` que ejecuto con el MCP dentro de un bloque `DO` que termina en `RAISE`, lo que fuerza el rollback.
-- Desventajas:
-  - las pruebas de concurrencia que exige la especificación (§12.1.6) no se pueden automatizar, porque el MCP usa una sola sesión;
-  - la API no se puede correr en local contra la base, solo en Render.
-
-### Detalle de D6 a confirmar en la Fase 1
-El hash BCrypt de la contraseña temporal se genera localmente, sin conectarse a la base, y va en el seed `V00N`. La contraseña en texto se entrega solo en la conversación. La alternativa es que el seed se ejecute con el MCP pero no quede en Git. Eso rompe "la base se reconstruye desde Git", así que no la recomiendo.
+### Pendiente para iniciar la Fase 1
+1. Recargar VS Code y probar el MCP nuevo:
+   - conexión a `clinica_kw1m`;
+   - una escritura de prueba, con rollback;
+   - que el candado bloquea en real.
+2. Crear `conexion.local.json` (usuario) antes de las pruebas de integración de la Fase 1.
+3. OK explícito para ejecutar `db/scripts/001__limpieza_objetos_previos.sql` (D1).

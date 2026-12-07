@@ -80,11 +80,13 @@
 - `V002__seg_login.sql`: `seg.rol`, `seg.usuario`, `seg.bitacora` en `snake_case`; funciones `seg.fn_login_obtener_usuario`, `seg.fn_login_registrar_exito`, `seg.fn_login_registrar_fallo` (contador, bloqueo de 15 min), `seg.fn_bitacora_registrar`.
 - `V003__cfg_consultorio_minimo.sql`: `cfg.consultorio` (nombre y logo de login, el resto de campos llega en la Fase 3) para que SEG-01 muestre nombre y logo.
 - Seeds: roles iniciales (Administrador de sistema, Médico, Recepción, Cajero); administrador inicial con contraseña temporal entregada solo en la conversación (nunca en Git) y `debe_cambiar_contrasena = true` (D6).
-- **Antes de `V001`:** script `db/scripts/001_limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*` (D1, autorizado). Se ejecuta con el MCP solo después de un OK explícito en la sesión de la Fase 1.
+- **Antes de `V001`:** script `db/scripts/001__limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*` (D1, autorizado). Se ejecuta con el MCP solo después de un OK explícito en la sesión de la Fase 1.
 - Todo se aplica, registra y verifica con el MCP.
 
 ### Backend
-- Estructura `backend/Consultorio.Api` + `backend/Consultorio.Tests` (xUnit v3 + `WebApplicationFactory`). La conexión local de la API y de las pruebas sigue la decisión D4.
+- Estructura `backend/Consultorio.Api` + `backend/Consultorio.Tests` (xUnit v3 + `WebApplicationFactory`).
+- Conexión: en Render, de las variables del servicio; en local, de `conexion.local.json` (raíz del backend, ignorado por Git), solo para la API y las pruebas. Se retira `EnvLocal` (que hoy carga `.env`).
+- Pruebas que tocan la base: siempre con rollback, también las de concurrencia (dos conexiones). Si no existe `conexion.local.json`, se omiten y las demás corren.
 - Middleware de errores: traduce SQLSTATE `510xx–518xx` a la respuesta uniforme; 409 para confirmaciones, 423 para bloqueo; genérico para todo lo demás (sin detalles de la base). Log sin datos clínicos.
 - `TimeProvider` con zona IANA `America/Tegucigalpa`.
 - JWT con `VersionSesion`; en cada petición se verifica usuario y rol activos y la versión de sesión.
