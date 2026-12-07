@@ -24,7 +24,7 @@ registra en `docs/progreso.md`.
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 4C | Varias sucursales (CFG-06), operando con una (ver la sección 4.10) | Pendiente |
-| 5 | Inventario (INV-01 a INV-06) | Pendiente |
+| 5 | Inventario (INV-01 a INV-05): 5A y 5B | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
@@ -55,7 +55,7 @@ insumos y constancia queda ligado a él.
   5                       Expediente clínico e    CLI-01 a CLI-05, IMP-01
                           impresiones             a IMP-04
 
-  6                       Inventario              INV-01 a INV-06
+  6                       Inventario              INV-01 a INV-05
 
   7                       Facturación y caja      FAC-01 a FAC-05
 
@@ -458,22 +458,29 @@ el contenido borrado.
   INV-05                  Alertas                 Artículos bajo mínimo o
                                                   agotados, también en el
                                                   dashboard
-
-  INV-06                  Traspasos               Envía cantidades de
-                                                  una sucursal a otra,
-                                                  sin egreso ni cambio
-                                                  de costo (4.10)
   -----------------------------------------------------------------------
 
 Reglas: - Todo cambio de existencia es un movimiento inmutable ligado a
 su origen: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`,
-`DEV_ANULACION`, `TRASPASO_SALIDA` o `TRASPASO_ENTRADA`. - La existencia
-es por sucursal y el costo promedio es global (sección 4.10). - El costo es promedio ponderado: lo recalcula la
+o `DEV_ANULACION`. - La existencia es por sucursal y el costo promedio
+es global (sección 4.10). - Las cantidades son enteras. - Solo entran
+al inventario (compras y ajustes) los artículos activos con control de
+inventario. La existencia mínima del artículo es la misma en todas las
+sucursales. - **No hay traspasos entre sucursales** (quedan para una
+versión futura, sección 8): si se mueve mercadería de una a otra, se
+registra un ajuste que resta en la de origen y otro que suma en la de
+destino, con el motivo "Movimiento entre sucursales". - **Ajustes
+(INV-03):** fecha de hoy (no se edita), número propio en una sola serie
+para todas las sucursales y sin huecos, motivo de una lista fija
+(Inventario inicial, Conteo físico, Merma o vencimiento, Movimiento
+entre sucursales, Otro) y observación libre; cada línea suma o resta y
+se valora al costo promedio del artículo. - El costo es promedio ponderado: lo recalcula la
 compra y no lo cambian ni el ajuste ni el consumo. - El costo 0 se
 permite para las muestras médicas, y en ese caso no hay egreso. - Anular
 una compra exige existencia suficiente. - Ningún ajuste deja la
 existencia en negativo. - El inventario inicial se carga con un ajuste
-"Inventario inicial".
+"Inventario inicial": solo suma, solo para artículos sin movimientos en
+esa sucursal, al costo promedio actual del artículo.
 
 ### 4.7 Facturación y caja
 
@@ -654,7 +661,7 @@ filtros); solo existe la pantalla CFG-06 para quien tenga su permiso.
 | Costo promedio | **Global**, en el artículo, como hasta ahora (por confirmar con el contador) |
 | Pacientes y expediente clínico | Compartidos: un expediente por paciente. La atención guarda la sucursal donde se hizo |
 | Agenda | Por sucursal. Los médicos atienden en varias; el cruce de citas de un médico o de un paciente es global |
-| Inventario (existencias, movimientos, compras, ajustes, consumo) | **Por sucursal.** Traspasos entre sucursales (INV-06): solo mueven cantidades, sin egreso ni cambio de costo |
+| Inventario (existencias, movimientos, compras, ajustes, consumo) | **Por sucursal.** Sin traspasos (versión futura): la mercadería que se mueve entre sucursales se registra con un ajuste que resta en una y otro que suma en la otra |
 | Facturación | Por sucursal, con el CAI de la sucursal activa; **se anula solo desde la sucursal que emitió** |
 | Caja | Por sucursal; **una caja abierta por usuario en total** |
 | Egresos | Por sucursal |
@@ -761,8 +768,8 @@ bloqueos transaccionales PostgreSQL para que una operación concurrente
 no quede confirmada después del cierre. No depender solo de validaciones
 en React o en el backend. - **Orden global de bloqueos:** toda operación
 toma sus bloqueos siempre en este orden (cierre de mes → sucursal → sesión de caja →
-tipo de documento → CAI → documento → salida de caja → compra o consumo →
-artículos → egreso), para evitar deadlocks.
+tipo de documento → CAI → documento → salida de caja → compra, consumo o
+ajuste → artículos → egreso), para evitar deadlocks.
 
 ## 7. Decisiones principales
 
@@ -816,6 +823,9 @@ artículos → egreso), para evitar deadlocks.
 -   **Catálogo CIE-10:** falta una fuente en español con licencia que
     permita usarlo. Hoy el diagnóstico es texto libre.
 -   **Lotes y fechas de vencimiento:** cambian el núcleo del inventario.
+-   **Traspasos entre sucursales** (antes INV-06, quitado en la Fase 5):
+    mientras tanto se usan dos ajustes, uno que resta en la sucursal de
+    origen y otro que suma en la de destino.
 
 ## 9. Pendientes con el contador
 
@@ -838,6 +848,19 @@ artículos → egreso), para evitar deadlocks.
     cambia algo en REP-04.
 11. Confirmar el costo promedio **global** (uno por artículo para toda
     la empresa) aunque la existencia sea por sucursal.
+12. **Compras (Fase 5B): decisiones provisionales del usuario,
+    pendientes de confirmar:**
+    -   la fecha de la compra es la de la factura del proveedor (pasada
+        o de hoy, nunca futura, en un mes abierto), y el egreso toma
+        esa misma fecha;
+    -   el costo de la línea incluye el ISV pagado (lo que realmente se
+        pagó);
+    -   el proveedor y el número de factura son obligatorios, y el par
+        no se repite en otra compra vigente;
+    -   al anular una compra, el costo promedio **no** se revierte;
+    -   si la existencia total está en 0 o en negativo, el costo nuevo
+        es el de la compra; las muestras con costo 0 sí entran al
+        promedio.
 
 ## 10. Puesta en producción en Render
 

@@ -215,8 +215,8 @@ public sealed class SeguridadBaseTests
     {
         await using var db = await DbPrueba.AbrirAsync();
         var rol = await db.CrearRolAsync();
-        // SEG-06 habilitada con VER; SEG-02 sin VER; INV-01 con VER pero aún no habilitada (Fase 5)
-        await db.DarPermisosAsync(rol, ("SEG-06", "VER"), ("SEG-02", "CREAR"), ("INV-01", "VER"));
+        // SEG-06 habilitada con VER; SEG-02 sin VER; CFG-05 con VER pero aún no habilitada (Fase 9)
+        await db.DarPermisosAsync(rol, ("SEG-06", "VER"), ("SEG-02", "CREAR"), ("CFG-05", "VER"));
 
         var menu = await db.QueryAsync<string>("SELECT pantalla_codigo FROM seg.fn_menu(@rol)", new { rol });
 

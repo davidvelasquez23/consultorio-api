@@ -268,37 +268,64 @@ Diseño aprobado el 2026-12-07 (especificación §4.10). Mientras haya una sola 
 
 ---
 
-## Fase 5 · Inventario (INV-01 a INV-06)
+## Fase 5 · Inventario (INV-01 a INV-05), en dos partes
 
-### Base de datos
-- `inv.existencia` (por artículo: cantidad **entera** y costo promedio; todas las cantidades de inventario, compras, ajustes, consumos y líneas de artículos son enteras), `inv.movimiento` (inmutable: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`, con tabla y id de origen), `inv.compra` + `inv.compra_linea`, `inv.ajuste` + `inv.ajuste_linea` (número propio).
-- `egr.egreso` (estructura base, origen `MANUAL`/`COMPRA`/`CONSUMO`) para que la compra genere su egreso en la categoría de sistema "Compras de insumos".
-- Funciones: `inv.fn_compra_registrar`, `inv.fn_compra_anular`, `inv.fn_ajuste_registrar`, `inv.fn_movimiento_aplicar` (recalcula costo promedio solo en compra), respetando el orden global de bloqueos y el período abierto.
-- **Requisitos de la Fase 3B:**
-  - El costo promedio ya existe en `cat.articulo.costo_promedio` (`numeric(18,6)`, V013): la compra lo recalcula ahí, después de bloquear `inv.existencia` del artículo (nivel 8 del orden de bloqueos). `inv.existencia` lleva solo la cantidad, salvo que en esta fase se decida mover el costo, con su migración.
-  - Reemplazar `cat.fn_articulo_tiene_movimientos(p_articulo_id)` (V013 la deja devolviendo `false`) con `CREATE OR REPLACE` para que consulte `inv.movimiento`. De ella depende que MNT-03 bloquee la edición del costo y del control de inventario (51214).
+Decisión del usuario (2026-12-07): **no hay traspasos entre sucursales** (INV-06 se quitó; quedan para una versión futura). La mercadería que se mueve entre sucursales se registra con un ajuste que resta en una y otro que suma en la otra (motivo "Movimiento entre sucursales").
 
-- **Requisitos de la Fase 4C (sucursales):**
-  - `inv.existencia` por (artículo, sucursal); movimientos, compras y ajustes con `sucursal_id` de la sesión y `cfg.fn_sucursal_verificar_activa` (nivel 2 del orden de bloqueos). El bloqueo de artículos es por (artículo, sucursal), en orden de id.
-  - **Costo promedio global** en `cat.articulo.costo_promedio` (confirmar con el contador): la compra lo recalcula con la existencia total de la empresa.
-  - **INV-06 Traspasos:** sucursal de origen = la de la sesión, destino otra activa. Movimientos `TRASPASO_SALIDA` y `TRASPASO_ENTRADA` en la misma transacción, sin egreso y sin recalcular el costo; no deja la existencia de origen en negativo; número propio; respeta el mes cerrado.
-  - INV-01, INV-04 e INV-05 muestran la sucursal activa.
+Comunes a las dos partes:
+- Cantidades **enteras**. Existencia por (artículo, sucursal) en `inv.existencia`; **costo promedio global** en `cat.articulo.costo_promedio` (pendiente de confirmar con el contador).
+- `inv.movimiento` inmutable (`COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`), con sucursal, origen (tabla e id), cantidad con signo, costo unitario del momento y existencia resultante.
+- Orden de bloqueos: mes abierto (1) → sucursal (2) → correlativo de ajustes o compra (8) → artículos `FOR SHARE` y existencias `FOR UPDATE`, por `articulo_id` (9) → egreso (10).
+- Solo entran al inventario los artículos **activos con control de inventario**. La existencia mínima es la misma en todas las sucursales.
 
-### Backend y frontend
-- Endpoints `/api/inv/existencias`, `/compras`, `/ajustes`, `/kardex`, `/alertas`, `/traspasos`.
-- INV-01 a INV-05; impresión de ajustes y del kárdex.
+### Fase 5A · Movimientos, ajustes, kárdex y alertas (INV-01, INV-03, INV-04, INV-05)
 
-### Reglas cubiertas y pruebas
+**Base de datos**
+- `inv.existencia`, `inv.movimiento`, `inv.ajuste` + `inv.ajuste_linea`, correlativo de ajustes (una sola serie, sin huecos).
+- `inv.fn_existencias_bloquear` y `inv.fn_movimiento_aplicar` (las reutilizan las fases 5B, 6 y 7).
+- `inv.fn_ajuste_registrar`: fecha de hoy; motivo de una lista fija (Inventario inicial, Conteo físico, Merma o vencimiento, Movimiento entre sucursales, Otro) y observación libre; cada línea suma o resta, valorada al costo promedio; ninguna línea que resta deja la existencia en negativo. **Inventario inicial:** solo suma y solo artículos sin movimientos en esa sucursal.
+- Existencias (INV-01), alertas (INV-05), kárdex (INV-04) e impresiones de ajuste y kárdex.
+- `cat.fn_articulo_tiene_movimientos` consulta `inv.movimiento` (MNT-03, 51214).
+
+**Backend y frontend**
+- `/api/inv/existencias`, `/api/inv/alertas`, `/api/inv/ajustes`, `/api/inv/kardex` (con impresiones).
+- INV-01, INV-03 (con impresión), INV-04 (con impresión) e INV-05, siempre de la sucursal de la sesión.
+
+**Reglas y pruebas**
 | Regla | Prueba |
 |---|---|
 | Todo cambio de existencia es un movimiento inmutable con su origen | Integración |
-| Con un movimiento, MNT-03 ya no edita el costo ni el control de inventario (51214) y `tieneMovimientos` sale en `true` | Integración (con un movimiento real) |
-| Costo promedio ponderado: lo recalcula la compra, no el ajuste ni el consumo | Unitaria de cálculo + integración |
-| Costo 0 permitido (muestras) y sin egreso | Integración |
+| Con un movimiento, MNT-03 no edita el costo ni el control (51214) y `tieneMovimientos` es `true` | Integración |
+| El ajuste no cambia el costo | Integración |
+| Ningún ajuste que resta deja la existencia en negativo | Integración |
+| Inventario inicial: solo suma y solo sin movimientos en la sucursal | Integración |
+| Solo artículos activos con control de inventario | Integración |
+| Número sin huecos en una sola serie | Integración |
+| Respeta el mes cerrado y la sucursal inactiva | Integración |
+| Existencia por sucursal | Integración |
+| Concurrencia | Dos ajustes que restan el mismo artículo; artículos en orden cruzado sin deadlock |
+
+### Fase 5B · Compras (INV-02)
+
+Decisiones **provisionales** del usuario, pendientes de confirmar con el contador (especificación §9, punto 12):
+- Fecha de la compra = fecha de la factura del proveedor (pasada o de hoy, nunca futura, en un mes abierto); el egreso toma esa fecha.
+- El costo de la línea incluye el ISV pagado.
+- Proveedor y número de factura obligatorios; el par no se repite en otra compra vigente.
+- Al anular una compra, el costo promedio **no** se revierte.
+- Si la existencia total de la empresa está en 0 o en negativo, el costo nuevo es el de la compra; las muestras con costo 0 sí entran al promedio.
+
+**Base de datos**
+- `inv.compra` + `inv.compra_linea`; `egr.egreso` (estructura base, origen `MANUAL`/`COMPRA`/`CONSUMO`) en la categoría de sistema "Compras de insumos". Costo 0: sin egreso.
+- `inv.fn_compra_registrar` (recalcula el costo promedio global con la existencia total), `inv.fn_compra_anular` (exige existencia suficiente en la sucursal y anula el egreso).
+
+**Reglas y pruebas**
+| Regla | Prueba |
+|---|---|
+| Costo promedio ponderado global | Unitaria de cálculo + integración |
+| Costo 0 permitido y sin egreso | Integración |
 | Anular compra exige existencia suficiente y anula su egreso | Integración |
-| Ningún ajuste deja la existencia negativa | Integración |
-| Inventario inicial con ajuste "Inventario inicial" | Integración |
-| Respeta mes cerrado | Integración |
+| Proveedor + factura no se repiten en compras vigentes | Integración + concurrencia |
+| Respeta el mes cerrado | Integración |
 | Concurrencia | Dos compras y un ajuste simultáneos sobre el mismo artículo: existencia y costo finales correctos, sin deadlock |
 
 ---
