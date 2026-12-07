@@ -256,7 +256,8 @@ public sealed class SeguridadHttpTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
         var menu = (await (await cliente.GetConTokenAsync("/api/seg/menu", token)).JsonAsync()).GetProperty("data");
-        Assert.Equal(4, menu.EnumerateArray().Sum(m => m.GetProperty("pantallas").GetArrayLength()));
+        Assert.Equal(await db.ScalarAsync<long>("SELECT count(*) FROM seg.pantalla WHERE habilitada"),
+            menu.EnumerateArray().Sum(m => m.GetProperty("pantallas").GetArrayLength()));
     }
 
     // ---------- SEG-06 Bitácora ----------

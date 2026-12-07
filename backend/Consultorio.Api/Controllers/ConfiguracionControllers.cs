@@ -1,0 +1,116 @@
+using Consultorio.Api.Auth;
+using Consultorio.Api.Dtos;
+using Consultorio.Api.Services;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Consultorio.Api.Controllers;
+
+/// <summary>CFG-01 Datos del consultorio, logos y colores empresariales.</summary>
+[Route("api/cfg/consultorio")]
+public sealed class ConsultorioController(IConsultorioService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CFG-01";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ConsultorioDto>>> Obtener() =>
+        Ok(ApiResponse.Ok(await servicio.ObtenerAsync()));
+
+    [HttpPut]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<ConsultorioDto>>> Editar([FromBody] ConsultorioEditarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.EditarAsync(request, UsuarioId, Ip), "Datos del consultorio guardados."));
+
+    /// <summary>tipo: login | factura. Archivo en el campo "archivo" (multipart). PNG o JPEG, máximo 512 KB.</summary>
+    [HttpPut("logos/{tipo}")]
+    [Permiso(P, Acciones.Editar)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(2 * 1024 * 1024)]
+    public async Task<ActionResult<ApiResponse<ConsultorioDto>>> GuardarLogo(string tipo, IFormFile? archivo)
+    {
+        byte[] bytes = [];
+        if (archivo is not null)
+        {
+            using var ms = new MemoryStream();
+            await archivo.CopyToAsync(ms);
+            bytes = ms.ToArray();
+        }
+        return Ok(ApiResponse.Ok(await servicio.GuardarLogoAsync(tipo, bytes, UsuarioId, Ip), "Logo guardado."));
+    }
+
+    [HttpDelete("logos/{tipo}")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<ConsultorioDto>>> QuitarLogo(string tipo) =>
+        Ok(ApiResponse.Ok(await servicio.QuitarLogoAsync(tipo, UsuarioId, Ip), "Logo quitado."));
+
+    [HttpPut("colores")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<ConsultorioDto>>> GuardarColores([FromBody] ColoresRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.GuardarColoresAsync(request, UsuarioId, Ip),
+            "Colores guardados. Se aplican al recargar la página."));
+
+    [HttpPost("colores/restaurar")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<ConsultorioDto>>> RestaurarColores() =>
+        Ok(ApiResponse.Ok(await servicio.RestaurarColoresAsync(UsuarioId, Ip),
+            "Colores predeterminados restaurados. Se aplican al recargar la página."));
+}
+
+/// <summary>CFG-02 Parámetros SAR (CAI).</summary>
+[Route("api/cfg/cai")]
+public sealed class CaiController(ICaiService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CFG-02";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<CaiDto>>>> Listar() =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync()));
+
+    /// <summary>Registra un CAI nuevo: queda activo y el anterior inactivo.</summary>
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<CaiDto>>> Crear([FromBody] CaiGuardarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CrearAsync(request, UsuarioId, Ip), "CAI registrado."));
+
+    /// <summary>Corrige el CAI activo mientras no tenga facturas.</summary>
+    [HttpPut("{caiId:int}")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<CaiDto>>> Corregir(int caiId, [FromBody] CaiGuardarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CorregirAsync(caiId, request, UsuarioId, Ip), "CAI corregido."));
+}
+
+/// <summary>CFG-03 Tipos de documento.</summary>
+[Route("api/cfg/tipos-documento")]
+public sealed class TiposDocumentoController(ITiposDocumentoService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CFG-03";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<TipoDocumentoDto>>>> Listar() =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync()));
+
+    [HttpPut("{tipoDocumentoId:int}")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<TipoDocumentoDto>>> Editar(int tipoDocumentoId,
+        [FromBody] TipoDocumentoEditarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.EditarAsync(tipoDocumentoId, request, UsuarioId, Ip), "Tipo de documento guardado."));
+}
+
+/// <summary>CFG-04 Parámetros generales.</summary>
+[Route("api/cfg/parametros")]
+public sealed class ParametrosController(IParametrosService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CFG-04";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ParametroDto>>>> Listar() =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync()));
+
+    [HttpPut]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<ParametroDto>>>> Guardar([FromBody] ParametrosGuardarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.GuardarAsync(request, UsuarioId, Ip), "Parámetros guardados."));
+}

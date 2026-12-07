@@ -30,7 +30,9 @@ public sealed partial class ErrorHandlingMiddleware(RequestDelegate next, ILogge
     private static readonly Dictionary<string, string> MensajesUnicidad = new(StringComparer.Ordinal)
     {
         ["uq_usuario_nombre_usuario"] = "Ya existe un usuario con ese nombre de usuario.",
-        ["uq_rol_nombre"] = "Ya existe un rol con ese nombre."
+        ["uq_rol_nombre"] = "Ya existe un rol con ese nombre.",
+        ["uq_cai_cai"] = "Ese CAI ya está registrado.",
+        ["uq_cai_activo"] = "Otro usuario registró un CAI al mismo tiempo. Recargue la pantalla e intente de nuevo."
     };
 
     [GeneratedRegex("^51[0-8][0-9]{2}$")]
