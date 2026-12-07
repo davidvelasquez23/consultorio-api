@@ -773,3 +773,10 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 | Backend | **258 de 258 en verde, 0 omitidas** (nuevas: eliminar historial en base, HTTP y concurrencia; ELIMINAR sin caché; bitácora sin contenido; ver adjunto; IMP-02 completa) |
 | Frontend | 94 de 94; `npm run lint` y `npm run build` limpios |
 
+
+### Datos de prueba del expediente (2026-12-07, pedido del usuario)
+
+- `db/scripts/002__datos_demo_expediente.sql`, confirmado y ejecutado con el MCP. Tres pacientes inventados, con dirección "(Datos de prueba)": María Fernanda López Castillo (2337), Luis Alberto Mejía Rivera (2338) y Sofía Valentina Hernández Paz (2339). Médico: Dra. Ana Ruth (106).
+- En total, 10 antecedentes (uno no vigente), 8 atenciones fechadas de junio a noviembre de 2026 y 8 recetas, una de ellas anulada (n.º 107 a 114). No hay adjuntos, porque su archivo tendría que existir en el almacén.
+- Se insertaron con SQL directo, para poder fechar en el pasado, y por eso no hay entradas en la bitácora. Antes de producción (Fase 10) hay que decidir si se quitan; borrarlos requiere autorización.
+- Observado en la bitácora: el usuario eliminó desde la aplicación el historial de Jose Cuervo (2026-12-07 08:08, motivo "creare otro"). Fue la función nueva funcionando; mis scripts no lo tocaron.
