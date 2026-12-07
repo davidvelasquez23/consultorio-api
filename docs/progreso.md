@@ -7,8 +7,8 @@
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | En revisión |
-| 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Pendiente |
+| 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
+| 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | En revisión (faltan las pruebas con base: ver Pendientes) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Pendiente |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
@@ -113,3 +113,55 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
    - que el candado bloquea en real.
 2. Crear `conexion.local.json` (usuario) antes de las pruebas de integración de la Fase 1.
 3. OK explícito para ejecutar `db/scripts/001__limpieza_objetos_previos.sql` (D1).
+
+---
+
+## Fase 1 · 2026-12-06
+
+### MCP probado en real
+- Conexión confirmada a `clinica_kw1m` (PostgreSQL 18.7).
+- Escritura: se creó `public.prueba_mcp`, se insertó y leyó una fila.
+- Candado: rechazó el `DROP` sin marca. Con `/* autorizado */` (autorizado por el usuario solo para ese `DROP`) se borró la tabla.
+- Corrección (`3d26fbf`): el MCP devolvía `timestamp` sin zona y `date` corridos por la zona de Windows (hora de Honduras con "Z"). Ahora los devuelve como texto. **Requiere recargar VS Code.**
+
+### D1: limpieza ejecutada
+- `db/scripts/001__limpieza_objetos_previos.sql` (`dac76c6`), escrito a partir del inventario real: `seg.bitacora` (13 filas), `seg.usuario` (1), `seg.rol` (4), sus secuencias e índices, `cfg.fn_ahora()` y las cuatro `seg.usp_*`. Sin `CASCADE`.
+- Ejecutado con `ejecutar_script` (autorizado por el usuario en esta sesión). Verificado: `seg`, `cfg` y `public` sin objetos.
+
+### Colores empresariales (nueva funcionalidad del usuario)
+- Especificación §4.2 (CFG-01 y reglas) y SEG-01; plan de las Fases 1, 3, 4, 6, 8 y 9 (`1b3977b`).
+- Valores predeterminados **propuestos por el agente** (el usuario no los fijó): primario `#1F5F8B`, secundario `#2A9D8F`. Con la regla de contraste, el texto sale blanco sobre el primario y negro sobre el secundario. **Pendiente de confirmar.**
+- Texto calculado: blanco o negro, el de mayor contraste según WCAG 2.x (empate: blanco). Con esa regla siempre se alcanza al menos 4.5:1.
+
+### Base de datos
+- V001 a V004 aplicadas con `aplicar_migracion`, registradas con checksum y verificadas en el catálogo (detalle en `docs/database.md` §9).
+- `V002` falló la primera vez por el candado: tomó `BEFORE TRUNCATE` de un trigger como un `TRUNCATE`. Como no se había aplicado (todo o nada), se quitó ese trigger (`e2471fe`) y se aplicó. No se usó `/* autorizado */`.
+- Administrador inicial `admin`: la contraseña temporal se entregó solo en la conversación; en Git está solo el hash.
+- Lógica de login, sesión, bitácora inmutable, colores y hora verificada con el MCP en un bloque `DO` con `ASSERT` que termina en error a propósito (se revierte todo). Pasó completo; la base quedó igual.
+
+### Backend (`ab56872`)
+- `IDb` (Dapper, snake_case → PascalCase) sobre funciones; se retiraron `EnvLocal`, `SqlExecutor` y la carpeta `database/`.
+- Conexión: `conexion.local.json` solo en desarrollo; `DATABASE_URL` en Render. Sin clave JWT en desarrollo, la API genera una temporal; en producción exige `Jwt__Clave`.
+- Middleware: 510xx–518xx según `HINT`, 23505 por restricción, el resto 500 genérico.
+- JWT con `VersionSesion` validada en la base en cada petición; todo endpoint exige token salvo `[AllowAnonymous]`; límite de 10 logins por minuto por IP (configurable); `/health`.
+- Endpoints: `POST /api/auth/login`, `GET /api/auth/yo`, `GET /api/sistema/fecha`, `GET /api/sistema/consultorio-publico`.
+- Pruebas: `dotnet test --project backend/Consultorio.Tests` (xUnit v3 con Microsoft.Testing.Platform, `backend/global.json`).
+
+### Frontend (`5ccd9a9`)
+- Colores solo por variables CSS (`src/tema/tema.css`); una prueba recorre `src/` y falla si encuentra un color fijo.
+- Al cargar: `consultorio-publico` → aplica colores, calcula el texto, título de la pestaña; recién entonces muestra el login.
+- React Router 7 con módulos en `React.lazy`, layout (menú en primario, encabezados en secundario), `api()` (401 → login, 409 con confirmación, 423), sesión en `sessionStorage`, ESLint plano y Vitest.
+
+### Pruebas
+| Conjunto | Resultado |
+|---|---|
+| Backend sin base (hasher, middleware, reloj, JWT sin token, health, límite del login) | 18 de 18 en verde |
+| Backend con base (login, bloqueo, sesión, fecha, consultorio, bitácora, colores) | **30 omitidas: no existe `conexion.local.json`** |
+| Frontend (`npm test`): contraste, aplicación de colores, predeterminados, sin colores fijos | 9 de 9 en verde; `npm run lint` y `npm run build` limpios |
+
+### Pendientes
+1. **`conexion.local.json` no existe** en `C:\proyectos\consultorios\consultorio backend\consultorio-api\` (solo está la plantilla). Crearlo ahí, con `ConnectionStrings:Consultorio` en formato Npgsql, y correr `dotnet test --project backend/Consultorio.Tests`. La fase no se cierra hasta que las 48 pasen.
+2. Confirmar los colores predeterminados `#1F5F8B` / `#2A9D8F`.
+3. Render (lo hace el usuario): en el Static Site del frontend, regla *Rewrite* `/*` → `/index.html` (Redirects/Rewrites). Render no lee archivos `_redirects`.
+4. Recargar VS Code para que el MCP tome la corrección de fechas.
+5. Candado: no distingue `BEFORE/AFTER TRUNCATE` de un trigger. Se puede corregir en `mcp/candado.mjs` si el usuario lo aprueba.

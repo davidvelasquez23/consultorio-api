@@ -4,8 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Todavía **no hay objetos creados con
-> estas convenciones**; ver §9 para lo que existe hoy.
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 1 (migraciones V001 a V004).
 
 ## 1. Esquemas
 
@@ -185,30 +184,55 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 
 ## 9. Esquema real
 
-### Estado al cierre de la Fase 0 (antes de la primera migración)
+### Limpieza previa (Fase 1, 2026-12-06)
 
-Objetos creados antes de este plan con `database/aplicar.mjs`, **sin tabla de control** y con nombres PascalCase sin comillas (PostgreSQL los guardó en minúsculas). No siguen las convenciones de este documento. Decisión D1 (autorizada): se eliminan en la Fase 1 con `db/scripts/001__limpieza_objetos_previos.sql`, ejecutado con `ejecutar_script` del MCP tras un OK explícito.
-
-| Objeto | Filas |
-|---|---|
-| `seg.rol` | 4 (Administrador, Médico, Recepción, Cajero) |
-| `seg.usuario` | 1 (admin) |
-| `seg.bitacora` | 13 (pruebas de login) |
-| `cfg.fn_ahora()` | — |
-| `seg.usp_bitacora_registrar`, `seg.usp_usuario_obtenerparalogin`, `seg.usp_usuario_registraracceso`, `seg.usp_usuario_registrarintentofallido` | — |
-
-Extensiones instaladas: `plpgsql`. Esquema `public` vacío.
+`db/scripts/001__limpieza_objetos_previos.sql` (D1, autorizado) borró los objetos creados antes de las migraciones: `seg.rol`, `seg.usuario`, `seg.bitacora` (con sus secuencias e índices), `cfg.fn_ahora()` y las cuatro funciones `seg.usp_*`. Ejecutado con `ejecutar_script`; verificado que `seg`, `cfg` y `public` quedaron vacíos.
 
 ### Migraciones aplicadas
 
-| Versión | Descripción | Fase |
-|---|---|---|
-| — | (ninguna todavía) | — |
+| Versión | Archivo | Fase | Checksum (SHA-256, inicio) |
+|---|---|---|---|
+| 1 | `V001__control_y_esquemas.sql` | 1 | `d0c0e154…` |
+| 2 | `V002__seg_login.sql` | 1 | `4666bd81…` |
+| 3 | `V003__cfg_consultorio_minimo.sql` | 1 | `2401a71d…` |
+| 4 | `V004__seg_seed_inicial.sql` | 1 | `e4b79123…` |
+
+### `public`
+
+- `schema_migrations (version PK, nombre, checksum char(64), fecha timestamptz)`.
+- Extensiones: `plpgsql`, `unaccent`, `pg_trgm`.
+
+### `cfg`
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.fn_ahora() → timestamp(0)` | Hora local de Honduras. Única fuente de "ahora" |
+| `cfg.fn_error(p_codigo, p_mensaje, p_tipo default null)` | Lanza un error de negocio 510xx–518xx; `p_tipo` va en `HINT` (§6). Rechaza códigos fuera de rango y tipos desconocidos |
+| `cfg.consultorio` | Una sola fila (`uq_consultorio_unico` sobre `(true)`). Fase 1: `nombre`, `logo_login` + `logo_login_tipo_mime` (PNG/JPEG ≤ 512 KB), `color_primario` (`#1F5F8B`), `color_secundario` (`#2A9D8F`), auditoría. Colores `CHECK ~ '^#[0-9A-F]{6}$'` (mayúsculas). Fila inicial con nombre "Consultorio médico", que se cambia en CFG-01 (Fase 3) |
+| `cfg.fn_consultorio_obtener_publico()` | Nombre, logo de login y colores, para el login sin token |
+
+### `seg`
+
+| Objeto | Descripción |
+|---|---|
+| `seg.rol` | `nombre` único sin distinguir mayúsculas, `es_sistema`, `activo`, auditoría. Seed: Administrador (`es_sistema`), Médico, Recepción, Cajero |
+| `seg.usuario` | `nombre_usuario` único sin distinguir mayúsculas (`^[A-Za-z0-9._-]{3,50}$`), `contrasena_hash` (BCrypt), `rol_id`, `activo`, `debe_cambiar_contrasena`, `version_sesion`, `intentos_fallidos`, `bloqueado_hasta`, `fecha_ultimo_acceso`, auditoría. Seed: `admin` con contraseña temporal (solo el hash) y `debe_cambiar_contrasena = true` |
+| `seg.bitacora` | `bigint`; `fecha` = `cfg.fn_ahora()`; `usuario_id`, `pantalla_codigo`, `accion`, `entidad`, `entidad_id`, `detalle jsonb`, `direccion_ip`. Trigger `tg_bitacora_proteger`: `UPDATE` y `DELETE` → 51001 |
+| `seg.fn_bitacora_registrar(...) → bigint` | Inserta en la bitácora |
+| `seg.fn_login_obtener_usuario(p_nombre_usuario)` | Datos para el login, con el hash y `esta_bloqueado` |
+| `seg.fn_login_registrar_fallo(p_usuario_id, p_direccion_ip)` | Suma un intento (`FOR UPDATE`); al 5.º bloquea 15 minutos. Si ya está bloqueado no suma; un bloqueo vencido reinicia la cuenta. Bitácora `LOGIN_FALLIDO` y `LOGIN_BLOQUEADO` |
+| `seg.fn_login_registrar_exito(p_usuario_id, p_direccion_ip)` | Reinicia el contador y registra el acceso; si la cuenta quedó bloqueada mientras tanto → 51002. Bitácora `LOGIN` |
+| `seg.fn_sesion_validar(p_usuario_id, p_version_sesion) → boolean` | Usuario y rol activos y versión de sesión vigente. La API la llama en cada petición con token |
+| `seg.fn_usuario_obtener_actual(p_usuario_id)` | Datos del usuario de la sesión, con `es_administrador` |
+
+**Nota:** el candado del MCP toma `BEFORE TRUNCATE` (definición de trigger) como un `TRUNCATE`. Por eso la bitácora no tiene trigger contra `TRUNCATE`; lo impiden el candado y, en la Fase 10, los permisos del rol de la API.
 
 ## 10. Catálogo de códigos de error
 
-Se llena a medida que se crean. Cada código: esquema, regla, `HINT` y función que lo lanza.
+Cada código: esquema, regla, `HINT` y función que lo lanza. Los errores del login que decide la API (credenciales, inactivo) no tienen código: son `ReglaNegocioException`.
 
 | Código | HINT | Mensaje | Lanzado por |
 |---|---|---|---|
-| — | — | (ninguno todavía) | — |
+| 51001 | — (422) | La bitácora no se modifica ni se borra. | `seg.fn_bitacora_proteger` (trigger de `seg.bitacora`) |
+| 51002 | `BLOQUEADO` (423) | La cuenta está bloqueada por intentos fallidos. Intente de nuevo después de las HH:MI. | `seg.fn_login_registrar_exito` |
+| 51003 | `NO_ENCONTRADO` (404) | El usuario no existe. | `seg.fn_login_registrar_fallo`, `seg.fn_login_registrar_exito` |
