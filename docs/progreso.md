@@ -10,7 +10,7 @@
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
-| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06); 3B pendiente |
+| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06); 3B construida (2026-12-06), faltan las pruebas con base (no existe `conexion.local.json`) |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
@@ -382,3 +382,66 @@ Alcance: MNT-01 a MNT-08 y "ligar a un médico" en SEG-02.
 | F3B-6 | **Categorías de gasto:** seed solo de las dos de sistema ("Compras de insumos" y "Consumo de insumos"), que no se editan ni se desactivan. Las demás las crea el usuario |
 | F3B-7 | **Proveedor:** nombre obligatorio y único (sin importar mayúsculas ni tildes); RTN opcional, 14 dígitos, único si se llena; teléfono y contacto en texto libre |
 | F3B-8 | **Nombres únicos** en todos los catálogos, sin importar mayúsculas ni tildes, también contra los inactivos |
+
+## Fase 3B · 2026-12-06
+
+Conexión confirmada con el MCP: `clinica_kw1m`.
+
+### Base de datos (`7a6ddcc`, `627a7b4`)
+
+- V013 a V016 aplicadas con `aplicar_migracion` y verificadas con `query`:
+  - 8 tablas en `cat`, 52 funciones en `cat`, y `cfg.fn_texto_clave`, `cfg.fn_texto_contiene`, `seg.fn_usuario_medico_ligar` y `seg.fn_usuario_medico_listar`.
+  - 14 índices únicos.
+  - Datos iniciales: impuestos Exento 0, ISV 15 % e ISV 18 %; formas de pago Efectivo (`es_efectivo`), Tarjeta y Transferencia; categorías de gasto de sistema `COMPRAS` y `CONSUMO`.
+  - MNT-01 a MNT-08 habilitadas: el menú del administrador tiene 16 pantallas.
+- V013 falló la primera vez: una función `LANGUAGE sql` usaba `cat.articulo` antes de crearla. No quedó nada aplicado. Se movió la función en un commit nuevo (`627a7b4`) y se aplicó.
+- Las reglas nuevas se verificaron en la base real con el MCP, en un bloque `DO` con `ASSERT` que termina en error a propósito (se revirtió todo). Pasaron:
+  - 51203 (nombre repetido sin mayúsculas ni tildes), 51205, 51207, 51209, 51210, 51215, 51220, 51223, 51226, 51012 y 51011;
+  - el vínculo se conserva al desactivar el médico;
+  - la búsqueda por código y la bitácora.
+- Al cerrar, la base quedó sin datos de prueba: `cat` solo con los datos iniciales, ningún usuario ligado y 0 registros de MNT en la bitácora.
+
+### Backend
+
+- `CatalogosRepository` y los servicios de cada catálogo (`Medicos`, `Servicios`, `Articulos`, `CategoriasArticulo`, `Impuestos`, `FormasPago`, `CategoriasGasto`, `Proveedores`).
+- Controladores en `/api/cat/medicos`, `servicios`, `articulos`, `categorias-articulo`, `impuestos`, `formas-pago`, `categorias-gasto` y `proveedores`, con `[Permiso]` en cada endpoint. Activar o desactivar (`PUT …/{id}/estado`) usa `EDITAR`.
+- `GET /api/cat/servicios/opciones` y `GET /api/cat/articulos/opciones` traen los impuestos y las categorías con el `VER` de su propia pantalla, sin exigir MNT-04 ni MNT-05.
+- Firma y sello en `PUT`/`DELETE /api/cat/medicos/{id}/imagenes/{firma|sello}`, validados con `Imagenes` (PNG o JPEG por sus bytes, hasta 512 KB). El listado no trae las imágenes; el detalle sí.
+- SEG-02:
+  - `medicoId` al crear y editar;
+  - columna "Médico" en el listado;
+  - `GET /api/seg/usuarios/medicos-ligables`, con el `VER` de SEG-02.
+  - Crear y ligar van en una sola sentencia SQL: si el médico no se puede ligar, el usuario no se crea. Editar y ligar también van juntos.
+- El middleware traduce los índices únicos nuevos (23505) a mensajes de negocio.
+
+### Frontend
+
+- Módulo `mnt` en su propio chunk (`Mnt.jsx`), con un componente común, `PantallaCatalogo`:
+  - filtros, aviso de tope y listado con `Tabla`;
+  - crear y editar en un modal;
+  - activar o desactivar con confirmación. El botón se deshabilita, con el motivo, en la categoría con artículos activos, en Efectivo y en las categorías de gasto del sistema.
+- MNT-01: título con sugerencias (Dr., Dra.) y vista "En las impresiones: …"; firma y sello en su propio modal.
+- MNT-03: código y presentación; filtro por categoría. Con movimientos, el costo y el control de inventario quedan deshabilitados; sin control de inventario, la mínima queda en 0.
+- MNT-05: solo se editan nombre y porcentaje; el del Exento está deshabilitado.
+- SEG-02: selector "Médico ligado". Los médicos ya ligados a otro usuario aparecen deshabilitados, con el nombre de ese usuario.
+
+### Pruebas
+
+| Conjunto | Resultado |
+|---|---|
+| Backend sin base | 53 de 53 en verde (`dotnet test --project backend/Consultorio.Tests`). La auditoría de endpoints cubre los nuevos: una sola declaración de acceso cada uno |
+| Backend con base | **130 omitidas: `conexion.local.json` no existe** en la raíz del backend (solo está la plantilla). Incluyen las 21 nuevas de reglas (`CatalogosBaseTests`) y las 8 HTTP nuevas (`CatalogosHttpTests`), que aún no se han ejecutado nunca |
+| Frontend | 57 de 57 (9 nuevas en `mnt.test.js`); `npm run lint` y `npm run build` limpios |
+
+Para compilar y probar usé `--artifacts-path obj/art`, porque había una API local corriendo (proceso 61816) que bloquea `bin/…/Consultorio.Api.exe`. No la detuve.
+
+### Pendientes y notas para revisión
+
+1. **Crear `conexion.local.json`** en `C:\proyectos\consultorios\consultorio backend\consultorio-api\` y correr `dotnet test --project backend/Consultorio.Tests`. La fase no se cierra hasta que pasen todas, incluidas las 29 nuevas que nunca se han ejecutado.
+2. **Pendiente con el contador (F3B-4):** que los impuestos no se desactiven. El usuario lo confirma.
+3. **Prueba de concurrencia con dos conexiones (desactivar una categoría mientras otra conexión activa un artículo de esa categoría): no la escribí.** Con la regla de rollback, los datos que crea una transacción no los ve la otra, y en `cat` no hay datos confirmados que sirvan para el caso. El orden de bloqueos (categoría `FOR SHARE`/`FOR UPDATE` → artículo) está en las funciones y documentado. Para probarlo habría que dejar datos marcados `[PRUEBA]` confirmados en la base. Decide el usuario.
+4. **Costo promedio en `cat.articulo`:** el plan de la Fase 5 lo ponía en `inv.existencia`. Lo dejé en el artículo porque MNT-03 lo edita antes de que haya inventario. Quedó como requisito de la Fase 5 en `docs/plan.md`, junto con reemplazar `cat.fn_articulo_tiene_movimientos`.
+5. **Agregado por mí:** el código fijo de las categorías de gasto de sistema (`COMPRAS`, `CONSUMO`), para que las compras y los consumos de las Fases 5 y 7 las encuentren sin depender del nombre.
+6. **Agregado por mí:** el bloqueo de 51213 cuando la mínima es mayor que 0 sin control de inventario; la pantalla la pone en 0 sola.
+7. `OpcionDto` (`roles-asignables`) trae ahora `activo`, para mostrar en artículos las categorías inactivas en el filtro.
+8. Las pantallas no se probaron en el navegador contra la API.
