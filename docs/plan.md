@@ -1,0 +1,362 @@
+# Plan de construcción por fases
+
+> Plan derivado de `docs/especificacion.md` (fuente de verdad de *qué* hace el
+> sistema). Este documento dice *en qué orden* y *con qué piezas* se construye.
+> Los nombres de tablas, funciones y endpoints son **propuestas**: se
+> confirman al inicio de cada fase y su forma real queda en `docs/database.md`.
+>
+> Creado en la Fase 0 (2026-12-06).
+
+## 0. Situación de partida (revisión de la Fase 0)
+
+### Backend (`consultorio-api`, rama `dav_cambios`)
+
+| Elemento | Estado encontrado |
+|---|---|
+| Solución | `backend/Consultorio.sln` con un solo proyecto `Consultorio.Api` (`net10.0`). SDK instalado: 10.0.401 |
+| Paquetes | `Dapper` 2.1.100, `Npgsql` 10.0.4, `BCrypt.Net-Next` 4.2.0, `Microsoft.IdentityModel.JsonWebTokens` 8.25.0 |
+| Código | Login (`AuthController`, `AuthService`, `TokenService`, `UsuarioRepository`, `BitacoraRepository`), `ApiResponse`, `ErrorHandlingMiddleware`, `ReglaNegocioException`, `SqlExecutor`, carga de `.env` local |
+| Pruebas | **No hay proyecto de pruebas** |
+| Scripts de base | `database/` (sin versionado): `migrations/001_seg_tablas.sql`, 4 funciones `seg.usp_*`, 2 seeds; aplicados con `npm run db:aplicar` (`database/aplicar.mjs`, Node + `pg`), que reejecuta todo cada vez y **no lleva tabla de control** |
+| Convenciones del código existente | Adaptado de SQL Server: identificadores PascalCase sin comillas (PostgreSQL los guarda en minúsculas: `seg.usuario.contrasenahash`), prefijo `usp_`, `cfg.fn_Ahora`. **No cumplen** la convención `snake_case` ni `V001__*.sql` |
+| Render | `render.yaml` (Blueprint): Web Service Docker `consultorio-api`, región Virginia, **plan `free`**, `autoDeploy`, filtro `backend/**`; variables `DATABASE_URL` (secreta) y `Jwt__Clave` (generada). `backend/Dockerfile` multi-etapa (sdk:10.0 → aspnet:10.0), usuario sin privilegios, puerto `PORT`, `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` |
+| Configuración | `appsettings.json` sin secretos (JWT 8 h, 5 intentos / 15 min, CORS `localhost:5173` y `consultorio-pb5j.onrender.com`). No hay health check |
+| MCP | `.mcp.json` (versionado, sin credenciales) → `mcp/postgres.mjs` → `@modelcontextprotocol/server-postgres`, que lee `DATABASE_URL` del `.env`. **El MCP es de solo lectura** (cada consulta corre en una transacción `READ ONLY`) |
+| Git | `.env`, `.claude/settings.local.json` ignorados. `test.txt` vacío versionado. `CLAUDE.md` modificado y `docs/especificacion.md` sin commit |
+
+### Frontend (`consultorio`, rama `dav_cambios`)
+
+| Elemento | Estado encontrado |
+|---|---|
+| Stack | React 19.3, Vite 8.4, `@vitejs/plugin-react` 6.3. Sin `node_modules` instalados |
+| Código | `src/App.jsx` con un login de prueba ("Hola Mundo") que guarda el token en `localStorage`; sin React Router, sin carpetas por módulo, sin `services/` |
+| Calidad | **No hay ESLint** (`npm run lint` no existe) ni pruebas |
+| Variables | `VITE_API_URL` en `.env.development` y `.env.production` (versionados; solo URL pública) |
+| Render | No hay configuración versionada del Static Site (rewrite SPA, build command) |
+| Git | `.gitignore` tiene `.env ` con un espacio al final (no ignora `.env`). `test.txt` vacío versionado |
+
+### Base de datos (`clinica_kw1m`, consultada por MCP en solo lectura)
+
+| Elemento | Estado encontrado |
+|---|---|
+| Servidor | PostgreSQL 18.7 (Debian), UTF8, collation `en_US.UTF8`, zona del servidor `UTC`, 8 MB |
+| Usuario de conexión | Dueño de la base, no superusuario; puede crear esquemas, bases y roles |
+| Esquemas | `public` (vacío), `cfg`, `seg` |
+| Objetos | `seg.rol` (4 filas), `seg.usuario` (1 fila: admin), `seg.bitacora` (13 filas de pruebas de login); funciones `cfg.fn_ahora()`, `seg.usp_bitacora_registrar`, `seg.usp_usuario_obtenerparalogin`, `seg.usp_usuario_registraracceso`, `seg.usp_usuario_registrarintentofallido` |
+| Control de migraciones | **No existe** |
+| Extensiones | Solo `plpgsql`. Disponibles y *trusted* (instalables por el dueño): `unaccent`, `pg_trgm`, `citext` |
+
+## 1. Principios comunes a todas las fases
+
+- **Antes de escribir código** se muestra en pocas líneas qué se construye y se preguntan las ambigüedades (especificación 12.1).
+- **Base primero:** migración `db/migrations/V0NN__*.sql` → commit → aplicar en `clinica_kw1m` → actualizar `docs/database.md`.
+- **Backend:** controller delgado → service → repository (Dapper). `[Permiso("PANTALLA","ACCION")]` en cada endpoint. Bitácora en acciones sensibles.
+- **Frontend:** carpeta por módulo, chunk con `React.lazy`, ruta `/<módulo>/<código>`, llamadas solo desde `services/*.js`.
+- **Listados con tope** `{ items, totalFilas, limite, truncado }` desde el primer listado (Fase 2), no en una fase aparte.
+- **Cada regla de negocio tiene su prueba.** Las reglas transaccionales (correlativos, inventario, caja, cierre) llevan pruebas de concurrencia.
+- **Fechas con datos:** toda operación que inserta, edita o anula algo fechado llama, dentro de su transacción, a la verificación de período abierto (`cfg.fn_periodo_verificar_abierto`, creada en la Fase 3; ver §3 y `docs/database.md`).
+- **Cierre de fase:** `dotnet test`, `npm run lint`, `npm run build` en verde; `docs/progreso.md` y `docs/database.md` al día; commits por repo en `dav_cambios`; sin push; detenerse.
+
+### Dependencias entre fases que conviene tener presentes
+
+| Pieza | Se crea en | Se completa en |
+|---|---|---|
+| `cfg.fn_ahora()`, `TimeProvider`, `GET /api/sistema/fecha` | 1 | 9 (agrega "último mes cerrado") |
+| Contrato de listados con tope | 2 (primer listado) | 7 (revisión de todos los listados) |
+| `cfg.cierre_mes` + verificación de período abierto | 3 | 9 (pantalla CFG-05, cerrar y reabrir) |
+| CLI-02 botones "Facturar" / "Insumos usados" | 4 (ocultos) | 6 y 7 |
+| CLI-05 historial | 4 (clínico) | 6 (facturas, pagos), 7 (insumos), 9 (notas, constancias) |
+| FAC-04 anulación | 6 (inventario y egresos) | 9 (devolución de efectivo en caja) |
+| Documentos sin caja (`CAJA_OBLIGATORIA = NO`) | 6 | 9 (sesión de caja y cuadre) |
+
+---
+
+## Fase 1 · Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT
+
+**Objetivo:** esqueleto definitivo de ambos repos y de la base, con un login de punta a punta.
+
+### Base de datos
+- `V001__control_y_esquemas.sql`: `public.schema_migrations`; esquemas `seg cfg cat pac cli inv fac egr rep`; extensiones `unaccent` y `pg_trgm`; `cfg.fn_ahora()`; helper de errores `cfg.fn_error(codigo, mensaje, tipo)` (ver `docs/database.md` §6).
+- `V002__seg_login.sql`: `seg.rol`, `seg.usuario`, `seg.bitacora` en `snake_case`; funciones `seg.fn_login_obtener_usuario`, `seg.fn_login_registrar_exito`, `seg.fn_login_registrar_fallo` (contador, bloqueo de 15 min), `seg.fn_bitacora_registrar`.
+- `V003__cfg_consultorio_minimo.sql`: `cfg.consultorio` (nombre y logo de login, el resto de campos llega en la Fase 3) para que SEG-01 muestre nombre y logo.
+- Seeds: roles iniciales (Administrador de sistema, Médico, Recepción, Cajero); administrador inicial según la decisión D6.
+- Retiro de los objetos previos (`seg.rol/usuario/bitacora`, `seg.usp_*`, `cfg.fn_ahora` en PascalCase) según la decisión D1.
+
+### Backend
+- Estructura `backend/Consultorio.Api` (+ `Consultorio.Migrador` o modo `--migrar`, según D2) + `backend/Consultorio.Tests`.
+- Middleware de errores: traduce SQLSTATE `510xx–518xx` a la respuesta uniforme; 409 para confirmaciones, 423 para bloqueo; genérico para todo lo demás (sin detalles de la base). Log sin datos clínicos.
+- `TimeProvider` con zona IANA `America/Tegucigalpa`.
+- JWT con `VersionSesion`; en cada petición se verifica usuario y rol activos y la versión de sesión.
+- Límite de peticiones por IP en el login (`RateLimiter` de ASP.NET).
+- `ForwardedHeaders`, CORS desde configuración, `GET /health` (health check de Render).
+- Endpoints: `POST /api/auth/login`, `GET /api/auth/yo`, `GET /api/sistema/fecha` (hoy de Honduras; último mes cerrado = `null` hasta la Fase 9), `GET /api/sistema/consultorio-publico` (nombre y logo para la pantalla de login, sin token).
+
+### Frontend
+- ESLint (config plana), React Router, estructura por módulos (`seg cfg mnt pac cli inv fac egr rep dsh`), cliente `api()` en `services/api.js` (token, manejo de 401/409/423), layout con menú lateral (vacío salvo lo del rol hasta la Fase 2).
+- SEG-01 Login: nombre y logo desde la base, mensaje genérico, aviso de cuenta bloqueada.
+- Sesión en `sessionStorage` (se copia a las pestañas de impresión).
+- Configuración del Static Site: rewrite `/* → /index.html`.
+- Corregir `.gitignore` y retirar `test.txt` en ambos repos.
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Mensaje genérico ante usuario o contraseña incorrectos | HTTP: usuario inexistente y contraseña errónea devuelven el mismo mensaje y código |
+| 5 intentos fallidos bloquean 15 min (423); login exitoso reinicia el contador | Integración: 5 fallos → 423; tras el bloqueo vuelve a entrar; éxito pone el contador en 0 |
+| Contraseñas con BCrypt | Unitaria del hasher |
+| Token con `VersionSesion`; usuario y rol activos en cada petición | HTTP: token con versión vieja → 401; usuario o rol desactivado → 401 |
+| Debe cambiar contraseña en el primer ingreso | HTTP: el login informa `debeCambiarContrasena` (la pantalla SEG-05 llega en la Fase 2) |
+| Hora de Honduras única | Integración: `cfg.fn_ahora()` = hora UTC − 6; `GET /api/sistema/fecha` coincide con la base |
+| Errores de negocio traducidos sin exponer la base | Unitaria del middleware: SQLSTATE 51xxx → mensaje; otro error → mensaje genérico, sin `PostgresException` en la respuesta |
+| Migraciones no se aplican dos veces | Integración del migrador: segunda corrida no hace nada; checksum distinto → error |
+
+---
+
+## Fase 2 · Seguridad (SEG-02 a SEG-06), permisos y menú dinámico
+
+### Base de datos
+- `seg.pantalla` (código, módulo, nombre, ruta, orden) y `seg.pantalla_accion` (acciones aplicables por pantalla: `VER CREAR EDITAR ANULAR IMPRIMIR`, y `RECIBO`, `SIN_STOCK` en FAC-01). Seed con **todas** las pantallas de la especificación.
+- `seg.rol_permiso` (rol × pantalla × acción).
+- Funciones: usuarios (crear, editar, activar/desactivar con las reglas de último administrador y de autodesactivación, resetear contraseña temporal, ligar a médico — la FK a `cat.medico` se agrega en la Fase 3), roles (activar/desactivar sin usuarios activos), permisos (guardar matriz), cambio de contraseña (incrementa `version_sesion`).
+- Bitácora: índice para la consulta paginada por fecha, usuario, pantalla y acción.
+
+### Backend
+- Atributo `[Permiso]` + filtro de autorización; caché de permisos de 5 minutos; `ANULAR` siempre sin caché.
+- Contrato y helper de listados con tope (`ListadoConTope<T>`), con su primera aplicación en SEG-02.
+- Endpoints: `/api/seg/usuarios`, `/api/seg/roles`, `/api/seg/permisos`, `/api/seg/menu`, `POST /api/auth/cambiar-contrasena` (devuelve token nuevo), `/api/seg/bitacora` (paginada).
+
+### Frontend
+- Menú dinámico desde `/api/seg/menu`; rutas protegidas por permiso.
+- SEG-02 Usuarios, SEG-03 Roles, SEG-04 Permisos (matriz solo con acciones aplicables), SEG-05 Cambio de contraseña (forzado en primer ingreso y tras reseteo), SEG-06 Bitácora (paginada, con detalle antes/después).
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Política de contraseña (8+, mayúscula, minúscula, número, distinta de la actual) | Unitaria + HTTP |
+| Cambio de contraseña devuelve token nuevo y cierra las demás sesiones | HTTP: token anterior → 401 |
+| Contraseña temporal fuerza cambio | HTTP |
+| No desactivar al último administrador, ni a sí mismo, ni un rol con usuarios activos | Integración (rollback) por cada caso |
+| Permisos validados en cada endpoint | Prueba que recorre todos los endpoints y verifica que tienen `[Permiso]` (o `[AllowAnonymous]` explícito) |
+| Caché de 5 min; `ANULAR` sin caché | Unitaria con `TimeProvider` falso |
+| Menú solo con pantallas permitidas | HTTP por rol |
+| Bitácora de acciones sensibles con IP y antes/después | Integración |
+
+---
+
+## Fase 3 · Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08)
+
+### Base de datos
+- `cfg.consultorio` completo (logos de login y factura en `bytea`, PNG/JPEG ≤ 512 KB), `cfg.cai`, `cfg.tipo_documento` (factura SAR y recibo interno, prefijo y correlativo), `cfg.tipo_documento_cambio` (historial de cambios del correlativo para REP-05), `cfg.parametro` (`FACTURAR_SIN_STOCK`, alertas del CAI, `MOSTRAR_LOGO_FACTURA`, `AGENDA_HORA_INICIO`, `AGENDA_HORA_FIN`, `CITA_DURACION_MINUTOS`, `RECIBO_CALCULA_ISV`, `CAJA_OBLIGATORIA`).
+- `cfg.cierre_mes` (estructura) y `cfg.fn_periodo_verificar_abierto(fecha)` con su bloqueo compartido, para que desde la Fase 4 todas las operaciones fechadas lo usen. La pantalla CFG-05 llega en la Fase 9.
+- `cat.medico` (firma y sello en `bytea`), `cat.servicio`, `cat.articulo`, `cat.categoria_articulo`, `cat.impuesto` (seed: Exento, ISV 15 %, ISV 18 %), `cat.forma_pago` (con `es_efectivo`), `cat.categoria_gasto` (con `es_sistema`; seed: compras de insumos, consumo de insumos), `cat.proveedor`.
+- FK `seg.usuario.medico_id → cat.medico`.
+
+### Backend
+- Endpoints `/api/cfg/consultorio`, `/api/cfg/cai`, `/api/cfg/tipos-documento`, `/api/cfg/parametros`, `/api/cat/<catálogo>` con listados con tope.
+- Validación de imágenes (tipo real por firma de bytes, no por extensión).
+
+### Frontend
+- CFG-01 a CFG-04, MNT-01 a MNT-08.
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Formato SAR `000-001-01-00000001`; recibo `RI-000001` independiente del rango SAR | Unitaria de formato + integración |
+| CAI nuevo inactiva al anterior; rangos no se cruzan; solo se corrige el CAI activo sin facturas | Integración |
+| El correlativo del recibo solo sube y cada cambio queda en bitácora | Integración |
+| Imágenes PNG/JPEG ≤ 512 KB | HTTP |
+| Servicios nunca controlan inventario | Integración |
+| Artículo: costo y control de inventario editables solo sin movimientos; existencia nunca se edita aquí | Integración (con movimientos simulados en la Fase 5) |
+| Categoría de artículo no se desactiva con artículos activos | Integración |
+| Impuestos no se crean; nombre y porcentaje se editan con bitácora y afectan solo documentos nuevos | Integración (el efecto en documentos se prueba en la Fase 6) |
+| Al menos una forma de pago activa; "Efectivo" marcada | Integración |
+| Categorías de sistema no usables en gastos manuales | Integración (efecto en la Fase 7) |
+| No se activa servicio o artículo con impuesto o categoría inactivos | Integración |
+| Desactivar usa `EDITAR` | HTTP |
+| Verificación de período abierto | Integración: período abierto pasa; período cerrado (fila insertada en rollback) rechaza con su código |
+
+---
+
+## Fase 4 · Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03)
+
+### Base de datos
+- `pac.paciente` (tipo y número de identificación únicos por tipo, RTN opcional; columna o índice para búsqueda sin tildes con `unaccent` + `pg_trgm`), `pac.cita` (programada, atendida, cancelada con motivo).
+- `cli.antecedente` (alergias, crónicas, cirugías, medicamentos), `cli.atencion` (motivo, signos vitales, examen, diagnóstico texto libre, tratamiento), `cli.receta` + `cli.receta_linea` (número por secuencia; anulación con motivo), `cli.adjunto` (metadatos, clave de almacenamiento, estado).
+- Funciones de agenda que validan cruces (mismo médico, mismo paciente) y horario.
+
+### Backend
+- Endpoints `/api/pac/pacientes`, `/api/pac/citas`, `/api/cli/...`.
+- Servicio de almacenamiento de adjuntos detrás de una interfaz (`IAlmacenArchivos`) según la decisión D3; descarga solo con permiso, nunca por URL pública.
+- Impresiones: endpoints de datos para IMP-01, IMP-02, IMP-03, con registro en bitácora y sin montos.
+
+### Frontend
+- PAC-01, PAC-02 (día/semana, por médico), CLI-01 a CLI-05 (alergias visibles al abrir el expediente), impresiones IMP-01 a IMP-03 en otra pestaña (carta o media carta, `@page`).
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Identidad/pasaporte únicos por tipo | Integración |
+| Búsqueda rápida sin tildes | Integración ("Jose" encuentra "José") |
+| Cita sin cruces de médico ni de paciente y dentro del horario | Integración + concurrencia (dos citas simultáneas en el mismo horario: solo una se guarda) |
+| Cancelación con motivo | HTTP |
+| Atención editable solo el mismo día; médico fijo si el usuario está ligado | Integración con `TimeProvider`/fecha controlada |
+| Receta no se edita; se anula con motivo | Integración |
+| Adjuntos PDF/JPG/PNG ≤ 10 MB; anulación con motivo conserva el archivo | HTTP |
+| Impresiones clínicas en bitácora y sin montos | HTTP |
+
+---
+
+## Fase 5 · Inventario (INV-01 a INV-05)
+
+### Base de datos
+- `inv.existencia` (por artículo: cantidad y costo promedio), `inv.movimiento` (inmutable: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`, con tabla y id de origen), `inv.compra` + `inv.compra_linea`, `inv.ajuste` + `inv.ajuste_linea` (número propio).
+- `egr.egreso` (estructura base, origen `MANUAL`/`COMPRA`/`CONSUMO`) para que la compra genere su egreso en la categoría de sistema "Compras de insumos".
+- Funciones: `inv.fn_compra_registrar`, `inv.fn_compra_anular`, `inv.fn_ajuste_registrar`, `inv.fn_movimiento_aplicar` (recalcula costo promedio solo en compra), respetando el orden global de bloqueos y el período abierto.
+
+### Backend y frontend
+- Endpoints `/api/inv/existencias`, `/compras`, `/ajustes`, `/kardex`, `/alertas`.
+- INV-01 a INV-05; impresión de ajustes y del kárdex.
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Todo cambio de existencia es un movimiento inmutable con su origen | Integración |
+| Costo promedio ponderado: lo recalcula la compra, no el ajuste ni el consumo | Unitaria de cálculo + integración |
+| Costo 0 permitido (muestras) y sin egreso | Integración |
+| Anular compra exige existencia suficiente y anula su egreso | Integración |
+| Ningún ajuste deja la existencia negativa | Integración |
+| Inventario inicial con ajuste "Inventario inicial" | Integración |
+| Respeta mes cerrado | Integración |
+| Concurrencia | Dos compras y un ajuste simultáneos sobre el mismo artículo: existencia y costo finales correctos, sin deadlock |
+
+---
+
+## Fase 6 · Facturación (FAC-01 a FAC-04) y hoja matricial (FAC-02)
+
+### Base de datos
+- `fac.documento` (tipo, CAI, número, fecha de Honduras, paciente opcional, nombre del cliente obligatorio, RTN, médico, atención, totales: exento, gravado 15/18, ISV 15/18, total; estado; sesión de caja nullable), `fac.documento_linea` (servicio o artículo, cantidad, precio sin ISV, descuento en monto, impuesto y porcentaje vigentes al emitir, no cobrado), `fac.documento_pago`.
+- Funciones: `fac.fn_documento_emitir` (correlativo SAR o de recibo dentro de la transacción; CAI vigente y con rango; existencia según `FACTURAR_SIN_STOCK`; movimientos `VENTA`/`CONSUMO`; egreso de líneas no cobradas; pagos = total), `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula consumos y egresos de líneas no cobradas).
+
+### Backend y frontend
+- Endpoints `/api/fac/documentos` (emitir, consultar con tope, anular), `/api/fac/documentos/{id}/impresion`.
+- FAC-01 (confirmación 409 por falta de existencia con `SIN_STOCK`; recibo con `RECIBO`; aviso de CAI por vencer o agotarse), FAC-02 hoja matricial de 80 columnas (CAI, rango, fecha límite, total en letras, original/copia, logo según parámetro), FAC-03 consulta y reimpresión, FAC-04 anulación.
+- Botón "Facturar" de CLI-02 habilitado; CLI-05 suma facturas y pagos.
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Correlativo SAR y de recibo sin duplicados ni saltos | **Concurrencia**: N emisiones paralelas → N números consecutivos; una emisión que falla no deja hueco |
+| No se emite con CAI vencido o rango agotado; aviso previo | Integración |
+| El recibo nunca consume números SAR | Integración |
+| Descuento por línea antes del ISV; ISV por ítem; totales por tasa; pagos = total | Unitaria de cálculo (backend y base coinciden) + integración |
+| Precio no editable al facturar; servicio gratis = 100 % de descuento; no se emite total 0 | Integración |
+| Sin existencia: `ADVERTIR` → 409 + `SIN_STOCK`; `BLOQUEAR` → rechazo | HTTP |
+| Recibo requiere `RECIBO`; `RECIBO_CALCULA_ISV` | HTTP |
+| Líneas no cobradas: no suman, descuentan inventario y generan egreso al costo | Integración |
+| Documento emitido no se edita; se anula con motivo y permiso | HTTP |
+| Anulación SAR solo en el mismo mes; recibo sin límite; devuelve artículos; sale de ingresos | Integración |
+| `CAJA_OBLIGATORIA = NO`: se emite sin caja | Integración |
+| Hora de Honduras en la fecha del documento | Integración cerca de medianoche UTC |
+| Total en letras | Unitaria |
+
+---
+
+## Fase 7 · Egresos (EGR-01, EGR-02) y revisión de listados con tope
+
+### Base de datos
+- `egr.egreso` completo (gasto manual con proveedor, documento, comprobante adjunto; reemplazos conservados), `egr.egreso_comprobante` (historial de archivos), `egr.consumo` + `egr.consumo_linea`.
+- Funciones: `egr.fn_gasto_registrar/editar/anular`, `egr.fn_consumo_registrar/anular`.
+
+### Backend y frontend
+- Endpoints `/api/egr/gastos`, `/api/egr/consumos`.
+- EGR-01 (tres orígenes; solo los manuales se crean, editan y anulan), EGR-02. Botón "Insumos usados" de CLI-02 habilitado; CLI-05 suma insumos.
+- Revisión de todos los listados existentes: tope, `totalFilas`, aviso "Mostrando N de M; ajusta los filtros".
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Gasto: fecha no futura, monto > 0, categoría no de sistema | Integración |
+| Proveedor + documento no repiten otro gasto ni una compra vigente | Integración + concurrencia |
+| Fecha y monto editables solo en el mes en curso; descripción y comprobante siempre (incluso en mes cerrado) | Integración |
+| Comprobante reemplazado se conserva | Integración |
+| Consumo: fecha de hoy, ≤ 100 artículos, sin existencia se rechaza, sin egreso si costo 0, anulación devuelve existencia | Integración |
+| Listados con tope en todas las pantallas | HTTP por listado |
+
+---
+
+## Fase 8 · Reportes (REP-01 a REP-10) y dashboard (DSH-01)
+
+### Base de datos
+- Funciones de consulta en `rep` (`rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_utilidad_mes` — reutilizada por la fotografía del cierre —, `rep.fn_contador_sar`, `rep.fn_recibos`, `rep.fn_historial_financiero_paciente`, `rep.fn_existencias_valorizadas`, `rep.fn_movimientos_inventario`, `rep.fn_consumo_interno`, `rep.fn_articulos_mas_movidos`) e índices de apoyo.
+
+### Backend y frontend
+- Endpoints `/api/rep/...` y `/api/dsh` (cada bloque según permisos del rol). Excel de REP-04 (librería según D10).
+- Pantallas REP-01 a REP-10 con impresión (encabezado del consultorio y filtros aplicados) y DSH-01.
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Ingresos excluyen anulados; sin ISV y con ISV aparte | Integración con datos sembrados en rollback |
+| ISV de recibos internos se informa aparte y no suma a ingresos | Integración |
+| REP-03: ingresos sin ISV − gastos manuales − compras; consumo informativo | Integración |
+| REP-04: por CAI, rango, conteos, totales, anuladas en cero, saltos; Excel | Integración + verificación del archivo |
+| REP-05 indica si un salto coincide con un cambio de correlativo | Integración |
+| REP-06 impresión en bitácora | HTTP |
+| REP-07: existencias negativas aparte y sin valor | Integración |
+| DSH-01 según permisos | HTTP por rol |
+
+---
+
+## Fase 9 · Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05)
+
+### Base de datos
+- `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes`).
+- `cli.nota_aclaratoria`, `cli.constancia` (constancia o incapacidad; número por secuencia; anulación con motivo).
+- `fac.caja_sesion`, `fac.caja_salida`, `fac.caja_cierre_detalle` (contado por forma de pago); funciones de abrir, salida (con gasto opcional, códigos `517xx`), anular salida, cerrar, corte parcial; integración con emisión y anulación de documentos (devolución de efectivo).
+
+### Backend y frontend
+- `GET /api/sistema/fecha` devuelve el último mes cerrado.
+- CFG-05 (estado, vista previa de REP-03, cerrar, reabrir el último con motivo, historial con su foto), notas aclaratorias e IMP-04 desde CLI-02, FAC-05 (abrir con fondo, salidas, cierre con lo contado, cuadre impreso, "CORTE PARCIAL — NO ES CIERRE").
+- El frontend deshabilita acciones en meses cerrados como ayuda visual.
+
+### Reglas cubiertas y pruebas
+| Regla | Prueba |
+|---|---|
+| Meses se cierran en orden, sin saltos; solo se reabre el último, con motivo | Integración |
+| Cierre guarda fecha, usuario, versión y foto; reabrir no borra; nuevo cierre = nueva versión | Integración |
+| En mes cerrado no se registra, edita ni anula nada fechado (excepción: comprobante y descripción del gasto manual) | Integración por cada operación (EGR-01, EGR-02, INV-02, INV-03, FAC-01, FAC-04, salidas de caja) |
+| **Concurrencia del cierre** | Operación en curso + cierre simultáneo: la operación no queda confirmada después del cierre |
+| Notas aclaratorias: solo días anteriores, médicos ligados y administrador, no se editan ni anulan | Integración |
+| Constancias: médico ligado y activo; incapacidad ≤ 7 días de la atención, 1–90 días; anulación por emisor o administrador; anulada no se imprime | Integración |
+| Una caja abierta por usuario; documentos quedan en su sesión; `CAJA_OBLIGATORIA` | Integración + concurrencia |
+| Esperado = apertura + efectivo vigente − salidas; una salida no lo deja negativo | Unitaria + integración + concurrencia |
+| Salida con gasto: solo FAC-05 · `CREAR`; el gasto no cambia fecha/monto ni se anula desde EGR-01; anular salida solo con caja abierta y anula su gasto | Integración |
+| Cierre de caja por dueño o administrador; diferencia exige observación; cuadre guardado no cambia | Integración |
+| Devolución al anular: caja cerrada o sin caja → salida en la caja de quien anula; caja abierta → no se ofrece | Integración |
+
+---
+
+## Fase 10 · Puesta en producción en Render
+
+- **Variables de entorno:** `DATABASE_URL` (interna), `Jwt__Clave`, CORS con el dominio real, configuración de almacenamiento de adjuntos; nada en Git.
+- **Usuario de base con permisos mínimos** para la API (el dueño solo para migraciones).
+- **Migraciones al desplegar** de forma controlada y única (D2), nunca destructivas.
+- **Health check** `GET /health` configurado en Render; `ForwardedHeaders`, HTTPS/HSTS, límite de peticiones en el login.
+- **Static Site:** build `npm ci && npm run build`, publicación `dist`, rewrite SPA.
+- **Adjuntos persistentes** (D3) con su respaldo; pruebas de lectura, descarga, sustitución lógica y conservación tras reinicio y redeploy.
+- **Respaldos:** plan de pago de la base con backups/PITR, retención confirmada, prueba real de restauración en un entorno separado, procedimiento documentado (responsable y frecuencia).
+- **Limpieza de datos de prueba** con un script revisado y autorizado; después rige "nada se borra".
+- **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
+- Revisión de logs sin datos clínicos (10.7).
+
+---
+
+## Diferencias entre la solicitud de la Fase 0 y la especificación
+
+Se siguió el orden del documento (`docs/especificacion.md` §1). Las diferencias con la lista de la solicitud son:
+
+| Tema | Solicitud | Especificación (adoptado) |
+|---|---|---|
+| Hora de Honduras | Fase 6 | Fase 1 (lo exige también `CLAUDE.md`); la Fase 6 la prueba en la fecha fiscal |
+| Listados con tope | Fase 7 | Desde el primer listado (Fase 2); la Fase 7 revisa todos |
+| IMP-04 (constancias) | Fase 4 | Fase 9, junto con las constancias |
