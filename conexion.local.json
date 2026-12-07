@@ -1,5 +1,0 @@
-{
-  "ConnectionStrings": {
-    "Consultorio": "postgresql://clinica_kw1m_user:0QsDG5cwX4IgM59nsh0chH1kL82MiSrZ@dpg-dc87u3afngtc73cn4od0-a.virginia-postgres.render.com/clinica_kw1m"
-  }
-}
