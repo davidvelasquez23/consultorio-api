@@ -100,10 +100,6 @@ CREATE TRIGGER tg_bitacora_proteger
     BEFORE UPDATE OR DELETE ON seg.bitacora
     FOR EACH ROW EXECUTE FUNCTION seg.fn_bitacora_proteger();
 
-CREATE TRIGGER tg_bitacora_proteger_truncate
-    BEFORE TRUNCATE ON seg.bitacora
-    FOR EACH STATEMENT EXECUTE FUNCTION seg.fn_bitacora_proteger();
-
 -- ---------------------------------------------------------------------------
 -- seg.fn_bitacora_registrar
 -- ---------------------------------------------------------------------------
