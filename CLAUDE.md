@@ -42,14 +42,27 @@ existió una versión en SQL Server en este repo.
 
 ## Base de datos y MCP
 
+> **REGLA FIJA:** para cualquier trabajo con la base de datos (consultar,
+> crear, alterar, insertar seeds, limpiar) se usa **siempre el MCP de
+> PostgreSQL y nada más**. No se usan migradores, scripts de .NET, `psql`,
+> `.env`, user-secrets ni variables de entorno de Windows para conectarse a
+> la base. Nada global.
+
 - Se trabaja **directamente** sobre PostgreSQL en Render, base `clinica_kw1m`, accesible por el MCP. Es un servicio de producción, pero el sistema aún no está en uso, así que se construye ahí.
 - Al iniciar cada sesión, confirmar con el MCP que la conexión es a `clinica_kw1m`.
-- Todo objeto (esquemas, tablas, funciones, índices, seeds) se escribe **primero** como migración versionada en `db/migrations/` (`V001__descripcion.sql`, `V002__...`), se hace commit y **después** se aplica en la base con el MCP. La base siempre se puede reconstruir desde Git.
-- Llevar en la base una tabla de control de migraciones aplicadas (por ejemplo `public.schema_migrations`) para no aplicar dos veces la misma.
+- **Flujo de migraciones (sin migrador):**
+  1. Todo objeto (esquemas, tablas, funciones, índices, seeds) se escribe **primero** como migración versionada en `db/migrations/` (`V001__descripcion.sql`, `V002__...`).
+  2. Se hace commit de la migración.
+  3. Se aplica en la base **con el MCP**.
+  4. Se registra **con el MCP** en `public.schema_migrations` (versión, nombre, checksum SHA-256 del archivo, fecha).
+  5. Se verifica **con el MCP** que los objetos existen (catálogo de PostgreSQL).
+  6. Se actualiza `docs/database.md`.
+  - Antes de aplicar, consultar `public.schema_migrations` para no aplicar dos veces la misma versión. Una migración aplicada nunca se edita: una corrección es una migración nueva. La base siempre se puede reconstruir desde Git.
+- Scripts que no son migraciones (por ejemplo, limpiezas autorizadas) van en `db/scripts/` y también se ejecutan con el MCP.
 - Durante la construcción se pueden crear y alterar objetos libremente.
 - Prohibido sin mi autorización explícita: `DROP` de esquemas o tablas con datos, `TRUNCATE` y `DELETE` masivo.
 - Las pruebas automáticas que escriban en la base usan transacciones con rollback. Los datos de prueba que queden se marcan y se limpian antes de la puesta en producción (Fase 10).
-- Nunca imprimir credenciales ni cadenas de conexión. En la API la conexión sale de variables de entorno (Render) o de user-secrets (local).
+- Nunca imprimir credenciales ni cadenas de conexión. En Render, la conexión de la API sale de las variables de entorno del servicio. La conexión de la API y de las pruebas en local está pendiente de decidir (D4 en `docs/progreso.md`).
 
 ## Git
 

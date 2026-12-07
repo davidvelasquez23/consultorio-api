@@ -38,10 +38,10 @@
 
 | Uso | Tipo |
 |---|---|
-| Fecha y hora de negocio y de auditoría | `timestamp(0)` **en hora local de Honduras**, siempre generada con `cfg.fn_ahora()` (pendiente de confirmar, decisión D8) |
+| Fecha y hora de negocio y de auditoría | `timestamp(0)` **en hora local de Honduras**, siempre generada con `cfg.fn_ahora()` (decisión D8). Única excepción: `schema_migrations.fecha` en `timestamptz` |
 | Fecha de negocio sin hora (cita, período) | `date` |
 | Dinero | `numeric(14,2)` |
-| Cantidades de inventario | `numeric(14,2)` (pendiente de confirmar si se permiten fracciones) |
+| Cantidades de inventario (existencias, compras, ajustes, consumos, líneas de artículos) | `integer` — **enteros, sin decimales** (decidido en la Fase 0) |
 | Costo promedio | `numeric(18,6)` para no acumular redondeo; se presenta con 2 decimales |
 | Porcentajes de impuesto | `numeric(5,2)` |
 | Textos cortos / largos | `varchar(n)` / `text` |
@@ -55,33 +55,37 @@ Búsqueda sin tildes: extensiones `unaccent` y `pg_trgm` (ambas *trusted*, insta
 
 - Carpeta `db/migrations/` del repo backend. Nombre `V<NNN>__<descripcion_snake_case>.sql` (`V001__control_y_esquemas.sql`). Número correlativo de tres dígitos, sin huecos.
 - **Una migración aplicada nunca se modifica.** Una corrección es una migración nueva.
-- Flujo: escribir la migración → commit → aplicar en `clinica_kw1m` → verificar con el MCP → actualizar este documento.
-- Cada archivo se aplica dentro de **una transacción** junto con su registro en la tabla de control.
 - Funciones y vistas con `CREATE OR REPLACE` dentro de la migración que las cambia (el archivo completo de la función, para que el historial de Git muestre la versión vigente).
-- Nada destructivo automático. `DROP` de esquemas o tablas con datos, `TRUNCATE` y `DELETE` masivo requieren autorización explícita y van en su propia migración.
-- La base siempre se puede reconstruir desde cero aplicando `V001..VNNN` en orden (se verifica en las pruebas de integración).
+- Nada destructivo automático. `DROP` de esquemas o tablas con datos, `TRUNCATE` y `DELETE` masivo requieren autorización explícita.
+- La base siempre se puede reconstruir desde cero aplicando `V001..VNNN` en orden.
 - Datos semilla (roles, pantallas, impuestos, formas de pago, categorías de sistema, parámetros) en migraciones, idempotentes (`ON CONFLICT DO NOTHING`).
 - Datos de prueba que lleguen a quedar en la base se marcan (por ejemplo, prefijo `[PRUEBA]` en un campo de texto o un registro en bitácora) para limpiarlos en la Fase 10.
-- **Cómo se aplican:** el MCP actual es de solo lectura, así que se aplicarán con un migrador propio (ver decisión D2 en `docs/progreso.md`). El MCP queda para inspeccionar.
+- Scripts que no son migraciones (limpiezas autorizadas) van en `db/scripts/NNN__descripcion.sql`; no se registran en `schema_migrations`, pero su ejecución queda anotada en `docs/progreso.md`.
+
+### Flujo (regla fija: todo con el MCP, sin migrador)
+
+1. Escribir `db/migrations/V<NNN>__<descripcion>.sql`.
+2. Commit.
+3. Consultar con el MCP `public.schema_migrations` para confirmar que esa versión no está aplicada y que la anterior sí.
+4. Aplicar el contenido del archivo con el MCP, dentro de una transacción (`BEGIN … COMMIT`, o una sola llamada si el servidor MCP ya envuelve en transacción).
+5. Registrar con el MCP la fila en `public.schema_migrations`.
+6. Verificar con el MCP en el catálogo (`information_schema`, `pg_proc`, `pg_indexes`…) que los objetos existen.
+7. Actualizar §9 y §10 de este documento.
+
+El **checksum** es el SHA-256 del contenido **confirmado en Git** (`git show HEAD:db/migrations/V001__….sql | sha256sum`), para que no cambie con la conversión de fin de línea de Windows. Calcularlo así solo lee el archivo; no toca la base.
 
 ### Tabla de control
 
 ```sql
 CREATE TABLE public.schema_migrations (
-    version       integer      PRIMARY KEY,          -- 1 para V001
-    descripcion   varchar(200) NOT NULL,
-    checksum      char(64)     NOT NULL,             -- SHA-256 del archivo
-    aplicada_en   timestamptz  NOT NULL DEFAULT now(),
-    aplicada_por  varchar(100) NOT NULL DEFAULT current_user,
-    duracion_ms   integer      NULL
+    version      integer      PRIMARY KEY,          -- 1 para V001
+    nombre       varchar(200) NOT NULL,             -- nombre del archivo, p. ej. 'V001__control_y_esquemas.sql'
+    checksum     char(64)     NOT NULL,             -- SHA-256 del archivo en Git
+    fecha        timestamptz  NOT NULL DEFAULT now()
 );
 ```
 
-Reglas del migrador:
-1. Toma `pg_advisory_lock` con una clave fija para que dos instancias no migren a la vez.
-2. Si una migración ya registrada tiene otro checksum, se detiene con error (alguien editó un archivo aplicado).
-3. Aplica en orden las que faltan, cada una en su transacción con su fila en `schema_migrations`.
-4. Si falta un número intermedio, se detiene.
+`V001` crea esta tabla y se registra a sí misma al final.
 
 ## 5. Hora de Honduras
 
@@ -170,13 +174,14 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 - **Nada se borra:** sin `DELETE` en la aplicación; los registros cambian de estado. Los movimientos de inventario, el historial del cierre y la bitácora son inmutables.
 - Consultas siempre parametrizadas (Dapper). Nada de SQL concatenado.
 - Las operaciones críticas (correlativos, inventario, costo promedio, caja, bloqueo de meses cerrados) viven en funciones PL/pgSQL que la API llama dentro de una transacción.
-- La API se conecta en producción con un rol de permisos mínimos (Fase 10); las migraciones, con el rol dueño.
+- La API se conecta en producción con un rol de permisos mínimos (Fase 10); las migraciones se aplican por el MCP con el rol dueño.
+- "Administrador" en las reglas de negocio = usuario cuyo rol tiene `es_sistema = true` (decidido en la Fase 0).
 
 ## 9. Esquema real
 
 ### Estado al cierre de la Fase 0 (antes de la primera migración)
 
-Objetos creados antes de este plan con `database/aplicar.mjs`, **sin tabla de control** y con nombres PascalCase sin comillas (PostgreSQL los guardó en minúsculas). No siguen las convenciones de este documento; su destino es la decisión D1.
+Objetos creados antes de este plan con `database/aplicar.mjs`, **sin tabla de control** y con nombres PascalCase sin comillas (PostgreSQL los guardó en minúsculas). No siguen las convenciones de este documento. Decisión D1 (autorizada): se eliminan en la Fase 1 con `db/scripts/001_limpieza_objetos_previos.sql`, ejecutado con el MCP tras un OK explícito.
 
 | Objeto | Filas |
 |---|---|

@@ -49,7 +49,7 @@
 ## 1. Principios comunes a todas las fases
 
 - **Antes de escribir código** se muestra en pocas líneas qué se construye y se preguntan las ambigüedades (especificación 12.1).
-- **Base primero:** migración `db/migrations/V0NN__*.sql` → commit → aplicar en `clinica_kw1m` → actualizar `docs/database.md`.
+- **Base primero, siempre con el MCP** (regla fija de `CLAUDE.md`): migración `db/migrations/V0NN__*.sql` → commit → aplicar con el MCP → registrar en `public.schema_migrations` con el MCP → verificar con el MCP que los objetos existen → actualizar `docs/database.md`. No hay migrador.
 - **Backend:** controller delgado → service → repository (Dapper). `[Permiso("PANTALLA","ACCION")]` en cada endpoint. Bitácora en acciones sensibles.
 - **Frontend:** carpeta por módulo, chunk con `React.lazy`, ruta `/<módulo>/<código>`, llamadas solo desde `services/*.js`.
 - **Listados con tope** `{ items, totalFilas, limite, truncado }` desde el primer listado (Fase 2), no en una fase aparte.
@@ -79,11 +79,12 @@
 - `V001__control_y_esquemas.sql`: `public.schema_migrations`; esquemas `seg cfg cat pac cli inv fac egr rep`; extensiones `unaccent` y `pg_trgm`; `cfg.fn_ahora()`; helper de errores `cfg.fn_error(codigo, mensaje, tipo)` (ver `docs/database.md` §6).
 - `V002__seg_login.sql`: `seg.rol`, `seg.usuario`, `seg.bitacora` en `snake_case`; funciones `seg.fn_login_obtener_usuario`, `seg.fn_login_registrar_exito`, `seg.fn_login_registrar_fallo` (contador, bloqueo de 15 min), `seg.fn_bitacora_registrar`.
 - `V003__cfg_consultorio_minimo.sql`: `cfg.consultorio` (nombre y logo de login, el resto de campos llega en la Fase 3) para que SEG-01 muestre nombre y logo.
-- Seeds: roles iniciales (Administrador de sistema, Médico, Recepción, Cajero); administrador inicial según la decisión D6.
-- Retiro de los objetos previos (`seg.rol/usuario/bitacora`, `seg.usp_*`, `cfg.fn_ahora` en PascalCase) según la decisión D1.
+- Seeds: roles iniciales (Administrador de sistema, Médico, Recepción, Cajero); administrador inicial con contraseña temporal entregada solo en la conversación (nunca en Git) y `debe_cambiar_contrasena = true` (D6).
+- **Antes de `V001`:** script `db/scripts/001_limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*` (D1, autorizado). Se ejecuta con el MCP solo después de un OK explícito en la sesión de la Fase 1.
+- Todo se aplica, registra y verifica con el MCP.
 
 ### Backend
-- Estructura `backend/Consultorio.Api` (+ `Consultorio.Migrador` o modo `--migrar`, según D2) + `backend/Consultorio.Tests`.
+- Estructura `backend/Consultorio.Api` + `backend/Consultorio.Tests` (xUnit v3 + `WebApplicationFactory`). La conexión local de la API y de las pruebas sigue la decisión D4.
 - Middleware de errores: traduce SQLSTATE `510xx–518xx` a la respuesta uniforme; 409 para confirmaciones, 423 para bloqueo; genérico para todo lo demás (sin detalles de la base). Log sin datos clínicos.
 - `TimeProvider` con zona IANA `America/Tegucigalpa`.
 - JWT con `VersionSesion`; en cada petición se verifica usuario y rol activos y la versión de sesión.
@@ -108,7 +109,7 @@
 | Debe cambiar contraseña en el primer ingreso | HTTP: el login informa `debeCambiarContrasena` (la pantalla SEG-05 llega en la Fase 2) |
 | Hora de Honduras única | Integración: `cfg.fn_ahora()` = hora UTC − 6; `GET /api/sistema/fecha` coincide con la base |
 | Errores de negocio traducidos sin exponer la base | Unitaria del middleware: SQLSTATE 51xxx → mensaje; otro error → mensaje genérico, sin `PostgresException` en la respuesta |
-| Migraciones no se aplican dos veces | Integración del migrador: segunda corrida no hace nada; checksum distinto → error |
+| Migraciones registradas una sola vez | Verificación con el MCP: cada `V0NN` aplicada tiene su fila en `schema_migrations` con el checksum del archivo en Git, y sus objetos existen en el catálogo |
 
 ---
 
@@ -209,7 +210,7 @@
 ## Fase 5 · Inventario (INV-01 a INV-05)
 
 ### Base de datos
-- `inv.existencia` (por artículo: cantidad y costo promedio), `inv.movimiento` (inmutable: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`, con tabla y id de origen), `inv.compra` + `inv.compra_linea`, `inv.ajuste` + `inv.ajuste_linea` (número propio).
+- `inv.existencia` (por artículo: cantidad **entera** y costo promedio; todas las cantidades de inventario, compras, ajustes, consumos y líneas de artículos son enteras), `inv.movimiento` (inmutable: `COMPRA`, `ANULA_COMPRA`, `VENTA`, `CONSUMO`, `AJUSTE`, `DEV_ANULACION`, con tabla y id de origen), `inv.compra` + `inv.compra_linea`, `inv.ajuste` + `inv.ajuste_linea` (número propio).
 - `egr.egreso` (estructura base, origen `MANUAL`/`COMPRA`/`CONSUMO`) para que la compra genere su egreso en la categoría de sistema "Compras de insumos".
 - Funciones: `inv.fn_compra_registrar`, `inv.fn_compra_anular`, `inv.fn_ajuste_registrar`, `inv.fn_movimiento_aplicar` (recalcula costo promedio solo en compra), respetando el orden global de bloqueos y el período abierto.
 
@@ -340,12 +341,12 @@
 
 - **Variables de entorno:** `DATABASE_URL` (interna), `Jwt__Clave`, CORS con el dominio real, configuración de almacenamiento de adjuntos; nada en Git.
 - **Usuario de base con permisos mínimos** para la API (el dueño solo para migraciones).
-- **Migraciones al desplegar** de forma controlada y única (D2), nunca destructivas.
+- **Migraciones:** el despliegue no ejecuta migraciones. Se aplican con el MCP (y quedan en `schema_migrations`) antes del merge a `main`, nunca destructivas sin autorización.
 - **Health check** `GET /health` configurado en Render; `ForwardedHeaders`, HTTPS/HSTS, límite de peticiones en el login.
 - **Static Site:** build `npm ci && npm run build`, publicación `dist`, rewrite SPA.
 - **Adjuntos persistentes** (D3) con su respaldo; pruebas de lectura, descarga, sustitución lógica y conservación tras reinicio y redeploy.
 - **Respaldos:** plan de pago de la base con backups/PITR, retención confirmada, prueba real de restauración en un entorno separado, procedimiento documentado (responsable y frecuencia).
-- **Limpieza de datos de prueba** con un script revisado y autorizado; después rige "nada se borra".
+- **Limpieza de datos de prueba** con un script en `db/scripts/`, revisado, autorizado y ejecutado con el MCP; después rige "nada se borra".
 - **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
 - Revisión de logs sin datos clínicos (10.7).
 

@@ -38,63 +38,78 @@
 - `.gitignore` del frontend tiene `.env ` con espacio final; ambos repos tienen un `test.txt` vacío versionado.
 - `CLAUDE.md` (modificado) y `docs/especificacion.md` (nuevo) no están en Git (D11).
 
-**Ambigüedades de la especificación (a confirmar)**
-1. **Alcance del cierre de mes** (D7): la especificación nombra EGR-01, INV-02, FAC-04 y EGR-02 "y cualquier otra función que modifique operaciones fechadas". No dice si incluye lo clínico (citas, atenciones, recetas, notas aclaratorias, constancias, adjuntos).
-2. **Cantidades de inventario:** ¿enteras o con decimales (por ejemplo, 0.5 frasco)?
-3. **"Administrador" para las reglas de SEG** (último administrador, notas aclaratorias, anular constancias): se asume = usuario con el rol de sistema Administrador.
-4. **Diferencias en el cierre de caja:** solo se registran con observación; no generan gasto ni ingreso (pendiente con el contador, §9.8).
-5. **Documento con total 0:** se bloquea según §7, a la espera del contador (§9.4).
+
+**Ambigüedades de la especificación**
+1. **Alcance del cierre de mes:** resuelto con D7.
+2. **Cantidades de inventario:** resuelto. **Enteras, sin decimales.**
+3. **"Administrador" en las reglas** (último administrador, notas aclaratorias, anular constancias): resuelto. Es el usuario cuyo rol está marcado como administrador de sistema (`es_sistema = true`).
+4. **Diferencias en el cierre de caja:** **pendiente con el contador** (§9.8). Mientras tanto solo se registran con observación; no generan gasto ni ingreso.
+5. **Documento con total 0:** **pendiente con el contador** (§9.4). Mientras tanto se bloquea, según §7.
 
 ---
 
-## Decisiones pendientes antes de la Fase 1
+## Fase 0 · Respuestas del usuario (2026-12-06)
 
-Cada una con su recomendación. Marcar la opción elegida y la fecha.
+### Regla fija (agregada a `CLAUDE.md`)
+Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se hace **siempre con el MCP de PostgreSQL y nada más**. No se usan migradores, scripts de .NET, `psql`, `.env`, user-secrets ni variables de entorno de Windows para conectarse a la base. Nada global.
 
-### D1 · Qué hacer con lo que ya existe
-Objetos en la base (`seg.rol` 4 filas, `seg.usuario` 1, `seg.bitacora` 13, `cfg.fn_ahora`, 4 funciones `seg.usp_*`) y código (`database/`, `aplicar.mjs`, clases del login).
-- **Recomendación:** rehacer desde `V001` con las convenciones nuevas. Autorizar el `DROP` de esas tres tablas (solo tienen datos de prueba) y de las funciones, en una migración propia de la Fase 1. Reutilizar en el backend lo que sirve (middleware, `ApiResponse`, `TokenService`, hasher) adaptándolo, y retirar `database/` y `aplicar.mjs`.
-- Alternativa: renombrar las tablas a `snake_case` con `ALTER` y conservar las filas. Más trabajo para datos que no tienen valor.
+### Por qué el MCP es de solo lectura
+- Los dos `.mcp.json` apuntan al mismo lanzador `mcp/postgres.mjs` del backend. El del frontend usa su ruta absoluta desde el commit `64c239b`. Ninguno tiene credenciales. No hay otro servidor MCP configurado a nivel de usuario.
+- `mcp/postgres.mjs` lee `DATABASE_URL` del `.env` del backend y ejecuta `npx -y @modelcontextprotocol/server-postgres "<url>"`. Es el mismo servidor desde el primer commit (`e14f538`).
+- Ese servidor (versión 0.6.2, el de referencia de Anthropic, archivado y deprecado en npm) tiene **fijo en su código** `BEGIN TRANSACTION READ ONLY` antes de cada consulta y `ROLLBACK` al final. **No tiene ninguna opción** para habilitar escritura, ni en `.mcp.json` ni por argumento.
+- Las tablas que existen hoy no se crearon por el MCP. Se crearon con `npm run db:aplicar` (`database/aplicar.mjs`, conexión directa con `pg`). Su propio comentario dice: "El MCP de Postgres es de solo lectura; este runner es el que crea y modifica objetos".
+- **Qué cambiar (lo hace el usuario):** en `mcp/postgres.mjs`, la línea del `spawn`, reemplazar el paquete `@modelcontextprotocol/server-postgres` por un servidor MCP de PostgreSQL que permita DDL y DML. Los `.mcp.json` no necesitan cambios. Después, recargar la ventana de VS Code para que el MCP se reinicie.
+  - Candidatos: `mcp-postgres-full-access` (lectura y escritura completas, DDL incluido) o `mcp-postgres-secure` con `--access-mode full` (tiene modos `readonly`, `dml` y `full`).
+  - Al iniciar la Fase 1 verifico con el nuevo MCP: conexión a `clinica_kw1m`, que se puede escribir y cómo maneja las transacciones.
 
-### D2 · Cómo se aplican las migraciones
-El MCP es de solo lectura, así que `CLAUDE.md` ("se aplica con el MCP") no se puede cumplir tal cual.
-- **Recomendación:** migrador propio en .NET (`backend/Consultorio.Migrador`, consola pequeña con Npgsql) con `public.schema_migrations`, checksum SHA-256 y `pg_advisory_lock`. En desarrollo lo ejecuto yo después del commit; en Render, como *Pre-Deploy Command* del Web Service (una sola vez por despliegue, no por instancia). El MCP queda para verificar. Ajustar el texto de `CLAUDE.md`.
-- Nota: el *Pre-Deploy Command* de Render solo existe en planes de pago; en `free` las migraciones se aplican a mano con el migrador antes de hacer merge a `main`.
-- Alternativas: (a) DbUp (librería madura, pero usa su propia tabla de control); (b) darle permisos de escritura al MCP (no recomendado: cualquier consulta de inspección podría modificar producción).
+### Decisiones tomadas
+| # | Decisión |
+|---|---|
+| Orden de fases | El de la especificación (§1) |
+| Base | Se empieza desde cero |
+| D1 | **Autorizado.** Script `db/scripts/001_limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*`. Se ejecuta con el MCP en la Fase 1, **con OK explícito del usuario** en esa sesión |
+| D2 | **Sin migrador.** Migración en `db/migrations/` → commit → aplicar con el MCP → registrar en `public.schema_migrations` (versión, nombre, checksum, fecha) con el MCP → verificar los objetos con el MCP. Flujo en `CLAUDE.md` y `docs/database.md` §4 |
+| D3 | Se decide en la Fase 4 (preferencia: Cloudflare R2) |
+| D4 | xUnit v3 + `WebApplicationFactory`. Falta decidir cómo se conecta (ver abajo) |
+| D5 | El usuario revisa los planes en Render |
+| D6 | Admin inicial creado con el MCP en un seed, con contraseña temporal entregada al usuario en la conversación (nunca en Git) y cambio obligatorio en el primer ingreso |
+| D7 | El bloqueo por mes cerrado aplica a `fac`, caja, `inv` y `egr`; no a lo clínico (`pac`, `cli`) |
+| D8 | `timestamp(0)` en hora local de Honduras con `cfg.fn_ahora()` |
+| D9 | JavaScript, React Router 7, CSS propio, sesión en `sessionStorage` |
+| D10 | Excel de REP-04 con ClosedXML en el backend |
+| D11 | Hecho: commits `a933ff6` (backend: especificación y `CLAUDE.md`) y `f7d8d05` (frontend: `CLAUDE.md`) |
 
-### D3 · Dónde guardar los adjuntos clínicos (y los comprobantes de gastos)
-- **Recomendación:** almacenamiento de objetos compatible con S3 (por ejemplo Cloudflare R2 o AWS S3), *bucket* privado con versionado, acceso solo a través de la API. En la base, metadatos y clave del objeto (`cli.adjunto`). En desarrollo, una implementación en disco local detrás de la misma interfaz. Ventajas: no depende del servicio de Render, permite redeploys sin interrupción y tiene respaldo independiente.
-- Alternativa: *Persistent Disk* de Render (requiere plan de pago, ata el servicio a una sola instancia, impide despliegues sin interrupción; snapshots diarios). Más simple, aceptable para un consultorio pequeño.
+### Correcciones hechas
+- `CLAUDE.md` del backend: regla fija y flujo de migraciones con el MCP en "Base de datos y MCP". Se quitó la mención a user-secrets para la conexión local de la API, que queda sujeta a D4.
+- `.gitignore` del frontend: `.env ` → `.env`.
+- `docs/plan.md` y `docs/database.md`: se quitó el migrador y se agregaron el flujo con el MCP, las cantidades enteras, la definición de administrador y el script de limpieza.
 
-### D4 · Librería y base para las pruebas
-- **Recomendación backend:** xUnit v3 + `Microsoft.AspNetCore.Mvc.Testing` (`WebApplicationFactory`) + aserciones de xUnit (FluentAssertions 8 ya no es gratuita para uso comercial). Las pruebas de integración y concurrencia necesitan datos confirmados entre conexiones, lo que no encaja con "rollback" sobre la base de producción. Propuesta: una **base de pruebas aparte** `clinica_pruebas` en la misma instancia de Render (el usuario puede crear bases), que el migrador reconstruye desde `V001` antes de cada corrida; así también se prueba que la base se reconstruye desde Git. Las pruebas que toquen `clinica_kw1m` serán solo de lectura.
-- Alternativa: instalar Docker Desktop y usar Testcontainers con PostgreSQL 18 local (pruebas más rápidas y aisladas, sin depender de la red).
-- **Frontend:** ESLint (config plana de Vite). Vitest solo para utilidades puras (formatos, total en letras si se duplica en el cliente); sin pruebas de componentes por ahora.
+---
 
-### D5 · Planes de Render
-- Confirmar el plan de la base: las bases `free` de Render vencen a los 30 días de creadas. Como se construye directamente sobre ella, **recomiendo pasarla a un plan de pago ahora** (o al menos antes de la Fase 4, cuando empiezan los datos clínicos), con respaldos.
-- El Web Service está en `free` (se duerme tras 15 min, sin disco ni pre-deploy). Recomiendo plan de pago desde la Fase 10.
+## Pendiente antes de la Fase 1
 
-### D6 · Administrador inicial
-- **Recomendación:** no versionar ningún hash de contraseña. El migrador crea el usuario `admin` solo si no existe ningún administrador, con la contraseña tomada de una variable de entorno de un solo uso (`ADMIN_CONTRASENA_INICIAL`) y `debe_cambiar_contrasena = true`.
-- Alternativa: seed con el hash de una contraseña temporal conocida (más simple; el hash queda en Git).
+### MCP con escritura
+Lo cambia el usuario (ver arriba). Sin eso no se puede aplicar `V001`.
 
-### D7 · Alcance del bloqueo por mes cerrado
-- **Recomendación:** aplica a todo lo que tiene efecto financiero o de inventario: documentos (`fac`), caja, compras, ajustes, consumos y gastos (`inv`, `egr`). Lo clínico (citas, atenciones, recetas, notas aclaratorias, constancias, adjuntos) no se bloquea, porque ya tiene sus propias reglas de fecha y no entra en REP-03.
+### D4 · Cómo corren la API y las pruebas de integración
+Con la regla fija, yo no me conecto a la base fuera del MCP. Pero la API, cuando corre en local o dentro de `WebApplicationFactory`, necesita su propia conexión, y el MCP no le sirve a un proceso .NET.
 
-### D8 · Tipo de las columnas de fecha y hora
-- **Recomendación:** `timestamp(0)` sin zona en hora local de Honduras, siempre con `cfg.fn_ahora()`. Coincide con lo que ve el usuario, simplifica reportes por día y mes, y Honduras no tiene horario de verano. `timestamptz` solo en `schema_migrations`.
-- Alternativa: `timestamptz` en todo y conversión en cada consulta.
+**Opción A (recomendada): un archivo de conexión local del proyecto, solo para el proceso de la API y de las pruebas.**
+- El usuario crea `backend/conexion.local.json` (ignorado por Git, dentro del repo, nada global). Yo no lo abro, no lo imprimo ni lo uso para trabajar con la base: eso sigue siendo solo con el MCP.
+- La API en local y el proyecto de pruebas leen la conexión de ese archivo. En Render, de las variables del servicio.
+- Pruebas:
+  - unitarias y HTTP sin base, con repositorios falsos;
+  - de integración contra `clinica_kw1m`, cada una **en transacción con rollback**, sin dejar datos;
+  - **de concurrencia también con rollback**, usando dos conexiones. Ejemplo: A emite y retiene el bloqueo del CAI; se comprueba que B espera; A hace rollback; B obtiene el mismo número, es decir, sin hueco; B hace rollback.
+- Si el archivo no existe, las pruebas de base se marcan como omitidas y el resto corre.
+- Hace falta que el usuario apruebe esta **excepción acotada** a la regla fija: el proceso de la API y de las pruebas se conecta por su archivo; el agente no.
 
-### D9 · Frontend
-- **Recomendación:** JavaScript (la especificación habla de `services/*.js`), React Router 7 en modo librería, CSS propio sin librería de componentes, sesión en `sessionStorage`. Static Site de Render con rewrite SPA.
-- Alternativa: TypeScript (más seguridad de tipos, más trabajo inicial).
+**Opción B: sin ninguna excepción.**
+- .NET solo con pruebas unitarias y HTTP sin base.
+- Las reglas de la base se prueban con scripts `db/tests/*.sql` que ejecuto con el MCP dentro de un bloque `DO` que termina en `RAISE`, lo que fuerza el rollback.
+- Desventajas:
+  - las pruebas de concurrencia que exige la especificación (§12.1.6) no se pueden automatizar, porque el MCP usa una sola sesión;
+  - la API no se puede correr en local contra la base, solo en Render.
 
-### D10 · Excel de REP-04 (puede decidirse en la Fase 8)
-- **Recomendación:** generarlo en el backend con ClosedXML (licencia MIT).
-
-### D11 · Documentos sin commit
-- `docs/especificacion.md` y los cambios de `CLAUDE.md` (en ambos repos) son tuyos y no están en Git. En esta sesión solo se hizo commit de `plan.md`, `database.md` y `progreso.md`. **Recomendación:** que los incluya en un commit aparte (`fase0: especificación y CLAUDE.md`) con tu visto bueno.
-
-### Orden de fases
-- Se siguió `docs/especificacion.md` §1, que difiere de la solicitud de la Fase 0 en tres puntos (hora de Honduras en la Fase 1, listados con tope desde la Fase 2, IMP-04 en la Fase 9). Ver el final de `docs/plan.md`. Confirmar.
+### Detalle de D6 a confirmar en la Fase 1
+El hash BCrypt de la contraseña temporal se genera localmente, sin conectarse a la base, y va en el seed `V00N`. La contraseña en texto se entrega solo en la conversación. La alternativa es que el seed se ejecute con el MCP pero no quede en Git. Eso rompe "la base se reconstruye desde Git", así que no la recomiendo.
