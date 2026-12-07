@@ -9,7 +9,7 @@
 |---|---|---|
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
-| 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Pendiente |
+| 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
@@ -201,3 +201,102 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
 - La base quedó sin datos de prueba: 1 usuario (`admin`), 4 roles y 1 registro de bitácora (el del seed).
 
 **Fase 1 terminada.** Siguiente: Fase 2 (SEG-02 a SEG-06, permisos y menú dinámico), cuando el usuario dé el OK.
+
+---
+
+## Fase 2 · Decisiones (2026-12-06)
+
+| # | Decisión |
+|---|---|
+| F2-1 | El rol `es_sistema` (Administrador) tiene **siempre todos** los permisos, implícitos; su fila en SEG-04 no se edita |
+| F2-2 | Médico, Recepción y Cajero empiezan **sin permisos**; el administrador los asigna en SEG-04 (especificación §11) |
+| F2-3 | La contraseña temporal del reseteo la **genera el sistema** cumpliendo la política y se muestra **una sola vez** al administrador |
+| F2-4 | Tope de los listados: **200 filas**. Bitácora: páginas de **50** |
+| F2-5 | Acciones aplicables por pantalla: tabla en `docs/database.md` §11. Correcciones del usuario: INV-03 y INV-04 con `IMPRIMIR`; FAC-05 con `ANULAR` (salidas de caja); CFG-05 con `VER`, `EDITAR` (cerrar el mes) y `ANULAR` (reabrir, siempre sin caché) |
+
+---
+
+## Fase 2 · 2026-12-06
+
+Conexión confirmada con el MCP: `clinica_kw1m`.
+
+### Base de datos (`5554ab9`)
+
+- `V006__seg_pantallas_y_permisos.sql` (`518d66a3…`), `V007__seg_usuarios.sql` (`f7edbac4…`) y `V008__seg_roles_permisos_bitacora.sql` (`a1d8fe84…`), aplicadas con `aplicar_migracion` y verificadas con el MCP:
+  - 46 pantallas (4 habilitadas) y 118 acciones aplicables.
+  - El Administrador tiene 118 permisos efectivos y un menú de 4 pantallas; los demás roles tienen 0.
+  - Los índices nuevos de la bitácora existen.
+- Detalle de objetos y códigos 51004–51010 en `docs/database.md` §9 y §10. Acciones por pantalla en §11.
+- **Agregado por mí, para revisión:** columna `seg.pantalla.habilitada`. Las 46 pantallas y sus acciones quedan cargadas desde ya, así la matriz de SEG-04 está completa y los permisos se pueden asignar antes. El menú solo muestra las pantallas habilitadas, para no tener enlaces a pantallas que aún no existen. Cada fase habilita las suyas con una migración. En SEG-04 las no habilitadas llevan la etiqueta "Próximamente".
+
+### Backend (`19d3000`, `2f3266a`)
+
+- Atributo `[Permiso]` con caché de 5 minutos por rol, medida con `TimeProvider`.
+  - `ANULAR` va siempre a la base.
+  - Guardar la matriz o cambiar el estado de un rol invalida su caché, así el cambio aplica de inmediato.
+- En cada petición, la sesión se carga de la base con `fn_sesion_obtener`: el rol y la marca de "debe cambiar contraseña" no salen del token.
+- Quien debe cambiar la contraseña recibe 403 en todo endpoint con `[Permiso]`. Solo puede usar `/api/auth/yo`, `/api/seg/menu`, `/api/sistema/fecha` y `/api/auth/cambiar-contrasena`.
+- `POST /api/auth/cambiar-contrasena`:
+  - Verifica la contraseña actual y aplica la política: 8 o más caracteres, con mayúscula, minúscula y número, y distinta de la actual.
+  - Sube `version_sesion` y devuelve un token nuevo. El anterior y las demás sesiones dejan de valer.
+- Usuarios, roles, permisos, menú y bitácora, con las rutas `/api/seg/...`.
+  - Al crear un usuario o resetear su contraseña, el sistema genera una contraseña temporal de 12 caracteres. Se devuelve una sola vez y nunca va a la bitácora.
+- Listados con tope de 200 filas (`{ items, totalFilas, limite, truncado }`). La bitácora va en páginas de 50.
+- **Corrección durante la fase (`2f3266a`):** la matriz de SEG-04 leía los permisos efectivos, y un rol inactivo no tiene ninguno. Su matriz salía vacía y guardarla habría borrado los permisos guardados. Ahora lee los guardados; la autorización sigue con los efectivos.
+
+### Frontend (`cd97450`)
+
+- Menú lateral dinámico desde `/api/seg/menu`, agrupado por módulo.
+  - Cada ruta `/seg/SEG-0X` exige `VER`.
+  - Los botones se muestran según `CREAR` y `EDITAR`.
+- Si el usuario debe cambiar la contraseña, toda ruta lo lleva a `/seg/SEG-05`. Al cambiarla se guarda el token nuevo y se recarga el menú.
+- Pantallas:
+  - SEG-02: filtros, aviso de tope, crear y editar, activar o desactivar con confirmación, resetear. La contraseña temporal se muestra una sola vez.
+  - SEG-03: roles; el botón de desactivar se deshabilita si el rol tiene usuarios activos.
+  - SEG-04: matriz solo con las acciones aplicables. Marcar una acción marca `VER`; quitar `VER` quita las demás de esa pantalla. El rol de sistema se ve en solo lectura.
+  - SEG-05: lista de reglas que se marcan mientras se escribe.
+  - SEG-06: filtros (por defecto hoy en Honduras, tomado de la API), paginación y detalle antes/después.
+- El módulo Seguridad es un solo chunk (`Seg.jsx`). Componentes compartidos: `Modal` (`<dialog>`) y `MensajeError`. Sin colores fijos.
+
+### Pruebas
+
+- Backend: **104 de 104, ninguna omitida**.
+  - Unitarias: política de contraseñas, generador, caché de permisos con reloj manual, y una auditoría por reflexión. Esta verifica que cada endpoint tenga exactamente una declaración de acceso y que solo el login y `consultorio-publico` sean anónimos.
+  - Integración con rollback, con las reglas de la base:
+    - Último administrador: no se desactiva ni se le quita el rol.
+    - Nadie se desactiva a sí mismo.
+    - Un rol con usuarios activos no se desactiva; el rol de sistema tampoco.
+    - No se asigna un rol inactivo.
+    - Los roles nuevos nunca son de sistema.
+    - Cambiar el rol o resetear la contraseña sube `version_sesion`.
+    - Los permisos del administrador no se editan.
+    - Solo se guardan acciones aplicables.
+    - Quitar un permiso no borra la fila y queda en la bitácora con antes y después.
+    - Un rol inactivo no tiene permisos efectivos.
+    - El menú muestra solo pantallas habilitadas con `VER`.
+    - Todo `[Permiso]` de la API existe en `seg.pantalla_accion`.
+    - La bitácora guarda la IP y el antes/después, nunca el hash.
+    - La bitácora se pagina.
+  - HTTP:
+    - Cambio de contraseña: el token nuevo funciona y el viejo da 401.
+    - Errores 422: contraseña actual incorrecta, contraseña débil (con su lista de errores) e igual a la actual.
+    - Quien debe cambiar la contraseña recibe 403 hasta que la cambia.
+    - Crear un usuario y resetear su contraseña devuelven una temporal que sirve para entrar.
+    - Último administrador por HTTP.
+    - Tope de 200 con `truncado`.
+    - 403 sin permiso; con permiso, aplica de inmediato.
+    - Matriz de un rol inactivo.
+    - Los permisos del administrador no se editan.
+    - Bitácora de 50 en 50.
+- Candado del MCP: 11 de 11.
+- Frontend: **21 de 21**. Las 12 nuevas cubren `puede`, la redirección a SEG-05, la lógica de la matriz y la política de contraseñas.
+- `npm run lint` y `npm run build` limpios.
+- La base quedó sin datos de prueba: 1 usuario, 4 roles, 0 filas en `rol_permiso` y 2 registros de bitácora (el del seed y un `LOGIN` real de `admin` desde `::1`).
+
+### Pendientes y notas para revisión
+
+- "Ligar a un médico" (SEG-02) queda para la Fase 3, cuando exista `cat.medico` (plan, Fase 2 y Fase 3).
+- Las pantallas no se probaron en el navegador contra la API. Las reglas están cubiertas por las pruebas HTTP y las funciones puras del frontend.
+- `package-lock.json` del frontend aparece modificado solo por fin de línea (CRLF); no lo toqué ni lo incluí en el commit.
+
+**Fase 2 terminada.** Siguiente: Fase 3 (CFG-01 a CFG-04 y MNT-01 a MNT-08), cuando el usuario dé el OK.

@@ -197,6 +197,9 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 3 | `V003__cfg_consultorio_minimo.sql` | 1 | `2401a71d…` |
 | 4 | `V004__seg_seed_inicial.sql` | 1 | `e4b79123…` |
 | 5 | `V005__seg_bitacora_proteger_truncate.sql` | 1 | `41b16567…` |
+| 6 | `V006__seg_pantallas_y_permisos.sql` | 2 | `518d66a3…` |
+| 7 | `V007__seg_usuarios.sql` | 2 | `f7edbac4…` |
+| 8 | `V008__seg_roles_permisos_bitacora.sql` | 2 | `a1d8fe84…` |
 
 ### `public`
 
@@ -223,8 +226,54 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | `seg.fn_login_obtener_usuario(p_nombre_usuario)` | Datos para el login, con el hash y `esta_bloqueado` |
 | `seg.fn_login_registrar_fallo(p_usuario_id, p_direccion_ip)` | Suma un intento (`FOR UPDATE`); al 5.º bloquea 15 minutos. Si ya está bloqueado no suma; un bloqueo vencido reinicia la cuenta. Bitácora `LOGIN_FALLIDO` y `LOGIN_BLOQUEADO` |
 | `seg.fn_login_registrar_exito(p_usuario_id, p_direccion_ip)` | Reinicia el contador y registra el acceso; si la cuenta quedó bloqueada mientras tanto → 51002. Bitácora `LOGIN` |
-| `seg.fn_sesion_validar(p_usuario_id, p_version_sesion) → boolean` | Usuario y rol activos y versión de sesión vigente. La API la llama en cada petición con token |
+| `seg.fn_sesion_validar(p_usuario_id, p_version_sesion) → boolean` | Usuario y rol activos y versión de sesión vigente (Fase 1; desde la Fase 2 la API usa `fn_sesion_obtener`) |
 | `seg.fn_usuario_obtener_actual(p_usuario_id)` | Datos del usuario de la sesión, con `es_administrador` |
+
+#### Fase 2: pantallas y permisos (V006)
+
+| Objeto | Descripción |
+|---|---|
+| `seg.modulo` | 10 módulos (`codigo` de 3 letras minúsculas, `nombre`, `orden` del menú) |
+| `seg.pantalla` | 46 pantallas: `codigo` (`^[A-Z]{3}-[0-9]{2}$`), `modulo_id`, `nombre`, `ruta` (`/<módulo>/<código>`), `orden`, `habilitada`. Solo SEG-02, SEG-03, SEG-04 y SEG-06 están habilitadas; cada fase habilita las suyas. SEG-01 y SEG-05 no llevan permisos (login y cambio de contraseña son de cualquier usuario). IMP-01 a IMP-04 y FAC-02 usan el permiso de su pantalla de origen |
+| `seg.pantalla_accion` | 118 pares pantalla–acción aplicables (§11). `accion IN ('VER','CREAR','EDITAR','ANULAR','IMPRIMIR','RECIBO','SIN_STOCK')` |
+| `seg.rol_permiso` | `(rol_id, pantalla_id, accion)` → `permitido`, fecha y usuario de modificación. FK a `pantalla_accion`: solo acciones aplicables. Quitar un permiso pone `permitido = false` (nada se borra) |
+| `ix_bitacora_pantalla_codigo_fecha`, `ix_bitacora_accion_fecha` | Filtros de SEG-06 |
+| `seg.fn_permisos_rol(p_rol_id)` | Permisos **efectivos**: el rol `es_sistema` tiene todos (F2-1); un rol inactivo, ninguno. La usa la autorización de la API |
+| `seg.fn_permiso_tiene(p_rol_id, p_pantalla_codigo, p_accion)` | Un permiso puntual, sin caché (la API la usa para `ANULAR`) |
+| `seg.fn_menu(p_rol_id)` | Pantallas **habilitadas** con `VER`, con su módulo, ruta y acciones |
+
+#### Fase 2: usuarios (V007)
+
+| Objeto | Descripción |
+|---|---|
+| `seg.fn_administradores_bloquear()` | `pg_advisory_xact_lock(hashtext('seg.administradores'))`: serializa las reglas sobre el conjunto de administradores |
+| `seg.fn_hay_otro_administrador(p_usuario_id)` | Otro usuario activo con rol de sistema activo |
+| `seg.fn_rol_verificar_asignable(p_rol_id)` | `FOR SHARE`; 51006 si no existe, 51008 si está inactivo |
+| `seg.fn_usuario_json(p_usuario_id)` | Foto del usuario para la bitácora (sin hash) |
+| `seg.fn_sesion_obtener(p_usuario_id, p_version_sesion)` | `valida`, `rol_id`, `debe_cambiar_contrasena`, `es_administrador`. La API la llama en cada petición con token; el rol sale de la base, no del token |
+| `seg.fn_usuario_obtener_hash(p_usuario_id)` | Hash para verificar la contraseña actual en SEG-05 |
+| `seg.fn_usuario_listar(p_texto, p_rol_id, p_activo, p_limite)` | Búsqueda sin tildes (`unaccent`) por usuario, nombre o correo; `total_filas` con `count(*) OVER ()` para el tope |
+| `seg.fn_usuario_obtener(p_usuario_id)` | Un usuario |
+| `seg.fn_usuario_crear(...)` | `debe_cambiar_contrasena = true`; 51008 con rol inactivo. Bitácora SEG-02 `CREAR` |
+| `seg.fn_usuario_editar(...)` | Nombre, correo, rol. Cambiar el rol sube `version_sesion`. 51005 si se le quita el rol de sistema al último administrador. Bitácora `EDITAR` con `{antes, despues}` |
+| `seg.fn_usuario_cambiar_estado(...)` | 51004 autodesactivación; 51005 último administrador; 51008 activar con rol inactivo. Bitácora `ACTIVAR` / `DESACTIVAR` |
+| `seg.fn_usuario_resetear_contrasena(...)` | Hash temporal, `debe_cambiar_contrasena = true`, `version_sesion + 1`, desbloquea. Bitácora `RESETEAR_CONTRASENA` (sin la contraseña) |
+| `seg.fn_usuario_cambiar_contrasena(...) → integer` | Hash nuevo, quita la marca, `version_sesion + 1`; devuelve la versión nueva. Bitácora SEG-05 |
+
+#### Fase 2: roles, permisos y bitácora (V008)
+
+| Objeto | Descripción |
+|---|---|
+| `seg.fn_rol_json`, `seg.fn_rol_listar()` | Roles con usuarios activos y totales |
+| `seg.fn_rol_crear(...)` | `es_sistema` siempre `false` |
+| `seg.fn_rol_editar(...)` | Nombre y descripción |
+| `seg.fn_rol_cambiar_estado(...)` | 51007 si tiene usuarios activos (por eso el rol de sistema nunca se desactiva: siempre tiene al menos un administrador activo) |
+| `seg.fn_pantalla_listar()` | Pantallas con sus acciones aplicables en orden canónico (matriz de SEG-04) |
+| `seg.fn_permisos_guardar(p_rol_id, p_permisos jsonb, ...)` | Guarda la matriz completa del rol: 51009 rol de sistema; 51010 formato o acción no aplicable. Lo que no viene queda `permitido = false`. Bitácora SEG-04 `EDITAR` con listas `antes`/`despues`, solo si algo cambió |
+| `seg.fn_bitacora_listar(p_desde, p_hasta, p_usuario_id, p_pantalla, p_accion, p_pagina, p_tamano)` | Página de la bitácora con `total_filas` |
+| `seg.fn_bitacora_acciones()` | Acciones distintas registradas (filtro de SEG-06) |
+
+La matriz de SEG-04 lee los permisos **guardados** (`seg.rol_permiso` con `permitido`), no los efectivos, para no perder los de un rol inactivo al guardarlo.
 
 **Nota:** V002 se aplicó sin el trigger contra `TRUNCATE` porque el candado del MCP confundía `BEFORE TRUNCATE` con una sentencia. Se corrigió el candado y V005 agregó el trigger.
 
@@ -236,4 +285,53 @@ Cada código: esquema, regla, `HINT` y función que lo lanza. Los errores del lo
 |---|---|---|---|
 | 51001 | — (422) | La bitácora no se modifica ni se borra. | `seg.fn_bitacora_proteger` (trigger de `seg.bitacora`) |
 | 51002 | `BLOQUEADO` (423) | La cuenta está bloqueada por intentos fallidos. Intente de nuevo después de las HH:MI. | `seg.fn_login_registrar_exito` |
-| 51003 | `NO_ENCONTRADO` (404) | El usuario no existe. | `seg.fn_login_registrar_fallo`, `seg.fn_login_registrar_exito` |
+| 51003 | `NO_ENCONTRADO` (404) | El usuario no existe. | `seg.fn_login_registrar_fallo`, `seg.fn_login_registrar_exito`, funciones de usuario de V007 |
+| 51004 | — (422) | No puede desactivar su propio usuario. | `seg.fn_usuario_cambiar_estado` |
+| 51005 | — (422) | No se puede desactivar al último administrador activo. / No se puede quitar el rol de administrador al último administrador activo. | `seg.fn_usuario_cambiar_estado`, `seg.fn_usuario_editar` |
+| 51006 | `NO_ENCONTRADO` (404) | El rol no existe. | `seg.fn_rol_verificar_asignable`, funciones de rol y permisos |
+| 51007 | — (422) | No se puede desactivar el rol "X": tiene N usuario(s) activo(s). | `seg.fn_rol_cambiar_estado` |
+| 51008 | — (422) | El rol "X" está inactivo y no se puede asignar. / … active el rol o asigne otro antes de activar el usuario. | `seg.fn_rol_verificar_asignable`, `seg.fn_usuario_cambiar_estado` |
+| 51009 | — (422) | Los permisos del rol administrador no se editan: tiene todos los permisos. | `seg.fn_permisos_guardar` |
+| 51010 | — (422) | La lista de permisos no tiene el formato esperado. / La acción X no aplica a esa pantalla. | `seg.fn_permisos_guardar` |
+
+Errores de la API sin código (Fase 2): contraseña actual incorrecta, política de contraseñas (con la lista en `errors`) y contraseña igual a la actual → 422; sin permiso o con cambio de contraseña pendiente → 403. Los duplicados `uq_usuario_nombre_usuario` y `uq_rol_nombre` (23505) se traducen a mensaje de negocio.
+
+## 11. Acciones por pantalla (F2-5)
+
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 46 pantallas, 118 acciones. `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` se verifica siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06.
+
+| Módulo | Pantalla | Acciones |
+|---|---|---|
+| Dashboard | DSH-01 Dashboard | VER |
+| Pacientes y agenda | PAC-01 Pacientes | VER, CREAR, EDITAR |
+| Pacientes y agenda | PAC-02 Agenda | VER, CREAR, EDITAR |
+| Expediente clínico | CLI-01 Antecedentes | VER, CREAR, EDITAR |
+| Expediente clínico | CLI-02 Atención | VER, CREAR, EDITAR, ANULAR, IMPRIMIR |
+| Expediente clínico | CLI-03 Recetas | VER, CREAR, ANULAR, IMPRIMIR |
+| Expediente clínico | CLI-04 Adjuntos | VER, CREAR, ANULAR |
+| Expediente clínico | CLI-05 Historial | VER, IMPRIMIR |
+| Facturación y caja | FAC-01 Facturación | VER, CREAR, RECIBO, SIN_STOCK |
+| Facturación y caja | FAC-03 Consulta y reimpresión | VER, IMPRIMIR |
+| Facturación y caja | FAC-04 Anulación | VER, ANULAR |
+| Facturación y caja | FAC-05 Caja | VER, CREAR, EDITAR, ANULAR (salidas de caja), IMPRIMIR |
+| Inventario | INV-01 Existencias | VER |
+| Inventario | INV-02 Compras | VER, CREAR, ANULAR |
+| Inventario | INV-03 Ajustes | VER, CREAR, IMPRIMIR |
+| Inventario | INV-04 Kárdex | VER, IMPRIMIR |
+| Inventario | INV-05 Alertas | VER |
+| Egresos | EGR-01 Gastos | VER, CREAR, EDITAR, ANULAR |
+| Egresos | EGR-02 Consumo interno | VER, CREAR, ANULAR |
+| Reportes | REP-01 a REP-10 | VER, IMPRIMIR (cada uno) |
+| Mantenimientos | MNT-01 Médicos, MNT-02 Servicios, MNT-03 Artículos, MNT-04 Categorías de artículos, MNT-06 Formas de pago, MNT-07 Categorías de gasto, MNT-08 Proveedores | VER, CREAR, EDITAR |
+| Mantenimientos | MNT-05 Impuestos | VER, EDITAR |
+| Configuración | CFG-01 Datos del consultorio | VER, EDITAR |
+| Configuración | CFG-02 Parámetros SAR (CAI) | VER, CREAR, EDITAR |
+| Configuración | CFG-03 Tipos de documento | VER, EDITAR |
+| Configuración | CFG-04 Parámetros generales | VER, EDITAR |
+| Configuración | CFG-05 Cierre de mes | VER, EDITAR (cerrar el mes), ANULAR (reabrir) |
+| Seguridad | SEG-02 Usuarios | VER, CREAR, EDITAR (editar, activar o desactivar, resetear contraseña) |
+| Seguridad | SEG-03 Roles | VER, CREAR, EDITAR (editar, activar o desactivar) |
+| Seguridad | SEG-04 Permisos | VER, EDITAR |
+| Seguridad | SEG-06 Bitácora | VER |
+
+Sin fila propia: SEG-01 (login) y SEG-05 (cambio de contraseña), de cualquier usuario; FAC-02 (hoja matricial) e IMP-01 a IMP-04, que usan el permiso de su pantalla de origen.
