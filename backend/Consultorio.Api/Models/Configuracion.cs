@@ -61,6 +61,7 @@ public sealed class ParametroFila
     public string Descripcion { get; init; } = "";
     public string Tipo { get; init; } = "";
     public string[]? Opciones { get; init; }
+    public bool Multiple { get; init; }
     public int? Minimo { get; init; }
     public int? Maximo { get; init; }
     public string Valor { get; init; } = "";
