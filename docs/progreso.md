@@ -780,3 +780,19 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - En total, 10 antecedentes (uno no vigente), 8 atenciones fechadas de junio a noviembre de 2026 y 8 recetas, una de ellas anulada (n.º 107 a 114). No hay adjuntos, porque su archivo tendría que existir en el almacén.
 - Se insertaron con SQL directo, para poder fechar en el pasado, y por eso no hay entradas en la bitácora. Antes de producción (Fase 10) hay que decidir si se quitan; borrarlos requiere autorización.
 - Observado en la bitácora: el usuario eliminó desde la aplicación el historial de Jose Cuervo (2026-12-07 08:08, motivo "creare otro"). Fue la función nueva funcionando; mis scripts no lo tocaron.
+
+### Adjuntos en Render: Cloudflare R2 (2026-12-07, pedido del usuario)
+
+- **Causa probable del error en Render** (revisada en el código, sin acceso a Render): el `Dockerfile` copia la API a `/app` como `root` y la ejecuta con `USER app`. El almacén local escribe en `/app/almacen` (`ContentRootPath` + `Almacen:Ruta`), y crear esa carpeta da `UnauthorizedAccessException`. El middleware la convierte en un 500 genérico. Aunque tuviera permiso, el disco de Render es efímero y los archivos se perderían en cada despliegue.
+- **`AlmacenR2`**: Cloudflare R2 con `AWSSDK.S3` 4.1.4.
+  - La configuración sale de las variables `Almacen__R2__*` (declaradas sin valor en `render.yaml`).
+  - Sin variables, sigue la carpeta local. Con variables incompletas, la API no arranca.
+  - Usa el endpoint `https://<cuenta>.r2.cloudflarestorage.com`, la región `auto` y el estilo de ruta.
+  - Las sumas de verificación van solo cuando se requieren, sin `aws-chunked`.
+  - Usa `If-None-Match: *` para no sobrescribir y lee el archivo completo (≤ 10 MB) antes de responder.
+- **Pruebas**:
+  - R2 simulado en memoria (`R2Simulado`), que recibe las peticiones reales del SDK: el mismo contrato que el almacén local; URL, firma en el encabezado y que el secreto no aparece; claves rechazadas sin llamar a R2; elección del almacén y logs sin credenciales.
+  - Una prueba HTTP con R2 simulado: subir, descargar, ver, descartar al fallar el registro y borrar al eliminar el historial.
+  - Resultado: **267 de 267 en verde, 0 omitidas**.
+- **Pendiente**: probar contra el R2 real después de configurar las variables en Render (subir, ver, descargar y anular un adjunto).
+
