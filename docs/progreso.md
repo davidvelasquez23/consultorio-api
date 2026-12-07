@@ -10,7 +10,7 @@
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
-| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | 3A terminada (2026-12-06); 3B construida (2026-12-06), faltan las pruebas con base (no existe `conexion.local.json`) |
+| 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
@@ -445,3 +445,49 @@ Para compilar y probar usé `--artifacts-path obj/art`, porque había una API lo
 6. **Agregado por mí:** el bloqueo de 51213 cuando la mínima es mayor que 0 sin control de inventario; la pantalla la pone en 0 sola.
 7. `OpcionDto` (`roles-asignables`) trae ahora `activo`, para mostrar en artículos las categorías inactivas en el filtro.
 8. Las pantallas no se probaron en el navegador contra la API.
+
+---
+
+## Fase 3B · Cierre (2026-12-06)
+
+### `conexion.local.json` borrado: causa
+
+- **Ningún comando del agente lo borró.** Se revisaron las transcripciones de todas las sesiones de este repo: no hubo `git clean`, `git stash`, `git checkout -- …` ni borrados de ese archivo.
+- **Causa:** el commit `dedf5f8` ("con", 2026-12-06 21:02, en `main`) versionó `conexion.local.json` a pesar del `.gitignore`. Luego se fusionó en `main` y se subió a `origin/main`. `dav_cambios` no lo tiene. Al volver de `main` a `dav_cambios` (21:04 y 21:58 en el reflog), Git borró del disco el archivo que `main` versiona y `dav_cambios` no.
+- **Riesgo:** la cadena de conexión está en el historial de `main` y en el remoto. Decisión del usuario, pendiente:
+  - cambiar la contraseña de la base en Render;
+  - sacar el archivo de `main` y, si se quiere, de su historial.
+  - El agente no lo hace: implica commit o push a `main`.
+- Reglas nuevas en `CLAUDE.md`:
+  - prohibido `git clean -x/-X` y `git stash -u/-a`;
+  - revisar, antes de cambiar de rama, que la rama destino no versione archivos locales ignorados.
+
+### Concurrencia (`CatalogosConcurrenciaTests`)
+
+- El patrón nuevo para todas las fases está en `CLAUDE.md` y `docs/plan.md`.
+- Dos pruebas, con dos conexiones reales:
+  - **Activar un artículo mientras se desactiva su categoría.** Las funciones reales se bloquean entre sí (`FOR UPDATE` contra `FOR SHARE`). Si la desactivación se confirma mientras la activación espera, esta falla con 51210.
+  - **Desactivar la categoría mientras se activa un artículo.** La desactivación espera. Si la activación se confirma, la desactivación falla con 51207.
+- **Datos:** cada ejecución crea una categoría y un artículo marcados `[CONCURRENCIA] <guid>`, confirmados con `INSERT` directo, y los borra en el `finally`.
+- **Bitácora:** las funciones reales corren en transacciones que se revierten. El lado que confirma usa SQL directo con los mismos bloqueos, así que no se escribe bitácora (no se puede borrar).
+- **Cuándo corren:** solo con `CONSULTORIO_PRUEBAS_CONCURRENCIA=1`. Se toma de la variable del proceso o de `pruebas.local.runsettings` (ignorado por Git; plantilla `pruebas.local.example.runsettings`). La prueba lee el archivo ella misma, porque xUnit v3 sobre Microsoft.Testing.Platform no acepta `dotnet test --settings`.
+- Se corrió una vez: 2 de 2 en verde. Después, el MCP confirmó 0 categorías y 0 artículos `[CONCURRENCIA]`, y 0 registros de MNT-03 y MNT-04 en la bitácora.
+
+### Pruebas
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **185 de 185, ninguna omitida** (`dotnet test --project Consultorio.Tests` desde `backend/`), con `conexion.local.json` y las 2 de concurrencia activas |
+| Frontend | 57 de 57; `npm run lint` y `npm run build` limpios |
+| MCP (`npm run test:mcp`) | 11 de 11 |
+
+- **Dos pruebas de la Fase 3A fallaron la primera vez, por depender de los datos reales.** El consultorio ya tiene logo de login y un cambio de colores en la bitácora, hechos por el usuario en CFG-01.
+- Se corrigieron solo las pruebas, dentro de su transacción revertida:
+  - `SistemaTests` quita el logo antes de comprobar que sale nulo;
+  - `ConfiguracionHttpTests` cuenta los cambios de colores de la bitácora antes y después.
+- Las tres cosas agregadas por el agente (pendientes 4 a 6 de arriba) quedaron aprobadas por el usuario.
+- Sigue pendiente con el contador:
+  - que los impuestos no se desactiven (F3B-4);
+  - la leyenda del pie de la factura (F3-7).
+
+**Fase 3B terminada. Fase 3 terminada.** Siguiente: Fase 4 (pacientes, agenda y expediente), cuando el usuario dé el OK.

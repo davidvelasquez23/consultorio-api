@@ -77,7 +77,11 @@ existió una versión en SQL Server en este repo.
 
 - Durante la construcción se pueden crear y alterar objetos libremente.
 - Prohibido sin mi autorización explícita: `DROP` de esquemas o tablas con datos, `TRUNCATE` y `DELETE` masivo.
-- Las pruebas automáticas que escriban en la base usan transacciones con rollback, también las de concurrencia. Los datos de prueba que queden se marcan y se limpian antes de la puesta en producción (Fase 10).
+- Las pruebas automáticas que escriban en la base usan transacciones con rollback. No se dejan datos de prueba permanentes en la base.
+- **Pruebas de concurrencia** (patrón fijo para todas las fases; ejemplo: `CatalogosConcurrenciaTests` y `Infraestructura/Concurrencia.cs`):
+  - Usan dos o más conexiones reales. Cada prueba crea y confirma sus propios datos con una marca única (`Concurrencia.Marca()`), ejecuta las conexiones y los borra al final en un `finally`, aunque falle.
+  - Nada de lo que la prueba confirma pasa por funciones que escriben en `seg.bitacora` (no se puede borrar): las funciones reales corren en transacciones que se revierten, y el lado que confirma usa SQL directo que toma los mismos bloqueos.
+  - Solo corren con `CONSULTORIO_PRUEBAS_CONCURRENCIA=1`, como variable del proceso de pruebas o en `pruebas.local.runsettings` (raíz del backend, ignorado por Git; plantilla `pruebas.local.example.runsettings`). Sin eso se omiten.
 - Nunca imprimir credenciales ni cadenas de conexión.
 
 ### Conexión de la API y de las pruebas (excepción acotada a la regla fija)
@@ -92,3 +96,5 @@ existió una versión en SQL Server en este repo.
 - Commits separados por repo y por paso lógico. Si un cambio toca ambos repos, usar el mismo prefijo: `fase<N>(<pantalla>): ...`.
 - **No hacer push** salvo que yo lo pida (Render despliega automáticamente desde `main`).
 - Nunca subir `.env`, `conexion.local.json`, `.mcp.json` con credenciales, `appsettings.*.json` con secretos ni `.claude/settings.local.json`.
+- **Prohibido ejecutar comandos que borren archivos ignorados o sin seguimiento**: `git clean` (en especial `-x` y `-X`), `git stash -u`/`--include-untracked` y `git stash -a`/`--all`. Ahí viven `conexion.local.json`, `.env` y `pruebas.local.runsettings`, que no se recuperan desde Git.
+- Antes de cambiar de rama, revisar que la rama destino no tenga versionado un archivo local ignorado: al volver de ella, Git lo borra del disco. (Así se perdió `conexion.local.json`: estaba versionado en `main`.)

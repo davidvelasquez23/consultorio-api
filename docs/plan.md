@@ -86,7 +86,8 @@
 ### Backend
 - Estructura `backend/Consultorio.Api` + `backend/Consultorio.Tests` (xUnit v3 + `WebApplicationFactory`).
 - Conexión: en Render, de las variables del servicio; en local, de `conexion.local.json` (raíz del backend, ignorado por Git), solo para la API y las pruebas. Se retira `EnvLocal` (que hoy carga `.env`).
-- Pruebas que tocan la base: siempre con rollback, también las de concurrencia (dos conexiones). Si no existe `conexion.local.json`, se omiten y las demás corren.
+- Pruebas que tocan la base: siempre con rollback. Si no existe `conexion.local.json`, se omiten y las demás corren.
+- Pruebas de concurrencia (dos o más conexiones): crean y confirman sus propios datos con una marca única y los borran en un `finally`; lo confirmado no pasa por funciones que escriben bitácora. Solo corren con `CONSULTORIO_PRUEBAS_CONCURRENCIA=1` (variable o `pruebas.local.runsettings`, ignorado por Git). Detalle en `CLAUDE.md`.
 - Middleware de errores: traduce SQLSTATE `510xx–518xx` a la respuesta uniforme; 409 para confirmaciones, 423 para bloqueo; genérico para todo lo demás (sin detalles de la base). Log sin datos clínicos.
 - `TimeProvider` con zona IANA `America/Tegucigalpa`.
 - JWT con `VersionSesion`; en cada petición se verifica usuario y rol activos y la versión de sesión.
