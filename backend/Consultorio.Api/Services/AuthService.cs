@@ -11,6 +11,7 @@ public interface IAuthService
 {
     Task<LoginResponse> LoginAsync(LoginRequest request, string? direccionIp);
     Task<UsuarioActualDto> ObtenerActualAsync(int usuarioId);
+    Task<LoginResponse> CambiarContrasenaAsync(int usuarioId, CambiarContrasenaRequest request, string? direccionIp);
 }
 
 /// <summary>
@@ -112,6 +113,37 @@ public sealed class AuthService(IUsuarioRepository usuarios, IContrasenaHasher h
             DebeCambiarContrasena = u.DebeCambiarContrasena
         };
     }
+
+    /// <summary>
+    /// SEG-05: verifica la actual, aplica la política (8+, mayúscula, minúscula, número, distinta
+    /// de la actual). La base sube version_sesion: el token anterior y las demás sesiones dejan de
+    /// valer. Devuelve un token nuevo.
+    /// </summary>
+    public async Task<LoginResponse> CambiarContrasenaAsync(int usuarioId, CambiarContrasenaRequest request,
+        string? direccionIp)
+    {
+        var hashActual = await usuarios.ObtenerHashAsync(usuarioId)
+                         ?? throw new ReglaNegocioException("El usuario no existe.", StatusCodes.Status404NotFound);
+
+        if (!hasher.Verificar(request.ContrasenaActual ?? "", hashActual))
+            throw new ReglaNegocioException(MsgContrasenaActualIncorrecta);
+
+        var errores = PoliticaContrasena.Validar(request.ContrasenaNueva);
+        if (errores.Count > 0)
+            throw new ReglaNegocioException(MsgPoliticaContrasena, StatusCodes.Status422UnprocessableEntity, errores);
+
+        if (hasher.Verificar(request.ContrasenaNueva, hashActual))
+            throw new ReglaNegocioException(MsgContrasenaIgual);
+
+        var version = await usuarios.CambiarContrasenaAsync(usuarioId, hasher.Hash(request.ContrasenaNueva), direccionIp);
+        var u = await ObtenerActualAsync(usuarioId);
+        var (token, expira) = tokens.Generar(u.UsuarioId, u.NombreUsuario, u.RolId, u.Rol, version);
+        return new LoginResponse { Token = token, ExpiraEn = expira, Usuario = u };
+    }
+
+    public const string MsgContrasenaActualIncorrecta = "La contraseña actual no es correcta.";
+    public const string MsgPoliticaContrasena = "La contraseña nueva no cumple la política de contraseñas.";
+    public const string MsgContrasenaIgual = "La contraseña nueva debe ser distinta de la actual.";
 
     private static ReglaNegocioException CredencialesInvalidas() =>
         new(MsgCredencialesInvalidas, StatusCodes.Status401Unauthorized);

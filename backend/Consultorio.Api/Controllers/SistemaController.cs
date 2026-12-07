@@ -1,3 +1,4 @@
+using Consultorio.Api.Auth;
 using Consultorio.Api.Dtos;
 using Consultorio.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -11,6 +12,7 @@ public sealed class SistemaController(ISistemaService sistema) : ConsultorioCont
 {
     /// <summary>"Hoy" de Honduras y el último mes cerrado. Cualquier usuario autenticado.</summary>
     [HttpGet("fecha")]
+    [CualquierUsuario]
     public async Task<ActionResult<ApiResponse<FechaSistemaDto>>> Fecha() =>
         Ok(ApiResponse.Ok(await sistema.ObtenerFechaAsync()));
 

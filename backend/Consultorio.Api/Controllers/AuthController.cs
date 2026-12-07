@@ -23,6 +23,16 @@ public sealed class AuthController(IAuthService auth) : ConsultorioControllerBas
 
     /// <summary>Usuario de la sesión actual. Cualquier usuario autenticado.</summary>
     [HttpGet("yo")]
+    [CualquierUsuario]
     public async Task<ActionResult<ApiResponse<UsuarioActualDto>>> Yo() =>
         Ok(ApiResponse.Ok(await auth.ObtenerActualAsync(UsuarioId)));
+
+    /// <summary>
+    /// SEG-05: cambia la contraseña propia. Devuelve un token nuevo; las demás sesiones (y el
+    /// token anterior) dejan de valer. Permitido aunque el usuario deba cambiar su contraseña.
+    /// </summary>
+    [HttpPost("cambiar-contrasena")]
+    [CualquierUsuario]
+    public async Task<ActionResult<ApiResponse<LoginResponse>>> CambiarContrasena([FromBody] CambiarContrasenaRequest request) =>
+        Ok(ApiResponse.Ok(await auth.CambiarContrasenaAsync(UsuarioId, request, Ip), "Contraseña cambiada."));
 }

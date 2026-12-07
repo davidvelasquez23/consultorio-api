@@ -23,12 +23,23 @@ builder.Services.AddHealthChecks();
 // ---------- Repositorios ----------
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
 builder.Services.AddScoped<ISistemaRepository, SistemaRepository>();
+builder.Services.AddScoped<IRolRepository, RolRepository>();
+builder.Services.AddScoped<IPermisoRepository, PermisoRepository>();
+builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
 
 // ---------- Servicios ----------
 builder.Services.AddSingleton<IContrasenaHasher, BCryptContrasenaHasher>();
 builder.Services.AddSingleton<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ISistemaService, SistemaService>();
+builder.Services.AddScoped<IUsuariosService, UsuariosService>();
+builder.Services.AddScoped<IRolesService, RolesService>();
+builder.Services.AddScoped<IPermisosService, PermisosService>();
+builder.Services.AddScoped<IBitacoraService, BitacoraService>();
+
+// ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
+builder.Services.AddSingleton<CachePermisos>();
+builder.Services.AddScoped<IPermisoService, PermisoService>();
 
 // ---------- Seguridad: JWT, autorización por defecto, límite del login ----------
 builder.Services.AgregarSeguridad(builder.Configuration, builder.Environment);

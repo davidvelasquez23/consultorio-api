@@ -58,7 +58,7 @@ public sealed partial class ErrorHandlingMiddleware(RequestDelegate next, ILogge
         switch (ex)
         {
             case ReglaNegocioException rn:
-                return (rn.StatusCode, ApiResponse.Fail(rn.Message));
+                return (rn.StatusCode, ApiResponse.Fail(rn.Message, rn.Errores));
 
             case PostgresException pg when CodigoNegocio().IsMatch(pg.SqlState):
             {

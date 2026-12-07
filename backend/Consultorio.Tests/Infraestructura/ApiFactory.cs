@@ -42,6 +42,15 @@ public static class Http
         return (await r.JsonAsync()).GetProperty("data").GetProperty("token").GetString()!;
     }
 
+    public static Task<HttpResponseMessage> EnviarAsync(this HttpClient cliente, HttpMethod metodo, string url,
+        string token, object? cuerpo = null)
+    {
+        var m = new HttpRequestMessage(metodo, url);
+        m.Headers.Authorization = new("Bearer", token);
+        if (cuerpo is not null) m.Content = JsonContent.Create(cuerpo);
+        return cliente.SendAsync(m);
+    }
+
     public static async Task<JsonElement> JsonAsync(this HttpResponseMessage r) =>
         JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement.Clone();
 

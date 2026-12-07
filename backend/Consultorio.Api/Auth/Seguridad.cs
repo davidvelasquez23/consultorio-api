@@ -13,7 +13,8 @@ namespace Consultorio.Api.Auth;
 /// JWT, autorización y límite de peticiones del login.
 /// - Todo endpoint exige token salvo los marcados con [AllowAnonymous].
 /// - En cada petición con token se verifica en la base que el usuario y el rol sigan activos y
-///   que la versión de sesión del token sea la vigente (seg.fn_sesion_validar).
+///   que la versión de sesión del token sea la vigente (seg.fn_sesion_obtener). El rol y si debe
+///   cambiar la contraseña se toman de la base (<see cref="SesionActual"/>), no del token.
 /// </summary>
 public static class Seguridad
 {
@@ -21,6 +22,7 @@ public static class Seguridad
 
     public const string MsgSesionInvalida = "La sesión expiró o ya no es válida. Inicie sesión de nuevo.";
     public const string MsgSinPermiso = "No tiene permiso para realizar esta acción.";
+    public const string MsgDebeCambiarContrasena = "Debe cambiar su contraseña antes de continuar.";
     public const string MsgDemasiadosIntentos = "Demasiados intentos de ingreso desde este equipo. Espere un minuto e intente de nuevo.";
 
     public static IServiceCollection AgregarSeguridad(this IServiceCollection services, IConfiguration configuration,
@@ -69,8 +71,15 @@ public static class Seguridad
                         }
 
                         var usuarios = ctx.HttpContext.RequestServices.GetRequiredService<IUsuarioRepository>();
-                        if (!await usuarios.ValidarSesionAsync(usuarioId, version))
+                        var sesion = await usuarios.ObtenerSesionAsync(usuarioId, version);
+                        if (sesion is not { Valida: true })
+                        {
                             ctx.Fail("Sesión no vigente.");
+                            return;
+                        }
+
+                        new SesionActual(usuarioId, sesion.RolId, sesion.DebeCambiarContrasena, sesion.EsAdministrador)
+                            .Guardar(ctx.HttpContext);
                     },
                     OnChallenge = async ctx =>
                     {

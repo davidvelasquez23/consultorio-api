@@ -113,6 +113,25 @@ public sealed class DbPrueba : IDb, IAsyncDisposable
             new { nombreUsuario, hash = BCrypt.Net.BCrypt.HashPassword(contrasena, 4), rolId, debeCambiarContrasena });
     }
 
+    public Task<int> RolAdministradorAsync() =>
+        ScalarAsync<int>("SELECT rol_id FROM seg.rol WHERE es_sistema ORDER BY rol_id LIMIT 1");
+
+    /// <summary>Guarda la matriz completa del rol con seg.fn_permisos_guardar (pantalla, acción).</summary>
+    public Task DarPermisosAsync(int rolId, params (string Pantalla, string Accion)[] permisos) =>
+        ExecuteAsync("SELECT seg.fn_permisos_guardar(@rolId, @json::jsonb, NULL, NULL)", new
+        {
+            rolId,
+            json = System.Text.Json.JsonSerializer.Serialize(permisos.Select(p => new { pantalla = p.Pantalla, accion = p.Accion }))
+        });
+
+    /// <summary>Deja como único administrador activo a <paramref name="usuarioId"/> (dentro de la transacción).</summary>
+    public Task DejarUnicoAdministradorAsync(int usuarioId) =>
+        ExecuteAsync(
+            """
+            UPDATE seg.usuario SET activo = false
+            WHERE usuario_id <> @usuarioId AND rol_id IN (SELECT rol_id FROM seg.rol WHERE es_sistema)
+            """, new { usuarioId });
+
     public async ValueTask DisposeAsync()
     {
         try

@@ -10,4 +10,8 @@ public abstract class ConsultorioControllerBase : ControllerBase
     protected string? Ip => HttpContext.Connection.RemoteIpAddress?.ToString();
 
     protected int UsuarioId => int.Parse(User.FindFirst(ClaimsConsultorio.UsuarioId)!.Value);
+
+    /// <summary>Sesión verificada en la base en esta petición (rol actual, no el del token).</summary>
+    protected SesionActual Sesion => SesionActual.De(HttpContext)
+        ?? throw new InvalidOperationException("No hay sesión verificada en esta petición.");
 }
