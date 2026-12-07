@@ -100,6 +100,56 @@ public sealed class ClinicaConcurrenciaTests
     });
 
     [Fact]
+    public Task Una_atencion_que_se_crea_mientras_se_elimina_el_historial_espera_y_no_queda_a_medias() => ConDatosAsync(async d =>
+    {
+        string nombre;
+        await using (var cn = await AbrirAsync())
+        {
+            nombre = await EscalarAsync<string>(cn, null, "SELECT nombres || ' ' || apellidos FROM pac.paciente WHERE paciente_id = @p",
+                ("p", d.Paciente));
+            await EjecutarAsync(cn, null, "INSERT INTO cli.atencion (paciente_id, medico_id, motivo) VALUES (@p, @m, 'Anterior')",
+                ("p", d.Paciente), ("m", d.Medico));
+        }
+        const string Nueva = "SELECT cli.fn_atencion_crear(@p, @m, NULL, 'Nueva', NULL, NULL, NULL, NULL, NULL, NULL)";
+
+        // 1) Función real: la atención nueva espera el bloqueo del paciente; si el borrado se revierte, se crea.
+        await using (var cnA = await AbrirAsync())
+        await using (var cnB = await AbrirAsync())
+        {
+            await using var txA = await cnA.BeginTransactionAsync();
+            await EjecutarAsync(cnA, txA, "SELECT cli.fn_historial_eliminar(@p, 'Prueba', @n, NULL, NULL)", ("p", d.Paciente), ("n", nombre));
+
+            await using var txB = await cnB.BeginTransactionAsync();
+            var crear = EscalarAsync<int>(cnB, txB, Nueva, ("p", d.Paciente), ("m", d.Medico));
+            await EsperarBloqueoAsync(cnB, crear);
+
+            await txA.RollbackAsync();
+            await crear;
+            Assert.Equal(2L, await EscalarAsync<long>(cnB, txB, "SELECT count(*) FROM cli.atencion WHERE paciente_id = @p", ("p", d.Paciente)));
+            await txB.RollbackAsync();
+        }
+
+        // 2) El borrado se confirma (SQL directo con el mismo bloqueo) mientras la nueva espera: queda solo la nueva.
+        await using (var cnA = await AbrirAsync())
+        await using (var cnB = await AbrirAsync())
+        {
+            await using var txA = await cnA.BeginTransactionAsync();
+            await EjecutarAsync(cnA, txA, "SELECT 1 FROM pac.paciente WHERE paciente_id = @p FOR UPDATE", ("p", d.Paciente));
+            await EjecutarAsync(cnA, txA, "DELETE FROM cli.atencion WHERE paciente_id = @p", ("p", d.Paciente));
+
+            await using var txB = await cnB.BeginTransactionAsync();
+            var crear = EscalarAsync<int>(cnB, txB, Nueva, ("p", d.Paciente), ("m", d.Medico));
+            await EsperarBloqueoAsync(cnB, crear);
+
+            await txA.CommitAsync();
+            await crear;
+            Assert.Equal(["Nueva"], (await EscalarAsync<string[]>(cnB, txB,
+                "SELECT array_agg(motivo) FROM cli.atencion WHERE paciente_id = @p", ("p", d.Paciente))));
+            await txB.RollbackAsync();
+        }
+    });
+
+    [Fact]
     public Task Dos_recetas_simultaneas_reciben_numeros_distintos_sin_esperarse() => ConDatosAsync(async d =>
     {
         int atencion;

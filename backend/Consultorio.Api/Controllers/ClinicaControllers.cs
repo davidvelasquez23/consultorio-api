@@ -170,15 +170,31 @@ public sealed class AdjuntosController(IAdjuntosService servicio) : ConsultorioC
     public async Task<ActionResult<ApiResponse<AdjuntoDto>>> Anular(int id, [FromBody] AnularRequest request) =>
         Ok(ApiResponse.Ok(await servicio.AnularAsync(id, request.Motivo, UsuarioId, Ip), "Adjunto anulado; el archivo se conserva."));
 
-    /// <summary>El archivo, con su registro en la bitácora (F4B-9).</summary>
+    /// <summary>El archivo para descargar, con su registro en la bitácora (F4B-9).</summary>
     [HttpGet("{id:int}/archivo")]
     [Permiso(P, Acciones.Ver)]
     public async Task<IActionResult> Descargar(int id)
     {
-        var a = await servicio.DescargarAsync(id, UsuarioId, Ip);
+        var a = await servicio.AbrirAsync(id, verEnNavegador: false, UsuarioId, Ip);
+        Encabezados();
+        return File(a.Contenido, a.TipoMime, a.NombreArchivo);
+    }
+
+    /// <summary>El archivo para verlo en el navegador (inline); en la bitácora como VER.</summary>
+    [HttpGet("{id:int}/ver")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<IActionResult> Ver(int id)
+    {
+        var a = await servicio.AbrirAsync(id, verEnNavegador: true, UsuarioId, Ip);
+        Encabezados();
+        Response.Headers.ContentDisposition = new System.Net.Mime.ContentDisposition { Inline = true, FileName = a.NombreArchivo }.ToString();
+        return File(a.Contenido, a.TipoMime);
+    }
+
+    private void Encabezados()
+    {
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.CacheControl = "no-store";
-        return File(a.Contenido, a.TipoMime, a.NombreArchivo);
     }
 }
 
@@ -201,4 +217,13 @@ public sealed class HistorialController(IHistorialService servicio) : Consultori
     public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir([FromQuery] int pacienteId, [FromQuery] DateOnly? desde,
         [FromQuery] DateOnly? hasta) =>
         Ok(ApiResponse.Ok(await servicio.ImprimirExpedienteAsync(pacienteId, desde, hasta, UsuarioId, Ip)));
+
+    /// <summary>
+    /// Borra físicamente el historial clínico del paciente (excepción a "nada se borra"). Permiso
+    /// CLI-05 · ELIMINAR, verificado sin caché. Los datos del paciente y sus citas se conservan.
+    /// </summary>
+    [HttpPost("eliminar")]
+    [Permiso(P, Acciones.Eliminar)]
+    public async Task<ActionResult<ApiResponse<HistorialEliminadoDto>>> Eliminar([FromBody] HistorialEliminarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.EliminarAsync(request, UsuarioId, Ip), "Historial clínico eliminado."));
 }

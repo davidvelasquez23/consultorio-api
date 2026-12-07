@@ -260,6 +260,32 @@ public sealed class HistorialItemDto
     public string? Estado { get; init; }
 }
 
+/// <summary>CLI-05 · ELIMINAR. El nombre completo escrito confirma la operación.</summary>
+public sealed class HistorialEliminarRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Indique el paciente.")]
+    public int PacienteId { get; init; }
+
+    [Required(ErrorMessage = "El motivo de la eliminación es obligatorio.")]
+    [StringLength(500, ErrorMessage = "El motivo no puede tener más de 500 caracteres.")]
+    public string Motivo { get; init; } = "";
+
+    [Required(ErrorMessage = "Escriba el nombre completo del paciente para confirmar.")]
+    [StringLength(250)]
+    public string NombreConfirmacion { get; init; } = "";
+}
+
+/// <summary>Cuántos registros se borraron de cada tipo, y cuántos archivos no se pudieron quitar del almacén.</summary>
+public sealed class HistorialEliminadoDto
+{
+    public int Antecedentes { get; init; }
+    public int Atenciones { get; init; }
+    public int Recetas { get; init; }
+    public int LineasReceta { get; init; }
+    public int Adjuntos { get; init; }
+    public int ArchivosNoBorrados { get; init; }
+}
+
 public sealed class HistorialDto
 {
     public DateOnly Desde { get; init; }

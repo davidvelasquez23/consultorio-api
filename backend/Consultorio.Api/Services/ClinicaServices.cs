@@ -214,7 +214,8 @@ public interface IAdjuntosService
     Task<AdjuntoDto> SubirAsync(int pacienteId, int? atencionId, string? descripcion, string? nombreArchivo, byte[] contenido,
         int usuarioAccionId, string? ip);
     Task<AdjuntoDto> AnularAsync(int id, string motivo, int usuarioAccionId, string? ip);
-    Task<ArchivoAdjunto> DescargarAsync(int id, int usuarioAccionId, string? ip);
+    /// <summary>verEnNavegador: queda en la bitácora como VER; si no, como DESCARGAR.</summary>
+    Task<ArchivoAdjunto> AbrirAsync(int id, bool verEnNavegador, int usuarioAccionId, string? ip);
 }
 
 public sealed class AdjuntosService(IClinicaRepository repositorio, IAlmacenArchivos almacen, RelojHonduras reloj,
@@ -265,9 +266,9 @@ public sealed class AdjuntosService(IClinicaRepository repositorio, IAlmacenArch
         return await ObtenerAsync(id);
     }
 
-    public async Task<ArchivoAdjunto> DescargarAsync(int id, int usuarioAccionId, string? ip)
+    public async Task<ArchivoAdjunto> AbrirAsync(int id, bool verEnNavegador, int usuarioAccionId, string? ip)
     {
-        var d = await repositorio.DescargarAdjuntoAsync(id, usuarioAccionId, ip)
+        var d = await repositorio.AbrirAdjuntoAsync(id, verEnNavegador ? "VER" : "DESCARGAR", usuarioAccionId, ip)
             ?? throw new ReglaNegocioException("El adjunto no existe.", StatusCodes.Status404NotFound);
         var contenido = await almacen.AbrirAsync(d.Clave);
         if (contenido is null)
@@ -302,10 +303,44 @@ public interface IHistorialService
 {
     Task<HistorialDto> ListarAsync(int pacienteId, DateOnly? desde, DateOnly? hasta);
     Task<JsonElement> ImprimirExpedienteAsync(int pacienteId, DateOnly? desde, DateOnly? hasta, int usuarioAccionId, string? ip);
+    Task<HistorialEliminadoDto> EliminarAsync(HistorialEliminarRequest r, int usuarioAccionId, string? ip);
 }
 
-public sealed class HistorialService(IClinicaRepository repositorio, RelojHonduras reloj) : IHistorialService
+public sealed class HistorialService(IClinicaRepository repositorio, RelojHonduras reloj, IAlmacenArchivos almacen,
+    ILogger<HistorialService> logger) : IHistorialService
 {
+    private sealed record Eliminado(int Antecedentes, int Atenciones, int Recetas, int LineasReceta, int Adjuntos, string[] Claves);
+
+    /// <summary>
+    /// CLI-05 · ELIMINAR (excepción a "nada se borra"). La base borra todo en una transacción y la
+    /// confirma; después se quitan los archivos del almacén. Si alguno no se puede quitar, se cuenta y
+    /// queda en el log solo su clave (sin datos clínicos).
+    /// </summary>
+    public async Task<HistorialEliminadoDto> EliminarAsync(HistorialEliminarRequest r, int usuarioAccionId, string? ip)
+    {
+        var e = JsonSerializer.Deserialize<Eliminado>(
+            await repositorio.EliminarHistorialAsync(r.PacienteId, r.Motivo, r.NombreConfirmacion, usuarioAccionId, ip), Clinica.Json)!;
+        var noBorrados = 0;
+        foreach (var clave in e.Claves)
+        {
+            try { await almacen.DescartarAsync(clave); }
+            catch (Exception ex)
+            {
+                noBorrados++;
+                logger.LogError(ex, "No se pudo borrar del almacén el archivo {Clave} de un historial eliminado.", clave);
+            }
+        }
+        return new HistorialEliminadoDto
+        {
+            Antecedentes = e.Antecedentes,
+            Atenciones = e.Atenciones,
+            Recetas = e.Recetas,
+            LineasReceta = e.LineasReceta,
+            Adjuntos = e.Adjuntos,
+            ArchivosNoBorrados = noBorrados
+        };
+    }
+
     public async Task<HistorialDto> ListarAsync(int pacienteId, DateOnly? desdeFiltro, DateOnly? hastaFiltro)
     {
         var (desde, hasta) = Rango(desdeFiltro, hastaFiltro);

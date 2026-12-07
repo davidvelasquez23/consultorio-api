@@ -365,4 +365,109 @@ public sealed class ClinicaBaseTests
             "SELECT tipo FROM cli.fn_historial_listar(@paciente, @desde::date, @hasta::date, 200)",
             new { paciente, desde = hoy.AddYears(-2), hasta = hoy.AddDays(-1) }));
     }
+
+    // ---------- Bitácora clínica sin contenido (V027) ----------
+
+    private static Task<IReadOnlyList<string>> DetallesAsync(DbPrueba db, string entidad, int id) =>
+        db.QueryAsync<string>("SELECT coalesce(detalle::text, '') FROM seg.bitacora WHERE entidad = @entidad AND entidad_id = @id",
+            new { entidad, id });
+
+    [Fact]
+    public async Task La_bitacora_clinica_guarda_ids_estado_y_motivo_pero_no_el_contenido()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var paciente = await PacienteAsync(db);
+        var secreto = DbPrueba.NombreUnico("secreto");
+        var ant = await db.ScalarAsync<int>("SELECT cli.fn_antecedente_crear(@paciente, 'ALERGIA', @secreto, @secreto, NULL, NULL)",
+            new { paciente, secreto });
+        var atencion = await db.ScalarAsync<int>(
+            "SELECT cli.fn_atencion_crear(@paciente, @medico, NULL, @secreto, NULL, @secreto, @secreto, @secreto, NULL, NULL)",
+            new { paciente, medico = await MedicoAsync(db), secreto });
+        var receta = await RecetaAsync(db, atencion, $$"""[{"medicamento":"{{secreto}}","indicaciones":"{{secreto}}"}]""");
+        await db.ExecuteAsync("SELECT cli.fn_receta_anular(@receta, 'Dosis equivocada', NULL, NULL)", new { receta });
+        var adjunto = await db.ScalarAsync<int>(
+            "SELECT cli.fn_adjunto_crear(@paciente, NULL, @nombre, 'application/pdf', 10, @clave, @secreto, NULL, NULL)",
+            new { paciente, nombre = secreto + ".pdf", clave = $"adjuntos/2026/12/{Guid.NewGuid():N}.pdf", secreto });
+        await db.ExecuteAsync("SELECT * FROM cli.fn_adjunto_abrir(@adjunto, 'VER', NULL, NULL)", new { adjunto });
+        await db.ExecuteAsync("SELECT * FROM cli.fn_adjunto_descargar(@adjunto, NULL, NULL)", new { adjunto });
+
+        // Editar: se registra si cambió el contenido (aunque la bitácora no lo guarde), y no si no cambió
+        const string EditarAnt = "SELECT cli.fn_antecedente_editar(@ant, 'ALERGIA', @d, NULL, true, NULL, NULL)";
+        await db.ExecuteAsync(EditarAnt, new { ant, d = secreto + "-2" });
+        await db.ExecuteAsync(EditarAnt, new { ant, d = secreto + "-2" });
+
+        var detalles = new List<string>();
+        foreach (var (entidad, id) in new[] { ("cli.antecedente", ant), ("cli.atencion", atencion), ("cli.receta", receta), ("cli.adjunto", adjunto) })
+            detalles.AddRange(await DetallesAsync(db, entidad, id));
+        Assert.Equal(2 + 1 + 2 + 3, detalles.Count); // antecedente CREAR+EDITAR, atención, receta CREAR+ANULAR, adjunto CREAR+VER+DESCARGAR
+        Assert.All(detalles, d => Assert.DoesNotContain(secreto, d));
+        Assert.Contains(detalles, d => d.Contains("Dosis equivocada") && d.Contains("ANULADA"));
+        Assert.Equal(["ANULAR", "CREAR", "DESCARGAR", "VER"], await db.QueryAsync<string>(
+            "SELECT DISTINCT accion FROM seg.bitacora WHERE entidad IN ('cli.receta', 'cli.adjunto') AND entidad_id IN (@receta, @adjunto) ORDER BY accion",
+            new { receta, adjunto }));
+    }
+
+    // ---------- CLI-05 · ELIMINAR (V027) ----------
+
+    private const string Eliminar = "SELECT cli.fn_historial_eliminar(@paciente, @motivo, @nombre, @usuario, NULL)::text";
+
+    [Fact]
+    public async Task Eliminar_historial_borra_lo_clinico_y_conserva_paciente_citas_otros_pacientes_y_bitacora()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var paciente = await PacienteAsync(db);
+        var otro = await PacienteAsync(db);
+        var medico = await MedicoAsync(db);
+        var usuario = await AdminAsync(db);
+        var nombres = await db.ScalarAsync<string>("SELECT nombres FROM pac.paciente WHERE paciente_id = @paciente", new { paciente });
+        var cita = await CitaAsync(db, paciente, medico, (await HoyAsync(db)).AddMinutes(5));
+        var atencion = await AtencionAsync(db, paciente, medico, null, cita);
+        var segunda = await AtencionAsync(db, paciente, medico, null);
+        await RecetaAsync(db, atencion, """[{"medicamento":"A","indicaciones":"x"},{"medicamento":"B","indicaciones":"y"}]""");
+        var anulada = await RecetaAsync(db, segunda);
+        await db.ExecuteAsync("SELECT cli.fn_receta_anular(@anulada, 'Error', NULL, NULL)", new { anulada });
+        await db.ExecuteAsync("SELECT cli.fn_antecedente_crear(@paciente, 'CRONICA', 'Diabetes', NULL, NULL, NULL)", new { paciente });
+        var clave = $"adjuntos/2026/12/{Guid.NewGuid():N}.pdf";
+        await db.ExecuteAsync("SELECT cli.fn_adjunto_crear(@paciente, @atencion, 'lab.pdf', 'application/pdf', 10, @clave, NULL, NULL, NULL)",
+            new { paciente, atencion, clave });
+        var atencionOtro = await AtencionAsync(db, otro, medico, null);
+
+        // Confirmación: motivo y nombre completo (sin importar mayúsculas, tildes ni espacios de más)
+        Assert.Equal("51441", await CodigoErrorAsync(db, Eliminar, new { paciente, motivo = " ", nombre = nombres + " Prueba", usuario }));
+        Assert.Equal("51442", await CodigoErrorAsync(db, Eliminar, new { paciente, motivo = "Pedido", nombre = nombres, usuario }));
+        Assert.Equal("51301", await CodigoErrorAsync(db, Eliminar, new { paciente = 0, motivo = "Pedido", nombre = "x", usuario }));
+
+        var r = System.Text.Json.JsonDocument.Parse(await db.ScalarAsync<string>(Eliminar,
+            new { paciente, motivo = "Pedido del paciente", nombre = $"  {nombres.ToUpperInvariant()}   PRUEBA ", usuario })).RootElement;
+        Assert.Equal(1, r.GetProperty("antecedentes").GetInt32());
+        Assert.Equal(2, r.GetProperty("atenciones").GetInt32());
+        Assert.Equal(2, r.GetProperty("recetas").GetInt32());
+        Assert.Equal(3, r.GetProperty("lineasReceta").GetInt32());
+        Assert.Equal(1, r.GetProperty("adjuntos").GetInt32());
+        Assert.Equal(clave, r.GetProperty("claves")[0].GetString());
+
+        Assert.Equal(0L, await db.ScalarAsync<long>(
+            """
+            SELECT (SELECT count(*) FROM cli.atencion WHERE paciente_id = @paciente) + (SELECT count(*) FROM cli.antecedente WHERE paciente_id = @paciente)
+                 + (SELECT count(*) FROM cli.adjunto WHERE paciente_id = @paciente) + (SELECT count(*) FROM cli.receta WHERE atencion_id IN (@atencion, @segunda))
+                 + (SELECT count(*) FROM cli.receta_linea l WHERE NOT EXISTS (SELECT 1 FROM cli.receta x WHERE x.receta_id = l.receta_id))
+            """, new { paciente, atencion, segunda }));
+        Assert.Equal(nombres, await db.ScalarAsync<string>("SELECT nombres FROM pac.paciente WHERE paciente_id = @paciente", new { paciente }));
+        Assert.Equal("ATENDIDA", await db.ScalarAsync<string>("SELECT estado FROM pac.cita WHERE cita_id = @cita", new { cita }));
+        Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM cli.atencion WHERE atencion_id = @atencionOtro", new { atencionOtro }));
+
+        // Bitácora: quién, motivo y conteos; sin contenido clínico ni claves del almacén
+        var b = await db.QueryFirstOrDefaultAsync<(int Usuario, string Detalle)>(
+            "SELECT usuario_id, detalle::text FROM seg.bitacora WHERE pantalla_codigo = 'CLI-05' AND accion = 'ELIMINAR' AND entidad_id = @paciente",
+            new { paciente });
+        Assert.Equal(usuario, b.Usuario);
+        Assert.Contains("Pedido del paciente", b.Detalle);
+        Assert.Contains("\"atenciones\": 2", b.Detalle);
+        Assert.DoesNotContain("Diabetes", b.Detalle);
+        Assert.DoesNotContain(clave, b.Detalle);
+
+        // Fuera del borrado, la receta sigue protegida
+        var recetaOtro = await RecetaAsync(db, atencionOtro);
+        Assert.Equal("51427", await CodigoErrorAsync(db, "DELETE FROM cli.receta WHERE receta_id = @recetaOtro", new { recetaOtro }));
+    }
 }

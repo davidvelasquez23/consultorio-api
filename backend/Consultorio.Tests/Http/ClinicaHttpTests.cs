@@ -259,10 +259,20 @@ public sealed class ClinicaHttpTests
         Assert.Equal(Pdf, await (await cliente.GetConTokenAsync($"/api/cli/adjuntos/{id}/archivo", token)).Content.ReadAsByteArrayAsync());
         Assert.Equal(2L, await BitacoraAsync(db, "cli.adjunto", id, "DESCARGAR"));
 
+        // Ver en el navegador: inline, con la sesión, y en la bitácora como VER
+        var ver = await cliente.GetConTokenAsync($"/api/cli/adjuntos/{id}/ver", token);
+        Assert.Equal(HttpStatusCode.OK, ver.StatusCode);
+        Assert.Equal("inline", ver.Content.Headers.ContentDisposition!.DispositionType);
+        Assert.Equal("application/pdf", ver.Content.Headers.ContentType!.MediaType);
+        Assert.Equal(Pdf, await ver.Content.ReadAsByteArrayAsync());
+        Assert.Equal(1L, await BitacoraAsync(db, "cli.adjunto", id, "VER"));
+
         // Sin CLI-04 · VER no se descarga
         var (sinPermiso, tokenSin, _) = await ConPermisosAsync(db, api, null, ("CLI-01", "VER"));
         Assert.Equal(HttpStatusCode.Forbidden, (await sinPermiso.GetConTokenAsync($"/api/cli/adjuntos/{id}/archivo", tokenSin)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sinPermiso.GetConTokenAsync($"/api/cli/adjuntos/{id}/ver", tokenSin)).StatusCode);
         Assert.Equal(2L, await BitacoraAsync(db, "cli.adjunto", id, "DESCARGAR"));
+        Assert.Equal(1L, await BitacoraAsync(db, "cli.adjunto", id, "VER"));
     }
 
     [Fact]
@@ -307,7 +317,13 @@ public sealed class ClinicaHttpTests
         var medico = await MedicoAsync(db, conFirma: true);
         var atencion = await AtencionAsync(db, paciente, medico);
         var receta = await RecetaAsync(db, atencion);
+        var recetaAnulada = await RecetaAsync(db, atencion);
+        await db.ExecuteAsync("SELECT cli.fn_receta_anular(@recetaAnulada, 'Duplicada', NULL, NULL)", new { recetaAnulada });
         await db.ExecuteAsync("SELECT cli.fn_antecedente_crear(@paciente, 'ALERGIA', 'Penicilina', NULL, NULL, NULL)", new { paciente });
+        var adjunto = await DataAsync(await SubirAsync(cliente, token, paciente, Pdf, "rx.pdf", atencion));
+        var adjuntoAnulado = await DataAsync(await SubirAsync(cliente, token, paciente, Png, "foto.png", atencion));
+        await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, $"/api/cli/adjuntos/{adjuntoAnulado.GetProperty("adjuntoId").GetInt32()}/anular",
+            token, new { motivo = "Borrosa" }));
 
         // IMP-01 Receta, con la firma del médico
         var imp1 = await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, $"/api/cli/recetas/{receta}/impresion", token));
@@ -324,13 +340,24 @@ public sealed class ClinicaHttpTests
         Assert.Equal(0, imp2.GetProperty("atencion").GetProperty("notas").GetArrayLength());
         Assert.Equal("image/png", imp2.GetProperty("medico").GetProperty("firma").GetProperty("tipoMime").GetString());
         Assert.False(string.IsNullOrEmpty(imp2.GetProperty("medico").GetProperty("numeroColegiacion").GetString()));
+        // Atención completa (V027): todas las recetas (la anulada sin líneas, con su motivo) y los adjuntos vigentes
+        var recetas = imp2.GetProperty("recetas");
+        Assert.Equal(2, recetas.GetArrayLength());
+        Assert.Equal(1, recetas[0].GetProperty("lineas").GetArrayLength());
+        Assert.Equal("ANULADA", recetas[1].GetProperty("estado").GetString());
+        Assert.Equal("Duplicada", recetas[1].GetProperty("motivoAnulacion").GetString());
+        Assert.Equal(0, recetas[1].GetProperty("lineas").GetArrayLength());
+        var adjuntos = imp2.GetProperty("adjuntos");
+        Assert.Equal(1, adjuntos.GetArrayLength());
+        Assert.Equal(adjunto.GetProperty("nombreArchivo").GetString(), adjuntos[0].GetProperty("nombreArchivo").GetString());
+        Assert.Equal("application/pdf", adjuntos[0].GetProperty("tipoMime").GetString());
         SinMontos(imp2);
         Assert.Equal(1L, await BitacoraAsync(db, "cli.atencion", atencion, "IMPRIMIR"));
 
         // IMP-03 Expediente completo: por defecto el último año
         var imp3 = await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, $"/api/cli/historial/impresion?pacienteId={paciente}", token));
         Assert.Equal(1, imp3.GetProperty("atenciones").GetArrayLength());
-        Assert.Equal(1, imp3.GetProperty("atenciones")[0].GetProperty("recetas").GetArrayLength());
+        Assert.Equal(2, imp3.GetProperty("atenciones")[0].GetProperty("recetas").GetArrayLength()); // la vigente y la anulada
         var hoy = await db.ScalarAsync<DateTime>("SELECT cfg.fn_ahora()::date");
         Assert.Equal(DateOnly.FromDateTime(hoy).AddYears(-1).ToString("yyyy-MM-dd"), imp3.GetProperty("desde").GetString());
         SinMontos(imp3);
@@ -382,6 +409,52 @@ public sealed class ClinicaHttpTests
 
         var (medico, tokenMedico, _) = await ConPermisosAsync(db, api, null, ("CLI-02", "VER"));
         Assert.Equal(HttpStatusCode.NotFound, (await medico.GetConTokenAsync("/api/cli/pacientes/0", tokenMedico)).StatusCode);
+    }
+
+    // ---------- CLI-05 · ELIMINAR ----------
+
+    [Fact]
+    public async Task Eliminar_historial_exige_ELIMINAR_sin_cache_confirma_con_el_nombre_y_borra_los_archivos()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        await using var api = new ApiFactory(db);
+        var paciente = await PacienteAsync(db);
+        var nombre = await db.ScalarAsync<string>("SELECT nombres || ' ' || apellidos FROM pac.paciente WHERE paciente_id = @paciente",
+            new { paciente });
+        await AtencionAsync(db, paciente, await MedicoAsync(db));
+        var basicos = new[] { ("CLI-05", "VER"), ("CLI-04", "VER"), ("CLI-04", "CREAR") };
+        var rol = await db.CrearRolAsync();
+        await db.DarPermisosAsync(rol, basicos);
+        var (cliente, token, usuario) = await EntrarAsync(db, api, rol);
+        await DataAsync(await SubirAsync(cliente, token, paciente, Pdf));
+        await DataAsync(await SubirAsync(cliente, token, paciente, Png, "foto.png"));
+        Assert.Equal(2, api.ArchivosEnAlmacen().Count);
+
+        Task<HttpResponseMessage> EliminarAsync(string confirmacion) => cliente.EnviarAsync(HttpMethod.Post, "/api/cli/historial/eliminar",
+            token, new { pacienteId = paciente, motivo = "Pedido del paciente", nombreConfirmacion = confirmacion });
+
+        // Sin ELIMINAR: 403 y no se borra nada
+        Assert.Equal(HttpStatusCode.Forbidden, (await EliminarAsync(nombre)).StatusCode);
+        Assert.Equal(2, api.ArchivosEnAlmacen().Count);
+
+        // Con ELIMINAR (asignado en SEG-04): el nombre equivocado no pasa
+        await db.DarPermisosAsync(rol, [.. basicos, ("CLI-05", "ELIMINAR")]);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await EliminarAsync("Otra Persona")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await cliente.EnviarAsync(HttpMethod.Post, "/api/cli/historial/eliminar", token,
+            new { pacienteId = paciente, motivo = "", nombreConfirmacion = nombre })).StatusCode);
+
+        var r = await DataAsync(await EliminarAsync(nombre.ToLowerInvariant()));
+        Assert.Equal(1, r.GetProperty("atenciones").GetInt32());
+        Assert.Equal(2, r.GetProperty("adjuntos").GetInt32());
+        Assert.Equal(0, r.GetProperty("archivosNoBorrados").GetInt32());
+        Assert.Empty(api.ArchivosEnAlmacen()); // los archivos salen del almacén después de confirmar
+        Assert.Equal(1L, await db.ScalarAsync<long>(
+            "SELECT count(*) FROM seg.bitacora WHERE accion = 'ELIMINAR' AND entidad = 'pac.paciente' AND entidad_id = @paciente AND usuario_id = @usuario",
+            new { paciente, usuario }));
+
+        // Se quita el permiso: la siguiente petición ya no pasa (ELIMINAR no usa la caché de permisos)
+        await db.DarPermisosAsync(rol, basicos);
+        Assert.Equal(HttpStatusCode.Forbidden, (await EliminarAsync(nombre)).StatusCode);
     }
 
     [Fact]

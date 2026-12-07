@@ -29,9 +29,13 @@ public interface IClinicaRepository
     Task<int> CrearAdjuntoAsync(int pacienteId, int? atencionId, string nombreArchivo, string tipoMime, int tamanoBytes,
         string clave, string? descripcion, int usuarioAccionId, string? ip);
     Task AnularAdjuntoAsync(int id, string motivo, int usuarioAccionId, string? ip);
-    Task<AdjuntoDescarga?> DescargarAdjuntoAsync(int id, int usuarioAccionId, string? ip);
+    /// <summary>accion: DESCARGAR o VER (en el navegador); queda en la bitácora.</summary>
+    Task<AdjuntoDescarga?> AbrirAdjuntoAsync(int id, string accion, int usuarioAccionId, string? ip);
 
     Task<IReadOnlyList<HistorialFila>> ListarHistorialAsync(int pacienteId, DateTime desde, DateTime hasta, int limite);
+
+    /// <summary>CLI-05 · ELIMINAR: borra el historial clínico; JSON con los conteos y las claves de los archivos.</summary>
+    Task<string> EliminarHistorialAsync(int pacienteId, string motivo, string nombreConfirmacion, int usuarioAccionId, string? ip);
 
     /// <summary>Datos de la impresión en JSON (la función registra la impresión en la bitácora).</summary>
     Task<string> ImprimirRecetaAsync(int id, int usuarioAccionId, string? ip);
@@ -142,15 +146,21 @@ public sealed class ClinicaRepository(IDb db) : IClinicaRepository
     public Task AnularAdjuntoAsync(int id, string motivo, int usuarioAccionId, string? ip) =>
         db.ExecuteAsync("SELECT cli.fn_adjunto_anular(@id, @motivo, @usuarioAccionId, @ip)", new { id, motivo, usuarioAccionId, ip });
 
-    public Task<AdjuntoDescarga?> DescargarAdjuntoAsync(int id, int usuarioAccionId, string? ip) =>
-        db.QueryFirstOrDefaultAsync<AdjuntoDescarga>("SELECT * FROM cli.fn_adjunto_descargar(@id, @usuarioAccionId, @ip)",
-            new { id, usuarioAccionId, ip });
+    public Task<AdjuntoDescarga?> AbrirAdjuntoAsync(int id, string accion, int usuarioAccionId, string? ip) =>
+        db.QueryFirstOrDefaultAsync<AdjuntoDescarga>("SELECT * FROM cli.fn_adjunto_abrir(@id, @accion, @usuarioAccionId, @ip)",
+            new { id, accion, usuarioAccionId, ip });
 
     // ---------- CLI-05 ----------
 
     public Task<IReadOnlyList<HistorialFila>> ListarHistorialAsync(int pacienteId, DateTime desde, DateTime hasta, int limite) =>
         db.QueryAsync<HistorialFila>("SELECT * FROM cli.fn_historial_listar(@pacienteId, @desde::date, @hasta::date, @limite)",
             new { pacienteId, desde, hasta, limite });
+
+    public async Task<string> EliminarHistorialAsync(int pacienteId, string motivo, string nombreConfirmacion, int usuarioAccionId,
+        string? ip) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT cli.fn_historial_eliminar(@pacienteId, @motivo, @nombreConfirmacion, @usuarioAccionId, @ip)::text",
+            new { pacienteId, motivo, nombreConfirmacion, usuarioAccionId, ip }))!;
 
     // ---------- Impresiones ----------
 

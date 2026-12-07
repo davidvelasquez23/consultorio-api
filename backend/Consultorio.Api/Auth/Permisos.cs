@@ -17,6 +17,8 @@ public static class Acciones
     public const string Imprimir = "IMPRIMIR";
     public const string Recibo = "RECIBO";
     public const string SinStock = "SIN_STOCK";
+    /// <summary>Borrado real (CLI-05: eliminar el historial clínico). Como ANULAR, sin caché.</summary>
+    public const string Eliminar = "ELIMINAR";
 }
 
 /// <summary>
@@ -117,7 +119,7 @@ public sealed class PermisoService(CachePermisos cache, IPermisoRepository repos
 {
     public async Task<bool> TieneAsync(int rolId, string pantalla, string accion)
     {
-        if (accion == Acciones.Anular)
+        if (accion is Acciones.Anular or Acciones.Eliminar)
             return await repositorio.TieneAsync(rolId, pantalla, accion);
 
         var permisos = await cache.ObtenerAsync(rolId, () => repositorio.ObtenerDelRolAsync(rolId));
