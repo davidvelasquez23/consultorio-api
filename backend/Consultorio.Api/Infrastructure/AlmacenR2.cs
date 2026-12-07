@@ -83,7 +83,11 @@ public sealed class AlmacenR2 : IAlmacenArchivos, IDisposable
     /// Cliente S3 apuntado a R2. <paramref name="http"/> solo lo pasan las pruebas (R2 simulado).
     /// Las opciones deben venir validadas (<see cref="OpcionesR2.Errores"/>).
     /// </summary>
-    public static AlmacenR2 Crear(OpcionesR2 o, HttpClientFactory? http = null)
+    public static AlmacenR2 Crear(OpcionesR2 o, HttpClientFactory? http = null) =>
+        new(ClienteS3(o, http), o.Bucket!.Trim());
+
+    /// <summary>Cliente S3 de R2 (también lo usa la prueba contra el R2 real para revisar el bucket).</summary>
+    public static AmazonS3Client ClienteS3(OpcionesR2 o, HttpClientFactory? http = null)
     {
         var config = new AmazonS3Config
         {
@@ -97,7 +101,7 @@ public sealed class AlmacenR2 : IAlmacenArchivos, IDisposable
         };
         if (http is not null) config.HttpClientFactory = http;
         var credenciales = new BasicAWSCredentials(o.AccessKeyId!.Trim(), o.SecretAccessKey!.Trim());
-        return new AlmacenR2(new AmazonS3Client(credenciales, config), o.Bucket!.Trim());
+        return new AmazonS3Client(credenciales, config);
     }
 
     public async Task GuardarAsync(string clave, byte[] contenido, CancellationToken ct = default)

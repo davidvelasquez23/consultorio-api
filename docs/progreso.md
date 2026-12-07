@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones. Pendiente fuera del código: que la API arranque con R2 (`Almacen__R2__CuentaId` local) |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -807,4 +807,18 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - **Fase 10** (`plan.md`): se anotaron la limpieza de la bitácora y de los datos de la construcción (con autorización) y el reinicio de la secuencia de recetas.
 
 **Fase 4 terminada.** Siguiente: Fase 5 (inventario), cuando el usuario dé el OK.
+
+### Cloudflare R2 funcionando (2026-12-07)
+
+- El usuario corrigió `Almacen__R2__CuentaId` en `conexion.local.json` y en Render; las cuatro variables tienen los mismos valores en los dos lados.
+- La API local, en otra instancia en el puerto 5199, arrancó con `Adjuntos en Cloudflare R2 (bucket consultorio-adjuntos).` Se detuvo al terminar; el puerto quedó libre.
+- **Prueba real contra el bucket** (`Integracion/R2RealTests`, solo con `CONSULTORIO_PRUEBAS_R2_REAL=1`; lee Almacen:R2 de `conexion.local.json` sin imprimirlo y no toca la base). Pasó:
+  - subió un PDF pequeño con una clave nueva;
+  - confirmó que la clave no se sobrescribe;
+  - lo leyó y lo comparó byte a byte;
+  - lo borró y comprobó que ya no está;
+  - el bucket quedó con **0 objetos**.
+- No se probó por los endpoints de la API, porque una subida deja una fila en `cli.adjunto` y entradas en la bitácora, que no se borran.
+- **Pruebas**: backend 270 en total, 269 en verde y 1 omitida (la de R2 real, que requiere la variable).
+- **Pendiente para la Fase 10**: en Render, subir, ver, descargar y anular un adjunto, y comprobar que el archivo sigue ahí después de un redespliegue.
 
