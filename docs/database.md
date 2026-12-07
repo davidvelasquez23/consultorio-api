@@ -217,6 +217,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 23 | `V023__cli_adjuntos.sql` | 4B | `a7558f54…` |
 | 24 | `V024__cli_historial_impresiones.sql` | 4B | `35a3e672…` |
 | 25 | `V025__seg_habilitar_expediente.sql` | 4B | `9c476cca…` |
+| 26 | `V026__cli_firma_nota_consulta.sql` | 4B (revisión) | `7db782cd…` |
 
 ### `public`
 
@@ -383,7 +384,7 @@ No aplica el bloqueo por mes cerrado (F4B-10). Nada se borra: los antecedentes s
 | `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite)` (V024) | Eventos `ATENCION` y `RECETA` del rango, más reciente primero, con `total_filas`. Las fases 6, 7 y 9 agregan facturas, pagos, insumos, notas y constancias |
 | `cli.fn_encabezado_impresion()`, `fn_paciente_impresion` (sin RTN), `fn_medico_impresion(id, p_firma)`, `fn_alergias`, `fn_atencion_impresion` | Piezas de las impresiones. Encabezado: nombre, dirección, teléfonos, correo, **logo del login** y colores (F4B-6). `fn_atencion_impresion` trae `notas: []`, lista para la Fase 9 (F4B-12) |
 | `cli.fn_receta_imprimir(p_id, ...)` | IMP-01: 51424, 51428 (anulada no se imprime). Médico con firma (F4B-7) |
-| `cli.fn_atencion_imprimir(p_id, ...)` | IMP-02: paciente, alergias vigentes y atención |
+| `cli.fn_atencion_imprimir(p_id, ...)` | IMP-02: paciente, alergias vigentes, atención y `medico` **con firma** (V026: igual que la receta) |
 | `cli.fn_expediente_imprimir(p_paciente_id, p_desde, p_hasta, ...)` | IMP-03: 51301, 51440 (rango inválido). Antecedentes, atenciones del rango con sus recetas, y adjuntos. Sin montos |
 | `seg.pantalla` | V025 habilita CLI-01 a CLI-05 |
 
@@ -571,6 +572,8 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51434 | — (422) | El adjunto ya está anulado. | `cli.fn_adjunto_anular` |
 | 51435 | — (422) | El motivo de la anulación es obligatorio. | `cli.fn_adjunto_anular` |
 | 51440 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `cli.fn_expediente_imprimir` |
+
+API del paciente en el expediente (revisión de la 4B): `GET /api/cli/pacientes?texto` y `GET /api/cli/pacientes/{id}`, solo lectura, con `[PermisoEnAlguna]`: VER en PAC-01 o en cualquier pantalla CLI; si no, 403.
 
 Errores de la API sin código (Fase 4B): el archivo del adjunto se valida en la API por su contenido (vacío, tipo, más de 10 MB) → 422, antes de guardarlo; la petición multipart tiene un tope de 12 MB. Un adjunto registrado cuyo archivo falta en el almacén → 404. Recetas sin `pacienteId` ni `atencionId`, e historial con `hasta` anterior a `desde` → 400. `uq_atencion_cita` (23505) se traduce a "Esa cita ya tiene una atención.".
 

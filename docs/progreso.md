@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B construida (2026-12-07), en revisión |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B terminada con los cambios de la revisión (2026-12-07), en revisión |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -730,3 +730,20 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - El número de receta sale de una secuencia: las pruebas consumen números (revertidos), así que habrá huecos. Antes de producción (Fase 10) conviene reiniciar la secuencia si se quiere empezar en 1.
 - En la base hay datos reales creados por el usuario desde la aplicación (paciente "Jose Cuervo", médica "Ana Ruth", una cita); no se tocaron.
 - Las pantallas no se probaron en el navegador contra la API; se probaron las reglas puras, la API (HTTP) y la base.
+
+### Revisión del usuario (2026-12-07)
+
+| # | Punto | Resultado |
+|---|---|---|
+| 1, 2, 5, 6 | Motivo obligatorio; presión completa; receta solo desde la atención; sin RTN en impresiones | Aprobados |
+| 3 | Adjunto anulado descargable | Aprobado. En la lista se ve marcado **Anulado** con su motivo (ya era así) |
+| 4 | Buscar pacientes desde el expediente | **Cambiado:** con VER en PAC-01 **o en cualquier pantalla CLI**. Nuevo `GET /api/cli/pacientes` y `/{id}` (solo lectura) con el atributo nuevo `[PermisoEnAlguna]`; la auditoría de endpoints lo reconoce. El expediente usa estos endpoints para la búsqueda y para el encabezado del paciente |
+| 7 | Firma en la nota de consulta | **Cambiado:** IMP-02 lleva la firma del médico igual que la receta (imagen si la tiene; si no, línea para firmar), con nombre y colegiación. V026 (`7db782cd…`), ensayada con el MCP, aplicada y verificada |
+
+- **Hook local en los dos repos** que rechaza commits en `main` (`.githooks/pre-commit` con `core.hooksPath`), documentado en los `CLAUDE.md`. Probado en un repositorio temporal: en `main` se rechaza con el mensaje (salida 1) y en otra rama pasa.
+- **Fase 10** (`docs/plan.md`): se anotaron la desactivación del hook al fusionar a `main` y la secuencia de recetas.
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **253 de 253 en verde, 0 omitidas** (2 nuevas: búsqueda de pacientes por permiso; nota de consulta de un médico sin firma) |
+| Frontend | 90 de 90; `npm run lint` y `npm run build` limpios |

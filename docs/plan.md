@@ -368,6 +368,8 @@
 - **Limpieza de datos de prueba** con un script en `db/scripts/`, revisado, autorizado y ejecutado con el MCP; después rige "nada se borra".
 - **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
 - Revisión de logs sin datos clínicos (10.7).
+- **Hook que rechaza commits en `main`** (`.githooks/pre-commit`, Fase 4B): se desactiva al fusionar a `main`, con la autorización del usuario. En cada repo, `git config --unset core.hooksPath` antes de la fusión, y `git config core.hooksPath .githooks` al volver a `dav_cambios`. (Una fusión sin conflictos no ejecuta `pre-commit`; una con conflictos sí, al hacer el commit de la fusión.)
+- **Secuencia de recetas** (`cli.receta_numero_seq`, Fase 4B): las pruebas consumen números (se revierten, pero la secuencia no), así que la numeración tiene huecos. Antes de usar el sistema, decidir si se reinicia para que la primera receta real sea la 1 (`ALTER SEQUENCE … RESTART`, como migración y solo si `cli.receta` está vacía).
 
 ---
 
