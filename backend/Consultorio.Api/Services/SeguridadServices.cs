@@ -167,7 +167,7 @@ public sealed class PermisosService(IPermisoRepository repositorio, IRolReposito
     {
         var rol = (await roles.ListarAsync()).FirstOrDefault(r => r.RolId == rolId)
                   ?? throw new ReglaNegocioException("El rol no existe.", StatusCodes.Status404NotFound);
-        var lista = await repositorio.ObtenerDelRolAsync(rolId);
+        var lista = await repositorio.ObtenerAsignadosAsync(rolId);
         return new PermisosRolDto
         {
             RolId = rolId,

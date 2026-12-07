@@ -222,6 +222,26 @@ public sealed class SeguridadHttpTests
     }
 
     [Fact]
+    public async Task La_matriz_de_un_rol_inactivo_muestra_sus_permisos_guardados()
+    {
+        // Un rol inactivo no tiene permisos efectivos, pero la matriz no debe perder los guardados:
+        // si se mostrara vacía, guardarla los borraría.
+        await using var db = await DbPrueba.AbrirAsync();
+        var admin = DbPrueba.NombreUnico();
+        await db.CrearUsuarioAsync(admin, Contrasena, await db.RolAdministradorAsync(), debeCambiarContrasena: false);
+        var rol = await db.CrearRolAsync();
+        await db.DarPermisosAsync(rol, ("SEG-02", "VER"), ("SEG-06", "VER"));
+        await db.ExecuteAsync("UPDATE seg.rol SET activo = false WHERE rol_id = @rol", new { rol });
+        await using var api = new ApiFactory(db);
+        var (cliente, token) = await EntrarAsync(api, admin);
+
+        var data = (await (await cliente.GetConTokenAsync($"/api/seg/permisos/{rol}", token)).JsonAsync()).GetProperty("data");
+
+        Assert.Equal(["SEG-02", "SEG-06"], data.GetProperty("permisos").EnumerateArray()
+            .Select(p => p.GetProperty("pantalla").GetString()).Order());
+    }
+
+    [Fact]
     public async Task Los_permisos_del_administrador_no_se_editan_por_HTTP()
     {
         await using var db = await DbPrueba.AbrirAsync();

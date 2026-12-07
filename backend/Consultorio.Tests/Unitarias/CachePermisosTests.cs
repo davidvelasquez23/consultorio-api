@@ -32,6 +32,7 @@ public sealed class CachePermisosTests
             return Task.FromResult<IReadOnlyList<(string, string)>>(EnBase.ToList());
         }
 
+        public Task<IReadOnlyList<(string Pantalla, string Accion)>> ObtenerAsignadosAsync(int rolId) => throw new NotSupportedException();
         public Task<IReadOnlyList<PantallaFila>> ListarPantallasAsync() => throw new NotSupportedException();
         public Task<IReadOnlyList<PantallaFila>> MenuAsync(int rolId) => throw new NotSupportedException();
         public Task GuardarAsync(int rolId, string permisosJson, int usuarioAccionId, string? direccionIp) => throw new NotSupportedException();

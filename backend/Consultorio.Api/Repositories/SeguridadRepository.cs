@@ -44,7 +44,10 @@ public sealed class RolRepository(IDb db) : IRolRepository
 public interface IPermisoRepository
 {
     Task<bool> TieneAsync(int rolId, string pantalla, string accion);
+    /// <summary>Permisos efectivos (autorización): el rol de sistema todo, un rol inactivo nada.</summary>
     Task<IReadOnlyList<(string Pantalla, string Accion)>> ObtenerDelRolAsync(int rolId);
+    /// <summary>Permisos guardados (matriz de SEG-04): también los de un rol inactivo.</summary>
+    Task<IReadOnlyList<(string Pantalla, string Accion)>> ObtenerAsignadosAsync(int rolId);
     Task<IReadOnlyList<PantallaFila>> ListarPantallasAsync();
     Task<IReadOnlyList<PantallaFila>> MenuAsync(int rolId);
     Task GuardarAsync(int rolId, string permisosJson, int usuarioAccionId, string? direccionIp);
@@ -59,6 +62,21 @@ public sealed class PermisoRepository(IDb db) : IPermisoRepository
 
     public async Task<IReadOnlyList<(string Pantalla, string Accion)>> ObtenerDelRolAsync(int rolId) =>
         (await db.QueryAsync<PermisoFila>("SELECT * FROM seg.fn_permisos_rol(p_rol_id => @rolId)", new { rolId }))
+        .Select(p => (p.PantallaCodigo, p.Accion)).ToList();
+
+    public async Task<IReadOnlyList<(string Pantalla, string Accion)>> ObtenerAsignadosAsync(int rolId) =>
+        (await db.QueryAsync<PermisoFila>(
+            """
+            SELECT pantalla_codigo, accion
+            FROM seg.fn_permisos_rol(p_rol_id => @rolId)
+            WHERE EXISTS (SELECT 1 FROM seg.rol WHERE rol_id = @rolId AND es_sistema)
+            UNION ALL
+            SELECT p.codigo, rp.accion
+            FROM seg.rol_permiso rp
+            JOIN seg.pantalla p ON p.pantalla_id = rp.pantalla_id
+            JOIN seg.rol r ON r.rol_id = rp.rol_id
+            WHERE rp.rol_id = @rolId AND rp.permitido AND NOT r.es_sistema
+            """, new { rolId }))
         .Select(p => (p.PantallaCodigo, p.Accion)).ToList();
 
     public Task<IReadOnlyList<PantallaFila>> ListarPantallasAsync() =>
