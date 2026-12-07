@@ -18,9 +18,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RelojHonduras>();
 builder.Services.AddSingleton<ConexionDb>();
 builder.Services.AddSingleton<IDb, Db>();
-// Adjuntos clínicos: carpeta local (Almacen:Ruta); en la Fase 10 se cambia esta línea (F4B-11).
-builder.Services.AddSingleton<IAlmacenArchivos>(sp =>
-    AlmacenLocal.Desde(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
+// Adjuntos clínicos (F4B-11): Cloudflare R2 si están las variables Almacen__R2__*; si no, la carpeta
+// local Almacen:Ruta. Ver Almacenes.Crear.
+builder.Services.AddSingleton<IAlmacenArchivos>(sp => Almacenes.Crear(
+    sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>(),
+    sp.GetRequiredService<ILoggerFactory>().CreateLogger("Consultorio.Almacen")));
 builder.Services.AddHealthChecks();
 
 // ---------- Repositorios ----------
@@ -116,6 +118,9 @@ builder.Services.AddControllers(o =>
     });
 
 var app = builder.Build();
+
+// El almacén se crea al arrancar: con la configuración de R2 incompleta, la API no inicia.
+app.Services.GetRequiredService<IAlmacenArchivos>();
 
 // Encabezados reenviados (IP real y https detrás del proxy de Render): los activa
 // ASPNETCORE_FORWARDEDHEADERS_ENABLED=true en el Dockerfile, antes de este pipeline.

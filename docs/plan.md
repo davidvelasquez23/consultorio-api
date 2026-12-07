@@ -368,11 +368,11 @@
 - **Static Site:** build `npm ci && npm run build`, publicación `dist`, rewrite SPA.
 - **Adjuntos persistentes** (D3) con su respaldo; pruebas de lectura, descarga, sustitución lógica y conservación tras reinicio y redeploy.
 - **Respaldos:** plan de pago de la base con backups/PITR, retención confirmada, prueba real de restauración en un entorno separado, procedimiento documentado (responsable y frecuencia).
-- **Limpieza de datos de prueba** con un script en `db/scripts/`, revisado, autorizado y ejecutado con el MCP; después rige "nada se borra".
+- **Limpieza de la bitácora y de los datos generados durante la construcción**, con la autorización del usuario: un script en `db/scripts/`, revisado, autorizado y ejecutado con el MCP. Comprende las entradas de `seg.bitacora` de la construcción (inmutable: el script desactiva su protección solo en esa transacción), los datos de prueba (por ejemplo, los pacientes "(Datos de prueba)" del script 002 y su historial) y los adjuntos de prueba con sus archivos en R2. Después rige "nada se borra".
 - **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
 - Revisión de logs sin datos clínicos (10.7).
 - **Hook que rechaza commits en `main`** (`.githooks/pre-commit`, Fase 4B): se desactiva al fusionar a `main`, con la autorización del usuario. En cada repo, `git config --unset core.hooksPath` antes de la fusión, y `git config core.hooksPath .githooks` al volver a `dav_cambios`. (Una fusión sin conflictos no ejecuta `pre-commit`; una con conflictos sí, al hacer el commit de la fusión.)
-- **Secuencia de recetas** (`cli.receta_numero_seq`, Fase 4B): las pruebas consumen números (se revierten, pero la secuencia no), así que la numeración tiene huecos. Antes de usar el sistema, decidir si se reinicia para que la primera receta real sea la 1 (`ALTER SEQUENCE … RESTART`, como migración y solo si `cli.receta` está vacía).
+- **Secuencia de recetas** (`cli.receta_numero_seq`, Fase 4B): las pruebas consumen números (se revierten, pero la secuencia no), así que la numeración tiene huecos. **Se reinicia** para que la primera receta real sea la 1 (`ALTER SEQUENCE … RESTART`, como migración, después de la limpieza y solo si `cli.receta` está vacía).
 
 ---
 

@@ -393,7 +393,7 @@ No aplica el bloqueo por mes cerrado (F4B-10). Nada se borra: los antecedentes s
 | `cli.fn_expediente_imprimir(p_paciente_id, p_desde, p_hasta, ...)` | IMP-03: 51301, 51440 (rango inválido). Antecedentes, atenciones del rango con sus recetas, y adjuntos. Sin montos |
 | `seg.pantalla` | V025 habilita CLI-01 a CLI-05 |
 
-Almacén de adjuntos: `IAlmacenArchivos` en la API (`AlmacenLocal`, carpeta `Almacen:Ruta`, por omisión `almacen/`, ignorada por Git). Claves `adjuntos/yyyy/MM/<guid>.<pdf|jpg|png>`, generadas y validadas por la API. La API reconoce el tipo por el contenido (no por el nombre), guarda el archivo antes de registrarlo y lo descarta si el registro falla.
+Almacén de adjuntos: `IAlmacenArchivos` en la API. `Almacenes.Crear` elige al arrancar: **Cloudflare R2** (`AlmacenR2`, bucket privado, API S3 con `AWSSDK.S3`) si están las cuatro variables `Almacen__R2__CuentaId`, `Almacen__R2__Bucket`, `Almacen__R2__AccessKeyId` y `Almacen__R2__SecretAccessKey`; si no hay ninguna, la carpeta local (`AlmacenLocal`, `Almacen:Ruta`, por omisión `almacen/`, ignorada por Git); si faltan algunas o la cuenta no es válida, la API no arranca y el mensaje nombra las variables, nunca sus valores. En R2 una clave nunca se sobrescribe (`If-None-Match: *`), no hay enlaces públicos ni prefirmados y el log solo muestra el bucket. Claves `adjuntos/yyyy/MM/<guid>.<pdf|jpg|png>`, generadas y validadas por la API. La API reconoce el tipo por el contenido (no por el nombre), guarda el archivo antes de registrarlo y lo descarta si el registro falla.
 
 ### `seg`
 

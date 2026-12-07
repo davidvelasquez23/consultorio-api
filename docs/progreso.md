@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B terminada con los cambios de la revisión (2026-12-07), en revisión |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -69,7 +69,7 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
 | Base | Se empieza desde cero |
 | D1 | **Autorizado.** Script `db/scripts/001__limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*`. Se ejecuta con el MCP en la Fase 1, **con OK explícito del usuario** en esa sesión |
 | D2 | **Sin migrador.** Migración en `db/migrations/` → commit → aplicar con el MCP → registrar en `public.schema_migrations` (versión, nombre, checksum, fecha) con el MCP → verificar los objetos con el MCP. Flujo en `CLAUDE.md` y `docs/database.md` §4 |
-| D3 | Se decide en la Fase 4 (preferencia: Cloudflare R2) |
+| D3 | **Cloudflare R2** (Fase 4), bucket privado `consultorio-adjuntos`; en local, la carpeta `almacen/` si no hay variables de R2 |
 | D4 | xUnit v3 + `WebApplicationFactory`. **Opción A aprobada:** `conexion.local.json` en la raíz del backend, ignorado por Git, solo para la API local y las pruebas; el agente nunca lo abre. Pruebas con base siempre con rollback, también las de concurrencia |
 | D5 | El usuario revisa los planes en Render |
 | D6 | Admin inicial en un seed versionado aplicado con el MCP. El seed lleva **solo el hash BCrypt**; la contraseña temporal se entrega únicamente en la conversación. Cambio obligatorio en el primer ingreso |
@@ -780,3 +780,45 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 - En total, 10 antecedentes (uno no vigente), 8 atenciones fechadas de junio a noviembre de 2026 y 8 recetas, una de ellas anulada (n.º 107 a 114). No hay adjuntos, porque su archivo tendría que existir en el almacén.
 - Se insertaron con SQL directo, para poder fechar en el pasado, y por eso no hay entradas en la bitácora. Antes de producción (Fase 10) hay que decidir si se quitan; borrarlos requiere autorización.
 - Observado en la bitácora: el usuario eliminó desde la aplicación el historial de Jose Cuervo (2026-12-07 08:08, motivo "creare otro"). Fue la función nueva funcionando; mis scripts no lo tocaron.
+
+### Adjuntos en Render: Cloudflare R2 (2026-12-07, pedido del usuario)
+
+- **Causa probable del error en Render** (revisada en el código, sin acceso a Render): el `Dockerfile` copia la API a `/app` como `root` y la ejecuta con `USER app`. El almacén local escribe en `/app/almacen` (`ContentRootPath` + `Almacen:Ruta`), y crear esa carpeta da `UnauthorizedAccessException`. El middleware la convierte en un 500 genérico. Aunque tuviera permiso, el disco de Render es efímero y los archivos se perderían en cada despliegue.
+- **`AlmacenR2`**: Cloudflare R2 con `AWSSDK.S3` 4.1.4.
+  - La configuración sale de las variables `Almacen__R2__*` (declaradas sin valor en `render.yaml`).
+  - Sin variables, sigue la carpeta local. Con variables incompletas, la API no arranca.
+  - Usa el endpoint `https://<cuenta>.r2.cloudflarestorage.com`, la región `auto` y el estilo de ruta.
+  - Las sumas de verificación van solo cuando se requieren, sin `aws-chunked`.
+  - Usa `If-None-Match: *` para no sobrescribir y lee el archivo completo (≤ 10 MB) antes de responder.
+- **Pruebas**:
+  - R2 simulado en memoria (`R2Simulado`), que recibe las peticiones reales del SDK: el mismo contrato que el almacén local; URL, firma en el encabezado y que el secreto no aparece; claves rechazadas sin llamar a R2; elección del almacén y logs sin credenciales.
+  - Una prueba HTTP con R2 simulado: subir, descargar, ver, descartar al fallar el registro y borrar al eliminar el historial.
+  - Resultado: **267 de 267 en verde, 0 omitidas**.
+- **Pendiente**: probar contra el R2 real después de configurar las variables en Render (subir, ver, descargar y anular un adjunto).
+
+### Cierre de la Fase 4 (2026-12-07)
+
+- **Arranque local con R2**: la API **no arrancó**. `Almacen__R2__CuentaId` (en `conexion.local.json`) tiene una URL o un dominio en lugar del Account ID; las otras tres variables están. Desde ahora el mensaje dice qué le pasa a la cuenta sin mostrarla (URL, cantidad de caracteres o caracteres no válidos), y la cuenta se acepta en mayúsculas o con espacios alrededor. Lo corrige el usuario; luego se vuelve a arrancar y en el log debe salir `Adjuntos en Cloudflare R2 (bucket consultorio-adjuntos).` Conviene revisar el mismo valor en Render.
+- **Corregido**: la API de las pruebas leía el R2 de `conexion.local.json` (entorno `Development`). Con R2 válido, las pruebas habrían subido y borrado archivos en el bucket real. `ApiFactory` ahora usa siempre su carpeta temporal o el R2 simulado; lo prueba `Las_pruebas_nunca_usan_el_R2_real_de_la_configuracion_local`.
+- **Pruebas**:
+  - Backend: **269 de 269 en verde, 0 omitidas**, con el `conexion.local.json` actual.
+  - Frontend: 94 de 94; `lint` y `build` limpios.
+  - El frontend estaba en `main`, ya fusionado por el usuario con `dav_cambios` (`deba19f`); no se cambió de rama.
+- **Fase 10** (`plan.md`): se anotaron la limpieza de la bitácora y de los datos de la construcción (con autorización) y el reinicio de la secuencia de recetas.
+
+**Fase 4 terminada.** Siguiente: Fase 5 (inventario), cuando el usuario dé el OK.
+
+### Cloudflare R2 funcionando (2026-12-07)
+
+- El usuario corrigió `Almacen__R2__CuentaId` en `conexion.local.json` y en Render; las cuatro variables tienen los mismos valores en los dos lados.
+- La API local, en otra instancia en el puerto 5199, arrancó con `Adjuntos en Cloudflare R2 (bucket consultorio-adjuntos).` Se detuvo al terminar; el puerto quedó libre.
+- **Prueba real contra el bucket** (`Integracion/R2RealTests`, solo con `CONSULTORIO_PRUEBAS_R2_REAL=1`; lee Almacen:R2 de `conexion.local.json` sin imprimirlo y no toca la base). Pasó:
+  - subió un PDF pequeño con una clave nueva;
+  - confirmó que la clave no se sobrescribe;
+  - lo leyó y lo comparó byte a byte;
+  - lo borró y comprobó que ya no está;
+  - el bucket quedó con **0 objetos**.
+- No se probó por los endpoints de la API, porque una subida deja una fila en `cli.adjunto` y entradas en la bitácora, que no se borran.
+- **Pruebas**: backend 270 en total, 269 en verde y 1 omitida (la de R2 real, que requiere la variable).
+- **Pendiente para la Fase 10**: en Render, subir, ver, descargar y anular un adjunto, y comprobar que el archivo sigue ahí después de un redespliegue.
+

@@ -4,8 +4,8 @@ namespace Consultorio.Api.Infrastructure;
 
 /// <summary>
 /// Almacén de archivos clínicos (adjuntos de CLI-04), intercambiable (F4B-11). La base guarda solo
-/// los metadatos y la clave; el archivo vive aquí. Hoy: una carpeta local (<see cref="AlmacenLocal"/>).
-/// En la Fase 10 se cambia la implementación (R2 o disco de Render) sin tocar pantallas ni base.
+/// los metadatos y la clave; el archivo vive aquí: una carpeta local (<see cref="AlmacenLocal"/>) o
+/// un bucket privado de Cloudflare R2 (<see cref="AlmacenR2"/>), según la configuración (<see cref="Almacenes"/>).
 /// Los archivos nunca se sirven públicamente: solo la API los lee, con permiso.
 /// </summary>
 public interface IAlmacenArchivos
