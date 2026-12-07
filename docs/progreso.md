@@ -11,7 +11,7 @@
 | 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | Terminada (2026-12-06) |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Terminada (2026-12-06), en revisión |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
-| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | 4A terminada (2026-12-06). 4B terminada con los cambios de la revisión (2026-12-07), en revisión |
+| 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones. Pendiente fuera del código: que la API arranque con R2 (`Almacen__R2__CuentaId` local) |
 | 5 | Inventario (INV-01 a INV-05) | Pendiente |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
@@ -69,7 +69,7 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
 | Base | Se empieza desde cero |
 | D1 | **Autorizado.** Script `db/scripts/001__limpieza_objetos_previos.sql` con `DROP` de `seg.rol`, `seg.usuario`, `seg.bitacora`, `cfg.fn_ahora()` y las funciones `seg.usp_*`. Se ejecuta con el MCP en la Fase 1, **con OK explícito del usuario** en esa sesión |
 | D2 | **Sin migrador.** Migración en `db/migrations/` → commit → aplicar con el MCP → registrar en `public.schema_migrations` (versión, nombre, checksum, fecha) con el MCP → verificar los objetos con el MCP. Flujo en `CLAUDE.md` y `docs/database.md` §4 |
-| D3 | Se decide en la Fase 4 (preferencia: Cloudflare R2) |
+| D3 | **Cloudflare R2** (Fase 4), bucket privado `consultorio-adjuntos`; en local, la carpeta `almacen/` si no hay variables de R2 |
 | D4 | xUnit v3 + `WebApplicationFactory`. **Opción A aprobada:** `conexion.local.json` en la raíz del backend, ignorado por Git, solo para la API local y las pruebas; el agente nunca lo abre. Pruebas con base siempre con rollback, también las de concurrencia |
 | D5 | El usuario revisa los planes en Render |
 | D6 | Admin inicial en un seed versionado aplicado con el MCP. El seed lleva **solo el hash BCrypt**; la contraseña temporal se entrega únicamente en la conversación. Cambio obligatorio en el primer ingreso |
@@ -795,4 +795,16 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
   - Una prueba HTTP con R2 simulado: subir, descargar, ver, descartar al fallar el registro y borrar al eliminar el historial.
   - Resultado: **267 de 267 en verde, 0 omitidas**.
 - **Pendiente**: probar contra el R2 real después de configurar las variables en Render (subir, ver, descargar y anular un adjunto).
+
+### Cierre de la Fase 4 (2026-12-07)
+
+- **Arranque local con R2**: la API **no arrancó**. `Almacen__R2__CuentaId` (en `conexion.local.json`) tiene una URL o un dominio en lugar del Account ID; las otras tres variables están. Desde ahora el mensaje dice qué le pasa a la cuenta sin mostrarla (URL, cantidad de caracteres o caracteres no válidos), y la cuenta se acepta en mayúsculas o con espacios alrededor. Lo corrige el usuario; luego se vuelve a arrancar y en el log debe salir `Adjuntos en Cloudflare R2 (bucket consultorio-adjuntos).` Conviene revisar el mismo valor en Render.
+- **Corregido**: la API de las pruebas leía el R2 de `conexion.local.json` (entorno `Development`). Con R2 válido, las pruebas habrían subido y borrado archivos en el bucket real. `ApiFactory` ahora usa siempre su carpeta temporal o el R2 simulado; lo prueba `Las_pruebas_nunca_usan_el_R2_real_de_la_configuracion_local`.
+- **Pruebas**:
+  - Backend: **269 de 269 en verde, 0 omitidas**, con el `conexion.local.json` actual.
+  - Frontend: 94 de 94; `lint` y `build` limpios.
+  - El frontend estaba en `main`, ya fusionado por el usuario con `dav_cambios` (`deba19f`); no se cambió de rama.
+- **Fase 10** (`plan.md`): se anotaron la limpieza de la bitácora y de los datos de la construcción (con autorización) y el reinicio de la secuencia de recetas.
+
+**Fase 4 terminada.** Siguiente: Fase 5 (inventario), cuando el usuario dé el OK.
 
