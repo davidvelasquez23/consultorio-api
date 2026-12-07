@@ -1,0 +1,14 @@
+#!/bin/sh
+# Hook local (core.hooksPath = .githooks): rechaza cualquier commit en la rama main.
+# Se trabaja en dav_cambios; main solo recibe fusiones autorizadas (ver CLAUDE.md).
+rama=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+if [ "$rama" = "main" ]; then
+  echo "" >&2
+  echo "COMMIT RECHAZADO: está en la rama 'main'." >&2
+  echo "En este repositorio no se hace commit en main; se trabaja en 'dav_cambios'." >&2
+  echo "Sus cambios siguen en la copia de trabajo: cambie de rama y repita el commit." >&2
+  echo "(Hook local .githooks/pre-commit; ver CLAUDE.md, sección Git.)" >&2
+  echo "" >&2
+  exit 1
+fi
+exit 0
