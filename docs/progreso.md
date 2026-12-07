@@ -747,3 +747,29 @@ Conexión confirmada con el MCP: `clinica_kw1m`.
 |---|---|
 | Backend | **253 de 253 en verde, 0 omitidas** (2 nuevas: búsqueda de pacientes por permiso; nota de consulta de un médico sin firma) |
 | Frontend | 90 de 90; `npm run lint` y `npm run build` limpios |
+
+### Revisión 2 del usuario (2026-12-07): A a F
+
+| # | Pedido | Hecho |
+|---|---|---|
+| A | Eliminar historial clínico | Acción nueva CLI-05 · `ELIMINAR` (por omisión solo el administrador; se asigna en SEG-04), validada siempre en la base sin caché. `cli.fn_historial_eliminar`: motivo (51441), nombre completo escrito (51442, comparado con `cfg.fn_texto_clave`), paciente y atenciones bloqueados, borra antecedentes, atenciones, recetas con líneas y adjuntos; la API borra los archivos después de confirmar. Paciente, citas y lo fiscal quedan. Bitácora con motivo y conteos. Excepción documentada en la especificación (§4.5 y §6). Notas para las fases 6, 7 y 9 en `plan.md` |
+| B | Imprimir receta desde la atención | En el detalle de la atención (y en el historial), cada receta vigente tiene "Imprimir receta" |
+| C | Imprimir atención | IMP-02 ampliada: todas las recetas (anuladas en una línea "Receta n.º X anulada: motivo"), adjuntos vigentes (nombre, tipo, fecha) y firma. Casilla "Solo la nota". En el historial, cada atención se ve y se imprime. IMP-03 muestra las recetas anuladas en una línea |
+| D | Ver adjuntos | "Ver" abre el archivo en otra pestaña con la sesión (`GET /api/cli/adjuntos/{id}/ver`, inline), CLI-04 · `VER`, bitácora `VER` |
+| E, F | Hook y secuencia de recetas | Hechos en la revisión anterior |
+
+- **V027** (`7adb00cb…`): el `/* autorizado */` se usó solo en la sentencia que quita y vuelve a crear `ck_pantalla_accion_accion`, como se autorizó. Ensayada con el MCP, aplicada y verificada (119 acciones, 37 funciones `cli`).
+- **Bitácora sin contenido clínico** (opción b): desde V027 antecedentes, atenciones, recetas y adjuntos guardan solo ids, estado y motivo. Verificado con el MCP: **6 entradas anteriores tienen contenido clínico** (antecedente `CREAR` ×2, atención `CREAR` ×1, receta `CREAR` ×1 con sus líneas, adjunto `CREAR` ×1 y `DESCARGAR` ×1 con el nombre del archivo). Las de `IMPRIMIR` no lo tienen. La bitácora es inmutable (51001): se conservan.
+- Datos reales del usuario (2 antecedentes, 1 atención, 1 receta, 1 adjunto, del 2026-12-07) intactos al terminar; las pruebas no dejaron datos.
+
+### Agregado por mí, para revisión
+
+1. Si un archivo no se puede borrar del almacén, el historial se elimina igual (ya confirmado en la base); la respuesta lo cuenta (`archivosNoBorrados`), la pantalla avisa y el log guarda solo la clave.
+2. "Ver" un adjunto anulado también se permite, igual que descargarlo.
+3. El nombre para confirmar se compara sin mayúsculas, tildes ni espacios de más (como la búsqueda).
+
+| Conjunto | Resultado |
+|---|---|
+| Backend | **258 de 258 en verde, 0 omitidas** (nuevas: eliminar historial en base, HTTP y concurrencia; ELIMINAR sin caché; bitácora sin contenido; ver adjunto; IMP-02 completa) |
+| Frontend | 94 de 94; `npm run lint` y `npm run build` limpios |
+

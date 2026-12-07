@@ -255,6 +255,7 @@
 - `fac.documento` (tipo, CAI, número, fecha de Honduras, paciente opcional, nombre del cliente obligatorio, RTN, médico, atención, totales: exento, gravado 15/18, ISV 15/18, total; estado; sesión de caja nullable), `fac.documento_linea` (servicio o artículo, cantidad, precio sin ISV, descuento en monto, impuesto y porcentaje vigentes al emitir, no cobrado), `fac.documento_pago`.
 - Funciones: `fac.fn_documento_emitir` (correlativo SAR o de recibo dentro de la transacción; CAI vigente y con rango; existencia según `FACTURAR_SIN_STOCK`; movimientos `VENTA`/`CONSUMO`; egreso de líneas no cobradas; pagos = total), `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula consumos y egresos de líneas no cobradas).
 - **Requisito de la Fase 3A:** `fac.fn_documento_emitir` incrementa `cfg.cai.facturas_emitidas` en la **misma transacción** de emisión, con el CAI ya bloqueado (`FOR UPDATE`) junto con su `numero_siguiente`. Esa columna decide si CFG-02 permite corregir el CAI (51119): sin ella, un CAI con facturas se podría corregir.
+- **Requisito de la Fase 4B (eliminar historial clínico, V027):** si `fac.documento` liga una atención, la FK debe permitir que la atención se borre y el documento se conserve sin el vínculo (`ON DELETE SET NULL`, o `cli.fn_historial_eliminar` lo pone en `NULL` antes de borrar). El documento fiscal nunca se borra. Prueba: eliminar el historial de un paciente con factura ligada deja la factura intacta.
 
 ### Backend y frontend
 - Endpoints `/api/fac/documentos` (emitir, consultar con tope, anular), `/api/fac/documentos/{id}/impresion`.
@@ -286,6 +287,7 @@
 ### Base de datos
 - `egr.egreso` completo (gasto manual con proveedor, documento, comprobante adjunto; reemplazos conservados), `egr.egreso_comprobante` (historial de archivos), `egr.consumo` + `egr.consumo_linea`.
 - Funciones: `egr.fn_gasto_registrar/editar/anular`, `egr.fn_consumo_registrar/anular`.
+- **Requisito de la Fase 4B (eliminar historial clínico, V027):** igual que las facturas, un consumo (o movimiento de inventario, Fase 5/6) ligado a una atención se conserva y pierde el vínculo. Con su prueba.
 
 ### Backend y frontend
 - Endpoints `/api/egr/gastos`, `/api/egr/consumos`.
@@ -332,6 +334,7 @@
 ### Base de datos
 - `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes`).
 - `cli.nota_aclaratoria`, `cli.constancia` (constancia o incapacidad; número por secuencia; anulación con motivo).
+- **Requisito de la Fase 4B (eliminar historial clínico, V027):** las notas aclaratorias y constancias son clínicas: `cli.fn_historial_eliminar` debe borrarlas también (y contarlas en la bitácora), y su bitácora guarda solo ids, estado y motivo. Con su prueba.
 - `fac.caja_sesion`, `fac.caja_salida`, `fac.caja_cierre_detalle` (contado por forma de pago); funciones de abrir, salida (con gasto opcional, códigos `517xx`), anular salida, cerrar, corte parcial; integración con emisión y anulación de documentos (devolución de efectivo).
 
 ### Backend y frontend

@@ -375,8 +375,13 @@ paciente, y queda dentro del horario de la agenda.
   IMP-01                  Receta (carta o media   CLI-03 · `IMPRIMIR`
                           carta)                  
 
-  IMP-02                  Nota de consulta, con   CLI-02 · `IMPRIMIR`
-                          sus notas aclaratorias  
+  IMP-02                  Atención: nota de       CLI-02 · `IMPRIMIR`
+                          consulta con sus notas  
+                          aclaratorias, sus       
+                          recetas y la lista de   
+                          adjuntos; con "Solo la  
+                          nota", sin recetas ni   
+                          adjuntos                
 
   IMP-03                  Expediente completo por CLI-05 · `IMPRIMIR`
                           rango de fechas         
@@ -395,7 +400,28 @@ anulan. - **Constancias e incapacidades:** - las emite solo un médico
 ligado y activo, a su nombre; - la incapacidad solo para atenciones de
 los últimos 7 días, con 1 a 90 días de reposo; - se anulan con motivo,
 por el emisor o el administrador; - una anulada no se imprime. - Las
-impresiones clínicas quedan en la bitácora y no muestran montos.
+impresiones clínicas quedan en la bitácora y no muestran montos. - En
+IMP-02 e IMP-03, una receta anulada es una sola línea ("Receta n.º X
+anulada: motivo"); en IMP-02 los adjuntos anulados no se listan. - Los
+adjuntos se ven en otra pestaña con la sesión (nunca un enlace público),
+con CLI-04 · `VER`; verlos y descargarlos queda en la bitácora. - La
+bitácora de antecedentes, atenciones, recetas y adjuntos guarda solo
+ids, estado y motivo, nunca el contenido clínico (desde V027).
+
+**Eliminar historial clínico (excepción a "nada se borra"):** - acción
+CLI-05 · `ELIMINAR`, validada siempre en la base, sin caché; por
+omisión solo la tiene el administrador y se asigna en SEG-04; - pide
+motivo obligatorio y el nombre completo del paciente escrito para
+confirmar; - borra de verdad, en una transacción con el paciente
+bloqueado, sus antecedentes, atenciones, recetas con sus líneas y
+adjuntos, y los archivos de los adjuntos (después de confirmar); - las
+notas aclaratorias y constancias (Fase 9) son clínicas y se borran con
+el historial; - no borra los datos generales del paciente ni sus citas
+(las atendidas quedan sin atención ligada), ni nada fiscal o de
+inventario: las facturas (Fase 7) y consumos (Fase 6) ligados a una
+atención se conservan y pierden el vínculo; - la bitácora guarda quién,
+cuándo, el motivo y cuántos registros de cada tipo se borraron, nunca
+el contenido borrado.
 
 ### 4.6 Inventario
 
@@ -664,7 +690,9 @@ los filtros aplicados.
     clínicas, cambios de configuración) quedan en la bitácora.
 
 Además: - **Nada se borra:** documentos, movimientos, egresos, recetas,
-adjuntos, constancias y salidas cambian de estado. - **Meses cerrados:**
+adjuntos, constancias y salidas cambian de estado. Única excepción:
+eliminar el historial clínico de un paciente (CLI-05 · `ELIMINAR`,
+§4.5), que nunca toca datos fiscales ni de inventario. - **Meses cerrados:**
 toda operación que inserte, edite o anule datos con fecha debe comprobar
 en PostgreSQL que el período está abierto. La comprobación debe ocurrir
 dentro de la transacción que modifica los datos. - **Concurrencia del
