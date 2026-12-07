@@ -66,11 +66,22 @@ public static class Http
     public static Task<HttpResponseMessage> LoginAsync(this HttpClient cliente, string usuario, string contrasena) =>
         cliente.PostAsJsonAsync("/api/auth/login", new { nombreUsuario = usuario, contrasena });
 
+    /// <summary>
+    /// Token de la sesión. Si el login pide elegir sucursal (el usuario tiene varias: un administrador cuando la
+    /// base tiene más de una activa), entra en la Principal (PRI), que es donde trabajan las pruebas.
+    /// </summary>
     public static async Task<string> TokenAsync(this HttpClient cliente, string usuario, string contrasena)
     {
         var r = await cliente.LoginAsync(usuario, contrasena);
         r.EnsureSuccessStatusCode();
-        return (await r.JsonAsync()).GetProperty("data").GetProperty("token").GetString()!;
+        var data = (await r.JsonAsync()).GetProperty("data");
+        if (data.TryGetProperty("requiereSucursal", out var requiere) && requiere.ValueKind == JsonValueKind.True)
+        {
+            var principal = data.GetProperty("sucursales").EnumerateArray()
+                .First(s => s.GetProperty("codigo").GetString() == "PRI").GetProperty("sucursalId").GetInt32();
+            return await cliente.TokenAsync(usuario, contrasena, principal);
+        }
+        return data.GetProperty("token").GetString()!;
     }
 
     /// <summary>Token de la sesión en una sucursal elegida (usuario con varias).</summary>

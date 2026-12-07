@@ -107,7 +107,7 @@ public sealed class SeguridadHttpTests
         var nuevo = DbPrueba.NombreUnico("nuevo");
 
         var r = await cliente.EnviarAsync(HttpMethod.Post, "/api/seg/usuarios", token,
-            new { nombreUsuario = nuevo, nombreCompleto = "[PRUEBA] Nuevo", correo = (string?)null, rolId = rol });
+            new { nombreUsuario = nuevo, nombreCompleto = "[PRUEBA] Nuevo", correo = (string?)null, rolId = rol, sucursalIds = new[] { await db.SucursalPrincipalAsync() } });
 
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         var temporal = (await r.JsonAsync()).GetProperty("data").GetProperty("contrasenaTemporal").GetString()!;

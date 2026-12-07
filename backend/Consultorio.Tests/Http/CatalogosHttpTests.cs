@@ -239,20 +239,20 @@ public sealed class CatalogosHttpTests
 
         var fallido = DbPrueba.NombreUnico();
         var r = await cliente.EnviarAsync(HttpMethod.Post, "/api/seg/usuarios", token,
-            new { nombreUsuario = fallido, nombreCompleto = "Prueba", rolId = rol, medicoId = inactivo });
+            new { nombreUsuario = fallido, nombreCompleto = "Prueba", rolId = rol, medicoId = inactivo, sucursalIds = new[] { await db.SucursalPrincipalAsync() } });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
         Assert.Equal("51011", (await r.JsonAsync()).GetProperty("data").GetProperty("codigo").GetString());
         Assert.Equal(0, await db.ScalarAsync<long>("SELECT count(*) FROM seg.usuario WHERE nombre_usuario = @fallido", new { fallido }));
 
         var creado = await DataAsync(await cliente.EnviarAsync(HttpMethod.Post, "/api/seg/usuarios", token,
-            new { nombreUsuario = DbPrueba.NombreUnico(), nombreCompleto = "Prueba", rolId = rol, medicoId = activo }));
+            new { nombreUsuario = DbPrueba.NombreUnico(), nombreCompleto = "Prueba", rolId = rol, medicoId = activo, sucursalIds = new[] { await db.SucursalPrincipalAsync() } }));
         var usuarioId = creado.GetProperty("usuarioId").GetInt32();
         var usuario = await DataAsync(await cliente.GetConTokenAsync($"/api/seg/usuarios/{usuarioId}", token));
         Assert.Equal(activo, usuario.GetProperty("medicoId").GetInt32());
 
         // Editar sin médico lo desliga
         var editado = await DataAsync(await cliente.EnviarAsync(HttpMethod.Put, $"/api/seg/usuarios/{usuarioId}", token,
-            new { nombreCompleto = "Prueba", rolId = rol, medicoId = (int?)null }));
+            new { nombreCompleto = "Prueba", rolId = rol, medicoId = (int?)null, sucursalIds = new[] { await db.SucursalPrincipalAsync() } }));
         Assert.Equal(JsonValueKind.Null, editado.GetProperty("medicoId").ValueKind);
     }
 }
