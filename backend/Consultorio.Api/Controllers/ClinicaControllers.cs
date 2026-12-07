@@ -1,0 +1,186 @@
+using System.Text.Json;
+using Consultorio.Api.Auth;
+using Consultorio.Api.Dtos;
+using Consultorio.Api.Services;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Consultorio.Api.Controllers;
+
+// CLI-01 a CLI-05. Las impresiones (IMP-01 a IMP-03) usan IMPRIMIR de su pantalla de origen, se
+// piden con POST (cada una queda en la bitácora) y devuelven solo datos clínicos, sin montos.
+
+/// <summary>CLI-01 Antecedentes.</summary>
+[Route("api/cli/antecedentes")]
+public sealed class AntecedentesController(IAntecedentesService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CLI-01";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<AntecedenteDto>>>> Listar([FromQuery] int pacienteId) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(pacienteId)));
+
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<AntecedenteDto>>> Crear([FromBody] AntecedenteCrearRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CrearAsync(request, UsuarioId, Ip), "Antecedente agregado."));
+
+    /// <summary>Editar o marcar que ya no aplica (vigente = false). Los antecedentes no se borran.</summary>
+    [HttpPut("{id:int}")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<AntecedenteDto>>> Editar(int id, [FromBody] AntecedenteEditarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.EditarAsync(id, request, UsuarioId, Ip), "Antecedente actualizado."));
+}
+
+/// <summary>CLI-02 Atención e IMP-02 Nota de consulta.</summary>
+[Route("api/cli/atenciones")]
+public sealed class AtencionesController(IAtencionesService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CLI-02";
+
+    /// <summary>Médicos activos, médico del usuario, si es administrador y rangos de los signos vitales.</summary>
+    [HttpGet("opciones")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<AtencionOpcionesDto>>> Opciones() =>
+        Ok(ApiResponse.Ok(await servicio.OpcionesAsync(UsuarioId)));
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<AtencionDto>>>> Listar([FromQuery] int pacienteId) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(pacienteId, UsuarioId)));
+
+    [HttpGet("{id:int}")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<AtencionDto>>> Obtener(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ObtenerAsync(id, UsuarioId)));
+
+    /// <summary>Con citaId, la cita pasa a ATENDIDA en la misma transacción.</summary>
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<AtencionDto>>> Crear([FromBody] AtencionCrearRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CrearAsync(request, UsuarioId, Ip), "Atención guardada."));
+
+    /// <summary>Solo el mismo día, por el médico de la atención o el administrador.</summary>
+    [HttpPut("{id:int}")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<AtencionDto>>> Editar(int id, [FromBody] AtencionEditarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.EditarAsync(id, request, UsuarioId, Ip), "Atención actualizada."));
+
+    /// <summary>IMP-02: nota de consulta con sus notas aclaratorias.</summary>
+    [HttpPost("{id:int}/impresion")]
+    [Permiso(P, Acciones.Imprimir)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ImprimirAsync(id, UsuarioId, Ip)));
+}
+
+/// <summary>CLI-03 Recetas e IMP-01.</summary>
+[Route("api/cli/recetas")]
+public sealed class RecetasController(IRecetasService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CLI-03";
+
+    /// <summary>Recetas de un paciente o de una atención.</summary>
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<RecetaDto>>>> Listar([FromQuery] int? pacienteId,
+        [FromQuery] int? atencionId) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(pacienteId, atencionId)));
+
+    [HttpGet("{id:int}")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<RecetaDto>>> Obtener(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ObtenerAsync(id)));
+
+    /// <summary>Artículos activos para tomar el medicamento (sin precios), sin exigir MNT-03.</summary>
+    [HttpGet("articulos")]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<ArticuloRecetaDto>>>> BuscarArticulos([FromQuery] string? texto) =>
+        Ok(ApiResponse.Ok(await servicio.BuscarArticulosAsync(texto)));
+
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<RecetaDto>>> Crear([FromBody] RecetaCrearRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CrearAsync(request, UsuarioId, Ip), "Receta guardada."));
+
+    /// <summary>La receta no se edita: se anula con motivo.</summary>
+    [HttpPost("{id:int}/anular")]
+    [Permiso(P, Acciones.Anular)]
+    public async Task<ActionResult<ApiResponse<RecetaDto>>> Anular(int id, [FromBody] AnularRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.AnularAsync(id, request.Motivo, UsuarioId, Ip), "Receta anulada."));
+
+    /// <summary>IMP-01. Una receta anulada no se imprime.</summary>
+    [HttpPost("{id:int}/impresion")]
+    [Permiso(P, Acciones.Imprimir)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ImprimirAsync(id, UsuarioId, Ip)));
+}
+
+/// <summary>CLI-04 Adjuntos: PDF, JPG o PNG de hasta 10 MB; se descargan solo por aquí, con permiso.</summary>
+[Route("api/cli/adjuntos")]
+public sealed class AdjuntosController(IAdjuntosService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CLI-04";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<AdjuntoDto>>>> Listar([FromQuery] int pacienteId) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(pacienteId)));
+
+    /// <summary>Multipart: archivo, pacienteId, atencionId (opcional) y descripcion (opcional).</summary>
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(12 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 12 * 1024 * 1024)]
+    public async Task<ActionResult<ApiResponse<AdjuntoDto>>> Subir([FromForm] int pacienteId, [FromForm] int? atencionId,
+        [FromForm] string? descripcion, IFormFile? archivo)
+    {
+        byte[] bytes = [];
+        if (archivo is not null)
+        {
+            using var ms = new MemoryStream();
+            await archivo.CopyToAsync(ms);
+            bytes = ms.ToArray();
+        }
+        return Ok(ApiResponse.Ok(await servicio.SubirAsync(pacienteId, atencionId, descripcion, archivo?.FileName, bytes,
+            UsuarioId, Ip), "Adjunto guardado."));
+    }
+
+    /// <summary>El archivo se conserva.</summary>
+    [HttpPost("{id:int}/anular")]
+    [Permiso(P, Acciones.Anular)]
+    public async Task<ActionResult<ApiResponse<AdjuntoDto>>> Anular(int id, [FromBody] AnularRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.AnularAsync(id, request.Motivo, UsuarioId, Ip), "Adjunto anulado; el archivo se conserva."));
+
+    /// <summary>El archivo, con su registro en la bitácora (F4B-9).</summary>
+    [HttpGet("{id:int}/archivo")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<IActionResult> Descargar(int id)
+    {
+        var a = await servicio.DescargarAsync(id, UsuarioId, Ip);
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.CacheControl = "no-store";
+        return File(a.Contenido, a.TipoMime, a.NombreArchivo);
+    }
+}
+
+/// <summary>CLI-05 Historial e IMP-03 Expediente completo.</summary>
+[Route("api/cli/historial")]
+public sealed class HistorialController(IHistorialService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CLI-05";
+
+    /// <summary>Línea de tiempo del paciente; por defecto el último año.</summary>
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<HistorialDto>>> Listar([FromQuery] int pacienteId, [FromQuery] DateOnly? desde,
+        [FromQuery] DateOnly? hasta) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(pacienteId, desde, hasta)));
+
+    /// <summary>IMP-03: expediente completo por rango de fechas (sin rango máximo; por defecto el último año).</summary>
+    [HttpPost("impresion")]
+    [Permiso(P, Acciones.Imprimir)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir([FromQuery] int pacienteId, [FromQuery] DateOnly? desde,
+        [FromQuery] DateOnly? hasta) =>
+        Ok(ApiResponse.Ok(await servicio.ImprimirExpedienteAsync(pacienteId, desde, hasta, UsuarioId, Ip)));
+}

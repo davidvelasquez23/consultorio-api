@@ -18,6 +18,9 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<RelojHonduras>();
 builder.Services.AddSingleton<ConexionDb>();
 builder.Services.AddSingleton<IDb, Db>();
+// Adjuntos clínicos: carpeta local (Almacen:Ruta); en la Fase 10 se cambia esta línea (F4B-11).
+builder.Services.AddSingleton<IAlmacenArchivos>(sp =>
+    AlmacenLocal.Desde(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>()));
 builder.Services.AddHealthChecks();
 
 // ---------- Repositorios ----------
@@ -29,6 +32,7 @@ builder.Services.AddScoped<IBitacoraRepository, BitacoraRepository>();
 builder.Services.AddScoped<IConfiguracionRepository, ConfiguracionRepository>();
 builder.Services.AddScoped<ICatalogosRepository, CatalogosRepository>();
 builder.Services.AddScoped<IPacientesRepository, PacientesRepository>();
+builder.Services.AddScoped<IClinicaRepository, ClinicaRepository>();
 
 // ---------- Servicios ----------
 builder.Services.AddSingleton<IContrasenaHasher, BCryptContrasenaHasher>();
@@ -53,6 +57,11 @@ builder.Services.AddScoped<ICategoriasGastoService, CategoriasGastoService>();
 builder.Services.AddScoped<IProveedoresService, ProveedoresService>();
 builder.Services.AddScoped<IPacientesService, PacientesService>();
 builder.Services.AddScoped<IAgendaService, AgendaService>();
+builder.Services.AddScoped<IAntecedentesService, AntecedentesService>();
+builder.Services.AddScoped<IAtencionesService, AtencionesService>();
+builder.Services.AddScoped<IRecetasService, RecetasService>();
+builder.Services.AddScoped<IAdjuntosService, AdjuntosService>();
+builder.Services.AddScoped<IHistorialService, HistorialService>();
 
 // ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
 builder.Services.AddSingleton<CachePermisos>();

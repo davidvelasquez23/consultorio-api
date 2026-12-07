@@ -47,7 +47,9 @@ public sealed partial class ErrorHandlingMiddleware(RequestDelegate next, ILogge
         ["uq_proveedor_rtn"] = "Ya existe un proveedor con ese RTN.",
         ["uq_usuario_medico_id"] = "Ese médico ya está ligado a otro usuario.",
         // Fase 4A: pacientes (pac.fn_paciente_validar ya valida; esto cubre dos altas simultáneas)
-        ["uq_paciente_identificacion"] = "Ya existe un paciente con esa identificación."
+        ["uq_paciente_identificacion"] = "Ya existe un paciente con esa identificación.",
+        // Fase 4B: una cita, una atención (cli.fn_atencion_crear bloquea la cita antes)
+        ["uq_atencion_cita"] = "Esa cita ya tiene una atención."
     };
 
     [GeneratedRegex("^51[0-8][0-9]{2}$")]

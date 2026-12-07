@@ -12,21 +12,35 @@ namespace Consultorio.Tests.Infraestructura;
 /// <summary>
 /// La API en memoria. Con <paramref name="db"/>, todas sus consultas van a la transacción de la
 /// prueba (se revierte al final). Sin ella, la prueba no debe tocar la base.
+/// El almacén de adjuntos es una carpeta temporal propia (<see cref="RutaAlmacen"/>), que se borra al final.
 /// </summary>
 public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000) : WebApplicationFactory<Program>
 {
     public const string ClaveJwtPrueba = "clave-de-pruebas-de-al-menos-32-bytes-0123456789";
+
+    public string RutaAlmacen { get; } = Path.Combine(Path.GetTempPath(), "consultorio-pruebas-almacen", Guid.NewGuid().ToString("N"));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("Jwt:Clave", ClaveJwtPrueba);
         builder.UseSetting("LimiteLogin:PeticionesPorMinuto", limiteLogin.ToString());
+        builder.UseSetting("Almacen:Ruta", RutaAlmacen);
         builder.ConfigureTestServices(services =>
         {
             if (db is not null)
                 services.Replace(ServiceDescriptor.Singleton<IDb>(db));
         });
+    }
+
+    /// <summary>Archivos que quedaron en el almacén de esta API.</summary>
+    public IReadOnlyList<string> ArchivosEnAlmacen() =>
+        Directory.Exists(RutaAlmacen) ? Directory.GetFiles(RutaAlmacen, "*", SearchOption.AllDirectories) : [];
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (Directory.Exists(RutaAlmacen)) Directory.Delete(RutaAlmacen, recursive: true);
     }
 }
 
