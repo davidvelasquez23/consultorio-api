@@ -8,7 +8,7 @@
 | Fase | Contenido | Estado |
 |---|---|---|
 | 0 | Revisión de repos y base; `plan.md`, `database.md`, `progreso.md`; decisiones técnicas | Cerrada |
-| 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | En revisión (faltan las pruebas con base: ver Pendientes) |
+| 1 | Base del proyecto, migraciones, hora de Honduras, errores, login (SEG-01) y JWT | En revisión (falta aplicar V005: ver «Segunda ronda») |
 | 2 | Seguridad (SEG-02 a SEG-06), permisos y menú dinámico | Pendiente |
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Pendiente |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
@@ -165,3 +165,28 @@ Todo trabajo con la base (consultar, crear, alterar, insertar seeds, limpiar) se
 3. Render (lo hace el usuario): en el Static Site del frontend, regla *Rewrite* `/*` → `/index.html` (Redirects/Rewrites). Render no lee archivos `_redirects`.
 4. Recargar VS Code para que el MCP tome la corrección de fechas.
 5. Candado: no distingue `BEFORE/AFTER TRUNCATE` de un trigger. Se puede corregir en `mcp/candado.mjs` si el usuario lo aprueba.
+
+---
+
+## Fase 1 · Segunda ronda (2026-12-06)
+
+**Respuestas del usuario:** creó `conexion.local.json` (con la URL externa de Render), agregó el *Rewrite* en Render, recargó VS Code y **confirmó los colores `#1F5F8B` / `#2A9D8F`**.
+
+**Hecho**
+- `b50557f`: la API y las pruebas aceptan la URL `postgres://`/`postgresql://` (se convierte: puerto 5432 por defecto, `SSL Mode=Require` salvo otro `sslmode`) o el formato Npgsql. Prueba unitaria con URLs inventadas. Plantilla `.example` actualizada.
+- `2d35338`: el candado ya no confunde `BEFORE/AFTER TRUNCATE` (ni `... OR TRUNCATE`) de un trigger con un `TRUNCATE`. Suite `mcp/candado.test.mjs` (`npm run test:mcp`): 11 de 11.
+- `7f945c7`: `V005__seg_bitacora_proteger_truncate.sql` (trigger `BEFORE TRUNCATE` → 51001). **No aplicada:** el MCP en ejecución cargó el candado anterior y la rechazó (todo o nada: no quedó nada aplicado).
+- Prueba `La_bitacora_no_se_vacia_con_TRUNCATE`. Se corrigió la prueba de `cfg.fn_error`, que usaba `51999` (fuera de rango; la función lo rechazó correctamente).
+- API levantada en local: `/health` 200, `consultorio-publico` con nombre y colores, `sistema/fecha` sin token 401, CORS para `localhost:5173`. No se probó el login con `admin` (escribiría en la bitácora real).
+
+**Pruebas**
+| Conjunto | Resultado |
+|---|---|
+| Backend (`dotnet test --project backend/Consultorio.Tests`) | 54 de 55, ninguna omitida. Falla solo `La_bitacora_no_se_vacia_con_TRUNCATE` hasta aplicar V005 |
+| Candado del MCP | 11 de 11 |
+| Frontend | 9 de 9; lint y build limpios |
+| Base después de las pruebas | Sin datos de prueba (1 usuario, 4 roles, 1 registro de bitácora) |
+
+**Pendiente para cerrar la Fase 1**
+1. Recargar VS Code (el MCP toma el candado corregido).
+2. Aplicar y verificar V005 con el MCP; correr las 55 pruebas; marcar la fase como terminada.
