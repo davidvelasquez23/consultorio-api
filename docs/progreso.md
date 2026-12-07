@@ -491,3 +491,43 @@ Para compilar y probar usé `--artifacts-path obj/art`, porque había una API lo
   - la leyenda del pie de la factura (F3-7).
 
 **Fase 3B terminada. Fase 3 terminada.** Siguiente: Fase 4 (pacientes, agenda y expediente), cuando el usuario dé el OK.
+
+---
+
+## Datos iniciales reales de los catálogos (2026-12-06)
+
+- **Datos reales, no de prueba**, pedidos por el usuario antes de la Fase 4A.
+  - Se cargaron con el MCP en una sola transacción, llamando a las funciones de `cat` (`fn_categoria_articulo_crear`, `fn_articulo_crear`, `fn_servicio_crear` y `fn_categoria_gasto_crear`), a nombre del usuario `admin` (id 1).
+  - Pasaron las validaciones y quedaron en la bitácora: MNT-04 ×5, MNT-03 ×12, MNT-02 ×5 y MNT-07 ×6. No es una migración.
+- **Categorías de artículos (5):** Medicamentos orales, Inyectables, Material de curación, Insumos médicos, Vitaminas y suplementos.
+- **Artículos (12):** todos controlan inventario.
+  - Exentos: AMOX500, ACET500, IBU400, LORA10, DICLO75, DEXA4, COMPB y VITC.
+  - Con ISV 15 %: GASA, VENDA4, JER3 y GUANTE.
+- **Servicios (5), todos exentos:**
+  - Consulta general, L 500.00
+  - Consulta de control, L 300.00
+  - Curación, L 250.00
+  - Aplicación de inyección, L 100.00
+  - Toma de glucosa, L 80.00
+- **Categorías de gasto (6, además de las dos de sistema):** Alquiler, Energía eléctrica, Agua, Internet y teléfono, Papelería y limpieza, Salarios.
+- No se tocaron las formas de pago. No se cargaron médicos: los agrega el usuario.
+- **Pendiente con el contador:** confirmar el impuesto de cada artículo y servicio (exento o ISV 15 %).
+
+---
+
+## Fase 4A · Decisiones (2026-12-06)
+
+Alcance: PAC-01 (pacientes) y PAC-02 (agenda). El expediente y las impresiones (CLI-01 a CLI-05, IMP-01 a IMP-03) quedan para la Fase 4B.
+
+| # | Decisión |
+|---|---|
+| F4A-1 | **Identificación opcional**, única por tipo cuando se llena. Identidad: 13 dígitos, guardada sin guiones y mostrada `0801-1990-12345`. Pasaporte: letras y números en mayúsculas, hasta 20 |
+| F4A-2 | **Posible duplicado:** al crear o editar, si ya existe un paciente con los mismos nombres, apellidos y fecha de nacimiento (sin importar mayúsculas ni tildes), se muestra un **aviso** con el paciente existente y se permite continuar. No bloquea: la base responde 409 de confirmación y el usuario decide |
+| F4A-3 | **Datos generales.** Obligatorios: nombres, apellidos, fecha de nacimiento (la edad se calcula) y sexo (F o M). Opcionales: teléfono, correo, dirección, contacto de emergencia (nombre y teléfono) y tipo de sangre (A+, A-, B+, B-, AB+, AB-, O+, O-) |
+| F4A-4 | **RTN del paciente:** opcional, de 14 dígitos, **no único** (un niño puede facturar con el RTN de uno de sus padres) |
+| F4A-5 | **Los pacientes no se desactivan** |
+| F4A-6 | **No se crean ni se reprograman citas en el pasado**, según la hora de Honduras |
+| F4A-7 | **Duración de la cita:** por defecto `CITA_DURACION_MINUTOS`, editable en cada cita (de 5 a 240 minutos) |
+| F4A-8 | **Atendida:** en la 4A se marca a mano (PAC-02 · `EDITAR`). Una cita atendida o cancelada ya no cambia |
+| F4A-9 | **Días de atención:** parámetro nuevo `AGENDA_DIAS` en CFG-04, con valor inicial de lunes a sábado. No se permiten citas en los días que no estén incluidos |
+| F4A-10 | **Para la Fase 4B:** una atención **no requiere cita** (pacientes sin cita) |
