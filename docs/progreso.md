@@ -13,7 +13,7 @@
 | 3 | Configuración (CFG-01 a CFG-04) y mantenimientos (MNT-01 a MNT-08) | Terminada (2026-12-06): 3A y 3B |
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
 | 4C | Varias sucursales (CFG-06), operando con una | **Terminada (2026-12-07)**, en revisión |
-| 5 | Inventario (INV-01 a INV-05): 5A y 5B | **5A terminada (2026-12-07)**, en revisión; 5B pendiente |
+| 5 | Inventario (INV-01 a INV-05): 5A y 5B | **Terminada (2026-12-07):** 5A y 5B, en revisión |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
@@ -955,4 +955,88 @@ El usuario aprobó dividir la Fase 5 en 5A y 5B. También decidió **no hacer tr
 - **Fase 10:** los triggers de inmutabilidad también impiden borrar los datos de inventario de la construcción; la limpieza (con autorización) tendrá que desactivarlos en su transacción. Anotado en `database.md`.
 
 **Siguiente:** Fase 5B (INV-02 Compras), en otra sesión, cuando el usuario dé el OK.
+
+---
+
+## Fase 5B · 2026-12-07 · Compras (INV-02)
+
+Con las decisiones provisionales 6 a 10 (especificación §9, punto 12, pendientes de confirmar con el contador).
+
+### Decisiones del usuario al iniciar la 5B
+
+11. En cada línea se captura el **total pagado** (2 decimales, ISV incluido); el costo unitario es total / cantidad (6 decimales). Así la suma cuadra con la factura y con el egreso.
+12. Un artículo **no se repite** en la misma compra (como en los ajustes).
+13. La compra **no lleva número propio**: se identifica por proveedor + factura.
+14. Tope técnico de **500 líneas** por compra, como los ajustes.
+
+### Base de datos (`6b57d94`)
+
+- **V033**:
+  - `egr.egreso` con la **estructura base**: origen `MANUAL`/`COMPRA`/`CONSUMO` y un solo egreso por compra o consumo (`uq_egreso_origen`). La Fase 7 le agrega el gasto manual.
+  - `inv.compra` + `inv.compra_linea`. Las líneas son inmutables; el encabezado solo pasa de `VIGENTE` a `ANULADA` (51528).
+  - `uq_compra_factura`: proveedor + factura (sin distinguir mayúsculas) único entre las compras vigentes.
+  - `inv.fn_costo_promedio_calcular`, una función pura con el costo ponderado.
+  - `inv.fn_compra_registrar` e `inv.fn_compra_anular`, con listado, detalle y bitácora (`INV-02` · `CREAR`/`ANULAR`).
+  - El kárdex nombra la compra ("Compra · Proveedor · Fact. N").
+  - INV-02 habilitada.
+- Antes de confirmarla, la probé en seco con el MCP: la migración y un escenario completo dentro de una sola transacción, que terminaba con una excepción a propósito para revertir todo. Después se aplicó con `aplicar_migracion` y se verificó en el catálogo: 3 tablas, los 2 índices únicos, 9 funciones, 3 triggers, INV-02 habilitada y `schema_migrations` en la versión 33.
+- **Bloqueos:** la compra toma el artículo `FOR NO KEY UPDATE`, porque cambia el costo global. Toda operación que mueve existencias toma antes el artículo `FOR SHARE`, así que mientras dura la compra ninguna sucursal cambia esa existencia y la suma total es estable. Lo dejé como requisito para las fases 6 y 7 en `plan.md` y `database.md` §7.
+
+### Backend (`fc73a4b`)
+
+- `GET /api/inv/compras` (filtros: fechas, proveedor, factura y estado, con tope), `GET /api/inv/compras/{id}`, `POST /api/inv/compras`, `POST /api/inv/compras/{id}/anular` (`ANULAR`, sin caché) y `GET /api/inv/compras/proveedores` (los activos). Todo en la sucursal de la sesión.
+- `GET /api/inv/articulos` también admite INV-02 · `VER`.
+- Mensajes de negocio para `uq_compra_factura` y `uq_egreso_origen`.
+
+### Frontend (`e9354c5`)
+
+- INV-02 Compras:
+  - lista con filtros y estado;
+  - detalle con el total pagado, el costo unitario, el costo promedio antes → después, la existencia que dejó cada línea y el egreso;
+  - anulación con motivo, que reutiliza el modal de anular de CLI.
+- Nueva compra:
+  - proveedor, factura y fecha (hasta hoy, la del servidor);
+  - búsqueda de artículos con su existencia y su costo promedio;
+  - en cada línea, la cantidad y el total pagado, con el costo unitario calculado y el total de la compra;
+  - avisa cuando el total es 0 (sin egreso).
+
+### Pruebas
+
+- Backend: **333 en total, 332 en verde y 1 omitida** (R2 real), con concurrencia activada; dos corridas completas seguidas en verde. Nuevas:
+  - `ComprasBaseTests` (17): cálculo del costo con 7 casos; costo global con la existencia de otra sucursal; existencia en 0 o negativa; muestras en 0 sin egreso; validaciones; factura repetida y el índice; anulación sin revertir el costo; existencia insuficiente, todo o nada; mes cerrado y sucursal inactiva; inmutabilidad; listado.
+  - `ComprasHttpTests` (3).
+  - `ComprasConcurrenciaTests` (3):
+    - la compra espera al ajuste de otra sucursal y calcula con la existencia total nueva;
+    - dos compras y un ajuste simultáneos terminan con la existencia y el costo correctos, sin deadlock;
+    - dos compras con el mismo proveedor y factura: solo una entra.
+- Frontend: **116 de 116** (8 nuevas en `inv.test.js`); `lint` y `build` limpios.
+- La base quedó limpia: sin compras, egresos, movimientos ni existencias, y el correlativo de ajustes en 1.
+
+### Estabilidad de las pruebas (`3da88cd`), para revisión
+
+- Con la suite completa, y **aun sin las pruebas nuevas de compras**, fallaban siempre `CFG_06_crea_edita_y_desactiva_con_sus_permisos` y `No_se_desactiva_la_ultima_sucursal_activa`: deadlock o más de 30 s de espera. Desactivan sucursales y toman el candado global de `cfg.fn_sucursal_cambiar_estado`, mientras otras pruebas tienen esas sucursales `FOR SHARE`. Las pasé, sin cambiar lo que prueban, a `SucursalesEstadoTests` y `SucursalesEstadoHttpTests`, en la colección sin paralelismo de sucursales.
+- Con las 23 pruebas nuevas en paralelo, otras pruebas con bloqueos globales pasaban del tope de 30 s por sentencia (TRUNCATE de la bitácora, editar el impuesto Exento, rangos de CAI). No eran deadlocks, sino esperas a las transacciones de otras pruebas. La conexión **de pruebas** sube ese tope a 120 s. La API no cambia.
+- Como la API local en ejecución tenía tomado `bin/`, compilé y corrí las pruebas con `--artifacts-path backend/obj/artefactos-5b`. Está ignorado por Git y se puede borrar.
+
+### Criterios que tomé, para revisión
+
+- **Factura del proveedor:** texto libre de hasta 30 caracteres. Para detectar repetidas se compara sin espacios a los lados y sin distinguir mayúsculas. El mismo número con otro proveedor sí se permite.
+- **Existencia total de la empresa:** suma todas las sucursales, también las inactivas.
+- **Proveedor inactivo:** no se le registran compras. Una compra ya registrada se anula aunque el proveedor esté inactivo, y también si el artículo se desactivó después.
+- **Meses:** al registrar y al anular se exige abierto el mes de la factura y también el de hoy, porque los movimientos llevan la hora de registro.
+- **`ANULA_COMPRA`** va al costo de la línea. El egreso anulado guarda el mismo motivo que la compra.
+- **Tope del total de una línea:** 99 999 999.99. La especificación no fija ninguno.
+- **Sin observación ni impresión**: INV-02 no tiene `IMPRIMIR` y la especificación no las pide.
+- El costo promedio nuevo **no se muestra antes de guardar**, porque depende de la existencia de todas las sucursales. Sí se ven el costo actual y el costo unitario de cada línea, y en el detalle, el antes → después.
+
+### Pendientes y notas
+
+- **Contador:** las decisiones 6 a 10 siguen siendo provisionales (especificación §9, punto 12).
+- **Fase 7:**
+  - "proveedor + documento no repiten otro gasto ni una compra vigente" tiene que revisar `inv.compra`, porque las compras en 0 no tienen egreso;
+  - `egr.egreso` necesitará sus protecciones de "nada se borra".
+- **Fases 6 y 7:** tomar los artículos `FOR SHARE` antes de bloquear existencias.
+- **Sin probar en el navegador:** la API local corría con código viejo y ya no está en ejecución. Hay que levantarla con el código nuevo para ver INV-02.
+
+**Siguiente:** Fase 6 (facturación), en otra sesión, cuando el usuario dé el OK.
 

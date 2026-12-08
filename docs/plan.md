@@ -314,6 +314,8 @@ Decisiones **provisionales** del usuario, pendientes de confirmar con el contado
 - Al anular una compra, el costo promedio **no** se revierte.
 - Si la existencia total de la empresa está en 0 o en negativo, el costo nuevo es el de la compra; las muestras con costo 0 sí entran al promedio.
 
+Decisiones del usuario al iniciar la 5B (2026-12-07): se captura el **total de la línea** (2 decimales; costo unitario = total / cantidad); un artículo no se repite en la compra; **sin número propio**; hasta 500 líneas.
+
 **Base de datos**
 - `inv.compra` + `inv.compra_linea`; `egr.egreso` (estructura base, origen `MANUAL`/`COMPRA`/`CONSUMO`) en la categoría de sistema "Compras de insumos". Costo 0: sin egreso.
 - `inv.fn_compra_registrar` (recalcula el costo promedio global con la existencia total), `inv.fn_compra_anular` (exige existencia suficiente en la sucursal y anula el egreso).
@@ -335,6 +337,7 @@ Decisiones **provisionales** del usuario, pendientes de confirmar con el contado
 ### Base de datos
 - `fac.documento` (tipo, CAI, número, fecha de Honduras, paciente opcional, nombre del cliente obligatorio, RTN, médico, atención, totales: exento, gravado 15/18, ISV 15/18, total; estado; sesión de caja nullable), `fac.documento_linea` (servicio o artículo, cantidad, precio sin ISV, descuento en monto, impuesto y porcentaje vigentes al emitir, no cobrado), `fac.documento_pago`.
 - Funciones: `fac.fn_documento_emitir` (correlativo SAR o de recibo dentro de la transacción; CAI vigente y con rango; existencia según `FACTURAR_SIN_STOCK`; movimientos `VENTA`/`CONSUMO`; egreso de líneas no cobradas; pagos = total), `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula consumos y egresos de líneas no cobradas).
+- **Requisito de la Fase 5B (costo promedio global):** la emisión y la anulación toman los artículos `FOR SHARE` antes de `inv.fn_existencias_bloquear`; así la compra, que los toma `FOR NO KEY UPDATE`, ve estable la existencia total de la empresa (`database.md` §7).
 - **Requisito de la Fase 3A:** `fac.fn_documento_emitir` incrementa `cfg.cai.facturas_emitidas` en la **misma transacción** de emisión, con el CAI ya bloqueado (`FOR UPDATE`) junto con su `numero_siguiente`. Esa columna decide si CFG-02 permite corregir el CAI (51119): sin ella, un CAI con facturas se podría corregir.
 - **Requisito de la Fase 4B (eliminar historial clínico, V027):** si `fac.documento` liga una atención, la FK debe permitir que la atención se borre y el documento se conserve sin el vínculo (`ON DELETE SET NULL`, o `cli.fn_historial_eliminar` lo pone en `NULL` antes de borrar). El documento fiscal nunca se borra. Prueba: eliminar el historial de un paciente con factura ligada deja la factura intacta.
 
@@ -373,6 +376,7 @@ Decisiones **provisionales** del usuario, pendientes de confirmar con el contado
 - **Requisito de la Fase 4B (eliminar historial clínico, V027):** igual que las facturas, un consumo (o movimiento de inventario, Fase 5/6) ligado a una atención se conserva y pierde el vínculo. Con su prueba.
 
 - **Requisitos de la Fase 4C (sucursales):** gasto y consumo interno con `sucursal_id` de la sesión; el consumo descuenta la existencia de esa sucursal. "Proveedor + documento no se repiten" sigue siendo global.
+- **Requisitos de la Fase 5B (compras, V033):** `egr.egreso` ya existe con la estructura base (origen `MANUAL`/`COMPRA`/`CONSUMO`, `uq_egreso_origen`); la Fase 7 le agrega lo del gasto manual. "Proveedor + documento no repiten otro gasto ni una compra vigente" revisa también `inv.compra` (las compras en 0 no tienen egreso), con un candado común del par. El consumo toma el artículo `FOR SHARE` antes de bloquear existencias (lo exige el costo promedio de las compras; `database.md` §7).
 
 ### Backend y frontend
 - Endpoints `/api/egr/gastos`, `/api/egr/consumos`.

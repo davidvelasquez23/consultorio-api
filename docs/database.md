@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 4A (migraciones V001 a V020).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 5B (migraciones V001 a V033).
 
 ## 1. Esquemas
 
@@ -167,8 +167,8 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 5 | CAI | `FOR UPDATE` sobre `cfg.cai` (correlativo SAR) |
 | 6 | Documento | `FOR UPDATE` sobre `fac.documento` (anulación) |
 | 7 | Salida de caja | `FOR UPDATE` sobre `fac.caja_salida` |
-| 8 | Compra, consumo o ajuste | `FOR UPDATE` sobre `inv.compra` / `egr.consumo`; el ajuste toma aquí el correlativo `inv.ajuste_correlativo` (una fila, `FOR UPDATE`) |
-| 9 | Artículos | `cat.articulo` `FOR SHARE` y luego `inv.existencia` `FOR UPDATE` de la sucursal (`inv.fn_existencias_bloquear`, que crea en 0 las que faltan), ambos ordenados por `articulo_id` |
+| 8 | Compra, consumo o ajuste | Compra (5B): al registrar, `pg_advisory_xact_lock(hashtext('inv.compra'), hashtext(proveedor_id \|\| ':' \|\| upper(factura)))` (el par proveedor + factura); al anular, `inv.compra` `FOR UPDATE`. Antes de este nivel, la compra toma el proveedor `FOR SHARE`. `egr.consumo` `FOR UPDATE` (Fase 7). El ajuste toma aquí el correlativo `inv.ajuste_correlativo` (una fila, `FOR UPDATE`) |
+| 9 | Artículos | `cat.articulo` `FOR SHARE` y luego `inv.existencia` `FOR UPDATE` de la sucursal (`inv.fn_existencias_bloquear`, que crea en 0 las que faltan), ambos ordenados por `articulo_id`. **La compra toma el artículo `FOR NO KEY UPDATE`** (cambia el costo global): como toda operación que mueve existencias toma antes el artículo `FOR SHARE`, mientras dura la compra nadie cambia su existencia en ninguna sucursal y la suma total que usa el costo promedio es estable. **Regla para las fases 6 y 7:** toda operación que cambie existencias toma el artículo `FOR SHARE` antes de `inv.fn_existencias_bloquear` |
 | 10 | Egreso | `FOR UPDATE` sobre `egr.egreso` |
 
 - La verificación de período abierto (`cfg.fn_periodo_verificar_abierto(fecha)`) toma el nivel 1 y comprueba el estado **dentro de la misma transacción** que modifica los datos.
@@ -225,6 +225,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 30 | `V030__pac_cli_sucursal.sql` | 4C | `481556e9…` |
 | 31 | `V031__cfg_sucursal_estado_candado.sql` | 4C | `ebe91ccf…` |
 | 32 | `V032__inv_existencias_movimientos_ajustes.sql` | 5A | `a5aa00ed…` |
+| 33 | `V033__inv_compras_egreso.sql` | 5B | `17114599…` |
 
 ### `public`
 
@@ -464,9 +465,29 @@ Especificación §4.6. Cantidades **enteras**. Existencia por (artículo, sucurs
 | `inv.fn_kardex_validar`, `inv.fn_kardex_saldo_inicial(sucursal, articulo, desde)` | 51515 artículo inexistente, 51514 rango inválido; saldo = existencia que dejó el último movimiento anterior al rango |
 | `inv.fn_kardex(p_sucursal_id, p_articulo_id, p_desde, p_hasta, p_limite)` | INV-04: movimientos del rango por `movimiento_id`, con documento, entrada, salida, costo, existencia y usuario |
 | `inv.fn_kardex_imprimir(...)` | INV-04 · `IMPRIMIR`: hasta 5000 movimientos (`truncado`), saldos inicial y final |
-| `seg.pantalla` | V032 habilita INV-01, INV-03, INV-04 e INV-05 (INV-02 en la 5B) |
+| `seg.pantalla` | V032 habilita INV-01, INV-03, INV-04 e INV-05; V033 habilita INV-02 |
 
 **Fase 10:** los triggers de inmutabilidad también impiden borrar los datos de inventario de la construcción; la limpieza (con autorización) tendrá que desactivarlos en su propia transacción.
+
+### Compras (Fase 5B, V033) y estructura base de `egr`
+
+Especificación §4.6 y §9 punto 12. **Decisiones provisionales del usuario, pendientes de confirmar con el contador:** la fecha de la compra es la de la factura del proveedor (pasada o de hoy, nunca futura, en un mes abierto) y el egreso toma esa fecha; el costo de la línea incluye el ISV pagado; proveedor y factura obligatorios y el par no se repite en otra compra vigente; al anular, el costo promedio **no** se revierte; con existencia total ≤ 0 el costo nuevo es el de la compra, y las muestras con costo 0 entran al promedio. **Decisiones del usuario (2026-12-07):** se captura el **total de la línea** (2 decimales) y el costo unitario es total / cantidad (6 decimales); un artículo no se repite en la compra; la compra **no lleva número propio**; hasta 500 líneas. Bitácora `INV-02` (`CREAR`, `ANULAR` con `{antes, despues}`).
+
+| Objeto | Descripción |
+|---|---|
+| `egr.egreso` | **Estructura base** (la Fase 7 agrega el gasto manual, el comprobante y su historial). `sucursal_id`, `origen` (`MANUAL`, `COMPRA`, `CONSUMO`), `origen_id` (nulo solo en `MANUAL`, `CHECK`), `categoria_gasto_id`, `fecha` (`date`: la del gasto; en una compra, la de la factura), `proveedor_id`, `numero_documento(30)`, `descripcion(500)`, `monto numeric(14,2) > 0`, `estado` `VIGENTE`/`ANULADO` con motivo, fecha y usuario de anulación (`CHECK` de consistencia), creación. `uq_egreso_origen (origen, origen_id) WHERE origen <> 'MANUAL'`: un egreso por compra o consumo. Sin triggers todavía |
+| `inv.compra` | `sucursal_id`, `proveedor_id`, `numero_factura varchar(30)` (sin espacios a los lados, `CHECK`), `fecha date` (la de la factura), `total numeric(14,2) ≥ 0`, `estado` `VIGENTE`/`ANULADA` con motivo, fecha y usuario de anulación (`CHECK`), creación. `uq_compra_factura (proveedor_id, upper(numero_factura)) WHERE estado = 'VIGENTE'` |
+| `inv.compra_linea` | `orden`, `articulo_id` (una vez por compra), `cantidad` 1..999 999, `total numeric(12,2) ≥ 0` (lo pagado, ISV incluido), `costo_unitario` (total / cantidad, 6 decimales), `costo_promedio_anterior` y `costo_promedio_nuevo` (global, antes y después de la línea) |
+| `inv.fn_compra_proteger()` | Triggers: las líneas no se modifican ni se borran (también `TRUNCATE`); el encabezado solo pasa de `VIGENTE` a `ANULADA` con sus datos de anulación → si no, 51528. Un encabezado con líneas no se puede borrar (FK de las líneas, que no se borran) |
+| `inv.fn_costo_promedio_calcular(existencia_total, costo_actual, cantidad, total) → numeric` | Pura (`IMMUTABLE`): con existencia total ≤ 0, `round(total / cantidad, 6)`; si no, `round((E·C + total) / (E + q), 6)` |
+| `inv.fn_movimiento_documento` | **Reemplazada:** también "Compra · Proveedor · Fact. N" para `inv.compra` (lo mismo en `COMPRA` y `ANULA_COMPRA`; el tipo los distingue) |
+| `inv.fn_compra_registrar(p_sucursal_id, p_proveedor_id, p_numero_factura, p_fecha, p_lineas jsonb, ...) → integer` | INV-02 · `CREAR`. `p_lineas`: `[{"articulo_id", "cantidad", "total"}]`. Validaciones (51516–51523, 51508) → mes abierto de la factura y de hoy (51123) → sucursal activa (51139) → proveedor activo `FOR SHARE` (51516) → candado del par y factura vigente repetida (51524) → artículos `FOR NO KEY UPDATE` (51508, 51509) → existencias `FOR UPDATE` → por línea: existencia total de la empresa (todas las sucursales, también inactivas), costo nuevo, línea, movimiento `COMPRA` al costo de la línea y `cat.articulo.costo_promedio` → egreso "Compras de insumos" con la fecha de la factura si el total > 0. Todo o nada |
+| `inv.fn_compra_anular(p_sucursal_id, p_id, p_motivo, ...)` | INV-02 · `ANULAR` (la API verifica el permiso sin caché). 51525 si no existe en esa sucursal, 51527 sin motivo → mes abierto de la compra y de hoy (51123) → sucursal activa → compra `FOR UPDATE` (51526 si ya está anulada) → artículos `FOR SHARE` y existencias → movimientos `ANULA_COMPRA` (−cantidad, al costo de la línea; 51512 si no alcanza la existencia de la sucursal) → compra `ANULADA` → egreso `FOR UPDATE` y `ANULADO` con el mismo motivo. **El costo promedio no se revierte** |
+| `inv.fn_compra_listar(p_sucursal_id, p_desde, p_hasta, p_proveedor_id, p_factura, p_estado, p_limite, p_id default null)` | De la sucursal (con `p_id`, una sola si es de ella), por fecha de la factura descendente: proveedor y RTN, líneas, unidades, anulación, usuarios, egreso y su estado, `total_filas` |
+| `inv.fn_compra_lineas(p_compra_id)`, `inv.fn_compra_json`, `inv.fn_compra_lineas_json` | Detalle con costos y la existencia que dejó cada línea al entrar; foto de la bitácora |
+| `seg.pantalla` | V033 habilita INV-02 |
+
+**Para la Fase 7:** "proveedor + documento no repiten otro gasto ni una compra vigente" tiene que revisar `inv.compra` (las compras en 0 no tienen egreso) además de `egr.egreso`, con el mismo candado del par (`hashtext('inv.compra')` u otro común a los dos).
 
 ### `seg`
 
@@ -682,6 +703,21 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51513 | `NO_ENCONTRADO` (404) | El ajuste no existe en esta sucursal. | `inv.fn_ajuste_imprimir` |
 | 51514 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `inv.fn_kardex_validar` |
 | 51515 | `NO_ENCONTRADO` (404) | El artículo no existe. | `inv.fn_kardex_validar` |
+| 51516 | — (422) | Elija el proveedor. / El proveedor no existe o está inactivo. | `inv.fn_compra_registrar` |
+| 51517 | — (422) | Escriba el número de factura del proveedor (hasta 30 caracteres). | `inv.fn_compra_registrar` |
+| 51518 | — (422) | Indique la fecha de la factura. / La fecha de la factura no puede ser futura. | `inv.fn_compra_registrar` |
+| 51519 | — (422) | La compra debe tener al menos un artículo. / Línea N: formato no válido. | `inv.fn_compra_registrar` |
+| 51520 | — (422) | Línea N: la cantidad debe ser un número entero de 1 a 999999. | `inv.fn_compra_registrar` |
+| 51521 | — (422) | Línea N: el total de la línea debe ser un monto de 0 o más, con hasta 2 decimales y hasta 99999999.99. | `inv.fn_compra_registrar` |
+| 51522 | — (422) | Línea N: el artículo ya está en otra línea de la compra. | `inv.fn_compra_registrar` |
+| 51523 | — (422) | Una compra admite hasta 500 artículos. | `inv.fn_compra_registrar` |
+| 51524 | — (422) | Ya hay una compra vigente de X con la factura N. | `inv.fn_compra_registrar` |
+| 51525 | `NO_ENCONTRADO` (404) | La compra no existe en esta sucursal. | `inv.fn_compra_anular` |
+| 51526 | — (422) | La compra ya está anulada. | `inv.fn_compra_anular` |
+| 51527 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `inv.fn_compra_anular` |
+| 51528 | — (422) | Las compras no se modifican ni se borran; solo se anulan. | `inv.fn_compra_proteger` (triggers de `inv.compra`, `inv.compra_linea`) |
+
+51508 y 51509 (artículo inexistente, inactivo o sin control de inventario) y 51512 (existencia insuficiente al anular) los usa también la compra. API sin código (Fase 5B): `uq_compra_factura` y `uq_egreso_origen` (23505) se traducen a mensaje de negocio; filtro de estado distinto de `VIGENTE`/`ANULADA` y rango de fechas invertido → 400.
 
 API de la revisión 2 de la 4B: `POST /api/cli/historial/eliminar` (`[Permiso("CLI-05","ELIMINAR")]`, sin caché) y `GET /api/cli/adjuntos/{id}/ver` (CLI-04 · `VER`; `Content-Disposition: inline`, `nosniff`, `no-store`). Si un archivo no se puede borrar del almacén, la respuesta lo cuenta en `archivosNoBorrados` y el log guarda solo la clave.
 
@@ -697,7 +733,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|
