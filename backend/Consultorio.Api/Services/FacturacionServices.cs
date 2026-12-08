@@ -1,0 +1,139 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Consultorio.Api.Auth;
+using Consultorio.Api.Dtos;
+using Consultorio.Api.Infrastructure;
+using Consultorio.Api.Repositories;
+
+namespace Consultorio.Api.Services;
+
+// ---------- FAC-01 Facturación y FAC-02 hoja matricial (Fase 6A) ----------
+
+public interface IFacturacionService
+{
+    Task<OpcionesFacturacionDto> OpcionesAsync(int rolId);
+    Task<ListadoConTope<ItemFacturableDto>> BuscarItemsAsync(string? texto);
+    Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto);
+    Task<AtencionFacDto> AtencionAsync(int atencionId);
+    Task<DocumentoEmitidoDto> EmitirAsync(DocumentoEmitirRequest r, int usuarioAccionId, string? ip);
+    /// <summary>Hoja del documento recién emitido por el usuario (hoy, en la sucursal), con el total en letras.</summary>
+    Task<JsonElement> HojaEmisionAsync(int documentoId, int usuarioId);
+}
+
+public sealed class FacturacionService(IFacturacionRepository repositorio, IPermisoService permisos) : IFacturacionService
+{
+    public async Task<OpcionesFacturacionDto> OpcionesAsync(int rolId)
+    {
+        var p = await repositorio.ParametrosAsync();
+        var hoy = DateOnly.FromDateTime(p.Hoy);
+        CaiFacturacionDto? cai = null;
+        if (await repositorio.CaiActivoAsync() is { } c)
+        {
+            var fechaLimite = DateOnly.FromDateTime(c.FechaLimite);
+            var e = EstadoCai.Calcular(true, c.NumeroSiguiente, c.RangoFinal, fechaLimite, hoy, p.CaiAlertaDias, p.CaiAlertaNumeros);
+            cai = new CaiFacturacionDto
+            {
+                Estado = e.Estado,
+                PermiteFacturar = e.Estado is not (EstadoCai.Vencido or EstadoCai.Agotado),
+                ProximoNumero = c.ProximoNumero,
+                FechaLimite = fechaLimite,
+                NumerosRestantes = e.NumerosRestantes,
+                DiasRestantes = e.DiasRestantes,
+                Alertas = e.Alertas
+            };
+        }
+
+        return new OpcionesFacturacionDto
+        {
+            Hoy = hoy,
+            Cai = cai,
+            ProximoRecibo = p.ProximoRecibo,
+            FacturarSinStock = p.FacturarSinStock,
+            ReciboCalculaIsv = p.ReciboCalculaIsv == "SI",
+            CajaObligatoria = p.CajaObligatoria == "SI",
+            PuedeRecibo = await permisos.TieneAsync(rolId, "FAC-01", Acciones.Recibo),
+            PuedeSinStock = await permisos.TieneAsync(rolId, "FAC-01", Acciones.SinStock),
+            FormasPago = await repositorio.FormasPagoAsync(),
+            Medicos = await repositorio.MedicosAsync(),
+            Impuestos = await repositorio.ImpuestosAsync()
+        };
+    }
+
+    public async Task<ListadoConTope<ItemFacturableDto>> BuscarItemsAsync(string? texto)
+    {
+        const int limite = ListadoConTope<object>.LimitePorDefecto;
+        var filas = await repositorio.BuscarItemsAsync(Catalogo.Vacio(texto), limite);
+        return ListadoConTope<ItemFacturableDto>.Crear(filas, f => f.TotalFilas, f => new ItemFacturableDto
+        {
+            Tipo = f.Tipo,
+            ItemId = f.ItemId,
+            Codigo = f.Codigo,
+            Nombre = f.Nombre,
+            Presentacion = f.Presentacion,
+            Precio = f.Precio,
+            ImpuestoCodigo = f.ImpuestoCodigo,
+            ImpuestoPorcentaje = f.ImpuestoPorcentaje,
+            ControlaInventario = f.ControlaInventario,
+            Existencia = f.Existencia
+        }, limite);
+    }
+
+    public async Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto)
+    {
+        const int limite = 20;
+        var filas = await repositorio.BuscarPacientesAsync(Catalogo.Vacio(texto), limite);
+        return ListadoConTope<PacienteFacDto>.Crear(filas, f => f.TotalFilas, f => new PacienteFacDto
+        {
+            PacienteId = f.PacienteId,
+            Nombre = f.Nombre,
+            Identificacion = f.Identificacion,
+            Rtn = f.Rtn
+        }, limite);
+    }
+
+    public async Task<AtencionFacDto> AtencionAsync(int atencionId)
+    {
+        var a = await repositorio.AtencionAsync(atencionId)
+                ?? throw new ReglaNegocioException("La atención no existe.", StatusCodes.Status404NotFound);
+        return new AtencionFacDto
+        {
+            AtencionId = a.AtencionId,
+            Fecha = a.Fecha,
+            PacienteId = a.PacienteId,
+            Paciente = a.PacienteNombre,
+            PacienteRtn = a.PacienteRtn,
+            MedicoId = a.MedicoId,
+            Medico = a.MedicoNombre
+        };
+    }
+
+    public async Task<DocumentoEmitidoDto> EmitirAsync(DocumentoEmitirRequest r, int usuarioAccionId, string? ip)
+    {
+        var id = await repositorio.EmitirAsync(r, usuarioAccionId, ip);
+        var f = await repositorio.ResumenAsync(id)
+                ?? throw new InvalidOperationException("El documento emitido no se encontró en la sucursal de la sesión.");
+        return new DocumentoEmitidoDto
+        {
+            DocumentoId = f.DocumentoId,
+            Tipo = f.Tipo,
+            NumeroDocumento = f.NumeroDocumento,
+            Fecha = f.Fecha,
+            ClienteNombre = f.ClienteNombre,
+            Total = f.Total,
+            SinStock = f.SinStock,
+            EgresoId = f.EgresoId
+        };
+    }
+
+    public async Task<JsonElement> HojaEmisionAsync(int documentoId, int usuarioId) =>
+        ConTotalEnLetras(await repositorio.HojaEmisionAsync(documentoId, usuarioId));
+
+    /// <summary>Agrega totales.totalEnLetras a la hoja que arma la base.</summary>
+    internal static JsonElement ConTotalEnLetras(string hoja)
+    {
+        var nodo = JsonNode.Parse(hoja)!.AsObject();
+        var totales = nodo["totales"]!.AsObject();
+        totales["totalEnLetras"] = NumeroALetras.Lempiras(totales["total"]!.GetValue<decimal>());
+        return JsonSerializer.SerializeToElement(nodo);
+    }
+}

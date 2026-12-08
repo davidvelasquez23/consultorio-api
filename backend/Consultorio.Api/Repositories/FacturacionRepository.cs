@@ -1,0 +1,130 @@
+using System.Text.Json;
+using Consultorio.Api.Dtos;
+using Consultorio.Api.Infrastructure;
+using Consultorio.Api.Models;
+
+namespace Consultorio.Api.Repositories;
+
+/// <summary>
+/// FAC-01 y FAC-02 (Fase 6A): todo pasa por las funciones fac.fn_* (correlativos, existencias, egreso y
+/// bitácora en la base). La sucursal sale siempre de la sesión.
+/// </summary>
+public interface IFacturacionRepository
+{
+    Task<ParametrosFacturacionFila> ParametrosAsync();
+    Task<CaiActivoFila?> CaiActivoAsync();
+    Task<IReadOnlyList<FormaPagoFacDto>> FormasPagoAsync();
+    Task<IReadOnlyList<OpcionFacDto>> MedicosAsync();
+    Task<IReadOnlyList<ImpuestoFacDto>> ImpuestosAsync();
+    Task<IReadOnlyList<ItemFacturableFila>> BuscarItemsAsync(string? texto, int limite);
+    Task<IReadOnlyList<(int PacienteId, string Nombre, string? Identificacion, string? Rtn, long TotalFilas)>> BuscarPacientesAsync(
+        string? texto, int limite);
+    Task<AtencionFacturableFila?> AtencionAsync(int atencionId);
+    Task<int> EmitirAsync(DocumentoEmitirRequest r, int usuarioAccionId, string? ip);
+    Task<DocumentoResumenFila?> ResumenAsync(int documentoId);
+    Task<string> HojaEmisionAsync(int documentoId, int usuarioId);
+}
+
+public sealed class FacturacionRepository(IDb db, ISucursalSesion sesion) : IFacturacionRepository
+{
+    public async Task<ParametrosFacturacionFila> ParametrosAsync() =>
+        (await db.QueryFirstOrDefaultAsync<ParametrosFacturacionFila>(
+            """
+            SELECT cfg.fn_ahora()::date AS hoy,
+                   cfg.fn_parametro_valor('FACTURAR_SIN_STOCK') AS facturar_sin_stock,
+                   cfg.fn_parametro_valor('RECIBO_CALCULA_ISV') AS recibo_calcula_isv,
+                   cfg.fn_parametro_valor('CAJA_OBLIGATORIA') AS caja_obligatoria,
+                   cfg.fn_parametro_valor('CAI_ALERTA_DIAS')::integer AS cai_alerta_dias,
+                   cfg.fn_parametro_valor('CAI_ALERTA_NUMEROS')::integer AS cai_alerta_numeros,
+                   (SELECT t.proximo_numero FROM cfg.fn_tipo_documento_listar(@sucursalId) t WHERE t.codigo = 'RECIBO') AS proximo_recibo
+            """, new { sucursalId = sesion.Requerida() }))!;
+
+    public Task<CaiActivoFila?> CaiActivoAsync() =>
+        db.QueryFirstOrDefaultAsync<CaiActivoFila>(
+            """
+            SELECT c.cai_id, c.numero_siguiente, c.rango_final, c.fecha_limite,
+                   cfg.fn_numero_sar(c.establecimiento, c.punto_emision, c.tipo, least(c.numero_siguiente, c.rango_final)) AS proximo_numero
+            FROM cfg.cai c
+            JOIN cfg.tipo_documento t ON t.tipo_documento_id = c.tipo_documento_id AND t.codigo = 'FACTURA'
+            WHERE c.sucursal_id = @sucursalId AND c.activo
+            """, new { sucursalId = sesion.Requerida() });
+
+    public Task<IReadOnlyList<FormaPagoFacDto>> FormasPagoAsync() =>
+        db.QueryAsync<FormaPagoFacDto>(
+            "SELECT forma_pago_id AS \"FormaPagoId\", nombre AS \"Nombre\", es_efectivo AS \"EsEfectivo\" FROM cat.forma_pago WHERE activo ORDER BY es_efectivo DESC, nombre");
+
+    public Task<IReadOnlyList<OpcionFacDto>> MedicosAsync() =>
+        db.QueryAsync<OpcionFacDto>(
+            "SELECT medico_id AS id, cat.fn_medico_nombre_mostrar(titulo, nombre) AS nombre FROM cat.medico WHERE activo ORDER BY nombre");
+
+    public Task<IReadOnlyList<ImpuestoFacDto>> ImpuestosAsync() =>
+        db.QueryAsync<ImpuestoFacDto>("SELECT codigo, nombre, porcentaje FROM cat.impuesto ORDER BY orden");
+
+    public Task<IReadOnlyList<ItemFacturableFila>> BuscarItemsAsync(string? texto, int limite) =>
+        db.QueryAsync<ItemFacturableFila>("SELECT * FROM fac.fn_item_buscar(@sucursalId, @texto, @limite)",
+            new { sucursalId = sesion.Requerida(), texto, limite });
+
+    public Task<IReadOnlyList<(int PacienteId, string Nombre, string? Identificacion, string? Rtn, long TotalFilas)>> BuscarPacientesAsync(
+        string? texto, int limite) =>
+        db.QueryAsync<(int, string, string?, string?, long)>(
+            """
+            SELECT paciente_id, nombres || ' ' || apellidos, identificacion, rtn::varchar, total_filas
+            FROM pac.fn_paciente_listar(@texto, @limite)
+            """, new { texto, limite });
+
+    public Task<AtencionFacturableFila?> AtencionAsync(int atencionId) =>
+        db.QueryFirstOrDefaultAsync<AtencionFacturableFila>(
+            """
+            SELECT a.atencion_id, a.fecha, p.paciente_id, p.nombres || ' ' || p.apellidos AS paciente_nombre,
+                   p.rtn::varchar AS paciente_rtn, m.medico_id, cat.fn_medico_nombre_mostrar(m.titulo, m.nombre) AS medico_nombre
+            FROM cli.atencion a
+            JOIN pac.paciente p ON p.paciente_id = a.paciente_id
+            JOIN cat.medico m ON m.medico_id = a.medico_id
+            WHERE a.atencion_id = @atencionId
+            """, new { atencionId });
+
+    public async Task<int> EmitirAsync(DocumentoEmitirRequest r, int usuarioAccionId, string? ip)
+    {
+        var lineas = JsonSerializer.Serialize(r.Lineas.Select(l => new Dictionary<string, object?>
+        {
+            ["servicio_id"] = l.ServicioId,
+            ["articulo_id"] = l.ArticuloId,
+            ["cantidad"] = l.Cantidad,
+            ["descuento"] = l.Descuento,
+            ["no_cobrado"] = l.NoCobrado
+        }));
+        var pagos = JsonSerializer.Serialize(r.Pagos.Select(p => new Dictionary<string, object?>
+        {
+            ["forma_pago_id"] = p.FormaPagoId,
+            ["monto"] = p.Monto
+        }));
+        return await db.QueryFirstOrDefaultAsync<int>(
+            """
+            SELECT fac.fn_documento_emitir(@sucursalId, @tipo, @pacienteId, @clienteNombre, @clienteRtn, @medicoId, @atencionId,
+                                           @lineas::jsonb, @pagos::jsonb, @confirmar, @usuarioAccionId, @ip)
+            """,
+            new
+            {
+                sucursalId = sesion.Requerida(),
+                tipo = r.Tipo,
+                pacienteId = r.PacienteId,
+                clienteNombre = r.ClienteNombre,
+                clienteRtn = string.IsNullOrWhiteSpace(r.ClienteRtn) ? null : r.ClienteRtn,
+                medicoId = r.MedicoId,
+                atencionId = r.AtencionId,
+                lineas,
+                pagos,
+                confirmar = r.ConfirmarSinStock,
+                usuarioAccionId,
+                ip
+            });
+    }
+
+    public Task<DocumentoResumenFila?> ResumenAsync(int documentoId) =>
+        db.QueryFirstOrDefaultAsync<DocumentoResumenFila>("SELECT * FROM fac.fn_documento_resumen(@sucursalId, @documentoId)",
+            new { sucursalId = sesion.Requerida(), documentoId });
+
+    public async Task<string> HojaEmisionAsync(int documentoId, int usuarioId) =>
+        (await db.QueryFirstOrDefaultAsync<string>("SELECT fac.fn_documento_hoja_emision(@sucursalId, @documentoId, @usuarioId)::text",
+            new { sucursalId = sesion.Requerida(), documentoId, usuarioId }))!;
+}
