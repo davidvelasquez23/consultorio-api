@@ -175,6 +175,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 - Los correlativos se asignan con `UPDATE … RETURNING` sobre la fila bloqueada, no con secuencias (las secuencias dejan huecos). Las recetas y constancias sí usan secuencias porque pueden tener huecos (especificación §7).
 - Las pruebas de concurrencia de cada fase verifican este orden.
 - **Emisión (Fase 6A, `fac.fn_documento_emitir`):** 1 mes de hoy → 2 sucursal → atención, paciente, médico y formas de pago `FOR SHARE` → 4 tipo de documento → 5 CAI `FOR UPDATE` (solo la factura) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert). La sesión de caja (3) llega en la Fase 9.
+- **Anulación (Fase 6B, `fac.fn_documento_anular`):** 1 mes del documento y mes de hoy → 2 sucursal → [3 sesión de caja, Fase 9] → 6 documento `FOR UPDATE` (el estado se vuelve a leer con el bloqueo) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso `FOR UPDATE`. No toma tipo de documento ni CAI: `facturas_emitidas` no baja.
 
 ## 8. Reglas generales de datos
 
@@ -230,6 +231,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 34 | `V034__egr_origen_documento.sql` | 6A | `7aaaf613…` |
 | 35 | `V035__fac_documentos_emision.sql` | 6A | `ed080582…` |
 | 36 | `V036__fac_emitir_tipos.sql` | 6A | `7b057a0d…` |
+| 37 | `V037__fac_consulta_anulacion_carta.sql` | 6B | `5737ea32…` |
 
 ### `public`
 
@@ -442,7 +444,7 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 | `seg.fn_sesion_cambiar_sucursal(usuario, sucursal, ip)` | 51015; guarda la última y registra SEG-01 `CAMBIAR_SUCURSAL`. La API emite un token nuevo con la misma versión de sesión (no cierra sesión) |
 | `seg.pantalla` | CFG-06 Sucursales (orden 6, habilitada) con `VER`, `CREAR`, `EDITAR` |
 
-**Sobrecargas obsoletas (se conservan, decisión del usuario).** Quedan en la base y se quitan en la limpieza de la Fase 10 con autorización: `seg.fn_sesion_obtener(int,int)`, `seg.fn_login_registrar_exito(int,varchar)` (la nueva la llama por dentro), `cfg.fn_cai_crear` (9 args), `cfg.fn_cai_corregir` (11 args), `cfg.fn_cai_listar(int)`, `cfg.fn_tipo_documento_listar()`, `pac.fn_cita_crear` (7 args), `pac.fn_cita_listar` (7 args), `cli.fn_atencion_crear` (10 args), `cli.fn_adjunto_crear` (9 args). Las de creación ya fallan por el `NOT NULL` de `sucursal_id`; la API no usa ninguna.
+**Sobrecargas obsoletas (se conservan, decisión del usuario).** Quedan en la base y se quitan en la limpieza de la Fase 10 con autorización: `seg.fn_sesion_obtener(int,int)`, `seg.fn_login_registrar_exito(int,varchar)` (la nueva la llama por dentro), `cfg.fn_cai_crear` (9 args), `cfg.fn_cai_corregir` (11 args), `cfg.fn_cai_listar(int)`, `cfg.fn_tipo_documento_listar()`, `pac.fn_cita_crear` (7 args), `pac.fn_cita_listar` (7 args), `cli.fn_atencion_crear` (10 args), `cli.fn_adjunto_crear` (9 args) y, desde la Fase 6B (V037), `cli.fn_historial_listar` (4 args; la nueva lleva `p_documentos`). Las de creación ya fallan por el `NOT NULL` de `sucursal_id`; la API no usa ninguna.
 
 ### `inv` (Fase 5A, V032)
 
@@ -493,7 +495,7 @@ Especificación §4.6 y §9 punto 12. **Decisiones provisionales del usuario, pe
 
 **Para la Fase 7:** "proveedor + documento no repiten otro gasto ni una compra vigente" tiene que revisar `inv.compra` (las compras en 0 no tienen egreso) además de `egr.egreso`, con el mismo candado del par (`hashtext('inv.compra')` u otro común a los dos).
 
-### `fac` (Fase 6A: V034 a V036)
+### `fac` (Fase 6A: V034 a V036; Fase 6B: V037)
 
 Especificación §4.7. **Decisiones del usuario (2026-12-07):** las líneas no cobradas generan **un egreso por documento**, origen `DOCUMENTO`, categoría "Consumo de insumos" (código `CONSUMO`), con la fecha del documento; el **total 0 se rechaza**; `ADVERTIR`/`BLOQUEAR` también aplica a las no cobradas; **ISV con un redondeo por tasa** sobre la suma gravada (provisional, especificación §9); recibo con `RECIBO_CALCULA_ISV = NO`: todo exento; hoja provisional (ver `fac.fn_documento_hoja`); médico opcional y, desde una atención, paciente y médico salen de ella; topes: 100 líneas, cantidad 1–9999, una fila por forma de pago con monto > 0, descuento ≤ subtotal de la línea; bitácora FAC-01 `CREAR` (factura) o `RECIBO` (recibo) con la marca sin existencia; `CAJA_OBLIGATORIA = SI` se rechaza hasta la Fase 9.
 
@@ -513,7 +515,25 @@ Especificación §4.7. **Decisiones del usuario (2026-12-07):** las líneas no c
 | `fac.fn_documento_resumen(sucursal, id)`, `fac.fn_item_buscar(sucursal, texto, limite)` | Resumen de lo emitido (número, total, sin existencia, egreso); servicios y artículos activos con precio, impuesto y existencia de la sucursal, con `total_filas` |
 | `seg.pantalla` | V035 habilita FAC-01 |
 
-**Para la Fase 6B:** `fac.fn_documento_anular` (factura SAR solo en el mes de emisión; recibo sin límite; `DEV_ANULACION`; anula el egreso `DOCUMENTO`; solo desde la sucursal que emitió), FAC-03 con reimpresión "COPIA" y bitácora, CLI-05 con facturas y pagos.
+#### Fase 6B: consulta, reimpresión, anulación y formato carta (V037)
+
+**Decisiones del usuario (2026-12-08):** `DEV_ANULACION` para las líneas cobradas y las no cobradas con control de inventario, al `costo_unitario` guardado en la línea, sin recalcular el costo promedio; la anulación exige abiertos el mes del documento y el de hoy (un recibo de un mes cerrado no se anula hasta reabrirlo); un documento anulado se reimprime con la marca ANULADO y el motivo; FAC-03 filtra por número, fechas (por omisión, el mes en curso), paciente o cliente (texto sin tildes), estado y tipo; CLI-05 muestra facturas y recibos (total y pagos en el detalle) de todas las sucursales, solo con FAC-03 · `VER`, sin acciones; FAC-04 muestra el efectivo cobrado como dato hasta la Fase 9. **Agregado del usuario:** formato carta de la factura y del recibo, con el parámetro `FORMATO_FACTURA`.
+
+| Objeto | Detalle |
+|---|---|
+| `cfg.parametro` `FORMATO_FACTURA` | `OPCION` `MATRICIAL` \| `CARTA`, valor inicial `MATRICIAL`, orden 25 (Facturación). Decide el formato que se abre al emitir. **Pendiente con el contador** (especificación §9, punto 14) |
+| `fac.fn_documento_hoja_formato(p_id, p_formato) → jsonb` | La hoja de FAC-02 en `MATRICIAL` o `CARTA` (`NULL` con otro formato). Mismos datos fiscales en los dos; cambia el logo: matricial, el de factura solo con `MOSTRAR_LOGO_FACTURA = SI`; carta, el de factura y, si no hay, el del login. Agrega `formato` y `anulacion{motivo, fecha, usuario}` (nulo si está vigente) |
+| `fac.fn_documento_hoja(p_id)` | **Reemplazada:** `fn_documento_hoja_formato(p_id, 'MATRICIAL')` |
+| `fac.fn_documento_hoja_emision(...)` | **Reemplazada:** misma regla (51630); devuelve el formato de `FORMATO_FACTURA` |
+| `fac.fn_documento_listar(p_sucursal_id, p_numero, p_desde, p_hasta, p_cliente, p_estado, p_tipo, p_limite, p_id DEFAULT NULL)` | FAC-03: solo la sucursal dada; `p_numero` dentro del número; `p_cliente` en el nombre del cliente y del paciente (`cfg.fn_texto_contiene`); estado `VIGENTE`/`ANULADO`; tipo `FACTURA`/`RECIBO`; de la fecha más reciente a la más antigua, con `total_filas` |
+| `fac.fn_documento_impedimento_anular(p_id) → varchar` | Por qué no se anula (ya anulado, factura de otro mes, mes cerrado) o `NULL`. Solo la ayuda de FAC-04, sin bloqueos |
+| `fac.fn_documento_detalle(p_sucursal_id, p_id) → jsonb` | FAC-03/04: encabezado, líneas (con impuesto y no cobrado), pagos (con `esEfectivo`), totales, `efectivo` cobrado, egreso `DOCUMENTO`, anulación e `impedimentoAnulacion`. 51631 si no es de la sucursal |
+| `fac.fn_documento_reimprimir(p_sucursal_id, p_id, p_formato, p_usuario_accion_id, p_direccion_ip) → jsonb` | FAC-03 · `IMPRIMIR`: siempre COPIA (la marca la pone la pantalla). 51636 formato, 51631 otra sucursal. Bitácora `FAC-03`/`IMPRIMIR` sobre `fac.documento` con `{documento, formato, copia: true}`. Devuelve la hoja en ese formato |
+| `fac.fn_documento_anular(p_sucursal_id, p_id, p_motivo, p_usuario_accion_id, p_direccion_ip) → jsonb` | FAC-04 · `ANULAR`. 51631 no existe; 51632 se emitió en otra sucursal; 51633 motivo (1 a 500); 51634 ya anulado (antes y después del bloqueo); 51635 factura SAR de otro mes; 51123 mes cerrado (del documento o de hoy); 51139 sucursal inactiva. Movimiento `DEV_ANULACION` (+cantidad, `costo_unitario` de la línea) por cada línea con `controla_inventario` (cobrada o no), aunque el artículo esté inactivo; `VIGENTE` → `ANULADO` con motivo, fecha y usuario; anula el egreso `DOCUMENTO` con el mismo motivo; bitácora `FAC-04`/`ANULAR` con antes y después. No toca `cfg.cai` ni el costo promedio. Devuelve `{efectivo, cajaSesionId}` para la devolución desde la caja (Fase 9) |
+| `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite, p_documentos boolean)` | **Firma nueva.** Columnas nuevas `monto` y `sucursal` (solo en documentos). Con `p_documentos` (la API lo pasa si el rol tiene FAC-03 · `VER`) agrega `FACTURA` y `RECIBO` del paciente, de todas las sucursales: título "Factura N", detalle con los pagos ("Efectivo L 1,234.50 · Tarjeta …"), estado, total y sucursal. La firma de 4 parámetros queda como obsoleta (Fase 10). IMP-03 no cambia: sin documentos ni montos |
+| `seg.pantalla` | V037 habilita FAC-03 y FAC-04 |
+
+API de la Fase 6B: `GET /api/fac/documentos` y `GET /api/fac/documentos/{id}` (VER de FAC-03 o FAC-04), `POST /api/fac/documentos/{id}/reimpresion` (FAC-03 · `IMPRIMIR`, cuerpo `{formato}`; agrega el total en letras), `POST /api/fac/documentos/{id}/anular` (FAC-04 · `ANULAR`, sin caché, cuerpo `{motivo}`; devuelve el detalle).
 
 ### `seg`
 
@@ -772,6 +792,12 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51628 | — (422) | Los pagos deben sumar exactamente el total: suman X y el total es Y. | `fac.fn_documento_emitir` |
 | 51629 | — (422) | Las facturas y los recibos no se modifican ni se borran… | `fac.fn_documento_proteger` |
 | 51630 | `NO_ENCONTRADO` (404) | El documento no está disponible para imprimir desde la emisión… | `fac.fn_documento_hoja_emision` |
+| 51631 | `NO_ENCONTRADO` (404) | El documento no existe en esta sucursal. | `fac.fn_documento_detalle`, `fac.fn_documento_reimprimir`, `fac.fn_documento_anular` |
+| 51632 | — (422) | Factura N se emitió en la sucursal X: solo se anula desde esa sucursal. | `fac.fn_documento_anular` |
+| 51633 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `fac.fn_documento_anular` |
+| 51634 | — (422) | El documento ya está anulado. | `fac.fn_documento_anular` |
+| 51635 | — (422) | La factura N es de MM/AAAA: una factura SAR solo se anula en su mes de emisión. | `fac.fn_documento_anular` |
+| 51636 | — (422) | Elija el formato de la impresión: matricial o carta. | `fac.fn_documento_reimprimir` |
 
 API sin código (Fase 6A): `uq_documento_cai_numero` y `uq_documento_recibo_numero` (23505) se traducen a mensaje de negocio; el formato del cuerpo de la emisión (tipo, nombre, RTN) se valida en el DTO → 400. La API agrega `totales.totalEnLetras` a la hoja.
 
@@ -791,7 +817,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|

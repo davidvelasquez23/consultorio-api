@@ -341,8 +341,10 @@ Se construye en dos partes (decisión del usuario, 2026-12-07):
 - API `/api/fac` (opciones, ítems, pacientes, atención, emitir, hoja con total en letras); FAC-01 con la confirmación 409; hoja de 80 columnas; "Facturar" en CLI-02.
 - Decisiones del usuario: egreso `DOCUMENTO` por documento; total 0 rechazado; `ADVERTIR`/`BLOQUEAR` también en las no cobradas; ISV redondeado por tasa (provisional, especificación §9 punto 13); recibo sin ISV todo exento; hoja provisional; original/copia en la emisión; médico opcional; topes de 100 líneas y cantidad 1–9999; bitácora `CREAR`/`RECIBO`; `CAJA_OBLIGATORIA = SI` rechazada hasta la Fase 9.
 
-### Fase 6B · Consulta y reimpresión (FAC-03) y anulación (FAC-04)
-- `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula el egreso `DOCUMENTO`; solo desde la sucursal que emitió), FAC-03 con tope y reimpresión siempre "COPIA" con bitácora, CLI-05 con facturas y pagos.
+### Fase 6B · Consulta y reimpresión (FAC-03) y anulación (FAC-04) · **terminada (2026-12-08)**
+- V037: `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; mes del documento y de hoy abiertos; `DEV_ANULACION` de cobradas y no cobradas al costo de la línea; anula el egreso `DOCUMENTO`; solo desde la sucursal que emitió; devuelve el efectivo y la sesión de caja para la Fase 9), FAC-03 con tope y filtros (número, fechas, paciente o cliente, estado, tipo), reimpresión siempre "COPIA" con bitácora, CLI-05 con facturas y pagos (con FAC-03 · `VER`).
+- **Agregado del usuario:** formato carta (o media carta) de la factura y del recibo, con todos los datos fiscales de la hoja matricial; parámetro `FORMATO_FACTURA` (`MATRICIAL` por defecto) para la emisión; en la reimpresión se elige. Pendiente con el contador (especificación §9, punto 14).
+- Concurrencia de la anulación: cubierta por el diseño (documento `FOR UPDATE` y estado releído) y la prueba de "ya anulado"; no hay prueba con dos conexiones porque `fac.documento` no se puede borrar (decisión del usuario).
 
 Lo que sigue describe la Fase 6 completa.
 
