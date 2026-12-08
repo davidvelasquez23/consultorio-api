@@ -1075,7 +1075,7 @@ Además: el usuario desactiva la sucursal SEC; no se registró ningún CAI de pr
   - `fac.fn_documento_emitir`: correlativo dentro de la transacción; CAI activo de la sucursal `FOR UPDATE` y `facturas_emitidas + 1`; existencia con `ADVERTIR`/`BLOQUEAR`; `VENTA`/`CONSUMO`; egreso `DOCUMENTO`; bitácora.
   - Hoja (`fac.fn_documento_hoja`), hoja de la emisión (solo el emisor, hoy, en su sucursal), resumen y búsqueda de ítems.
   - FAC-01 habilitada. Códigos 51601–51630.
-- **V036:** corrige los tipos del registro de línea en `fac.fn_documento_emitir`. V035 fallaba con 42804 al mezclar `varchar` y `text`; no se detectó porque la prueba en seco de V035 solo usó servicios. Desde entonces pruebo en seco servicios y artículos.
+- **V036:** corrige los tipos del registro de línea en `fac.fn_documento_emitir`. V035 fallaba con 42804 al mezclar `varchar` y `text` en un mismo registro (servicios y artículos); no lo detecté antes de confirmarla. La corrección la verificaron una prueba de humo con el MCP (un `DO` que se revierte) y las pruebas de integración con servicios y artículos.
 - Las tres se aplicaron con `aplicar_migracion` y se verificaron en el catálogo:
   - 3 tablas, 9 funciones `fac` y 6 triggers;
   - los índices únicos del correlativo;
