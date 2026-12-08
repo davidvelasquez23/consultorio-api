@@ -233,3 +233,94 @@ public sealed class KardexService(IInventarioRepository repositorio, ICatalogosR
         return (d, h);
     }
 }
+
+// ---------- INV-02 Compras (Fase 5B) ----------
+
+public interface IComprasService
+{
+    Task<ListadoConTope<CompraDto>> ListarAsync(DateOnly? desde, DateOnly? hasta, int? proveedorId, string? factura, string? estado);
+    Task<CompraDto> ObtenerAsync(int id);
+    Task<CompraDto> CrearAsync(CompraCrearRequest r, int usuarioAccionId, string? ip);
+    Task<CompraDto> AnularAsync(int id, CompraAnularRequest r, int usuarioAccionId, string? ip);
+    /// <summary>Proveedores activos para el formulario y el filtro de compras.</summary>
+    Task<ListadoConTope<ProveedorDto>> ProveedoresAsync(string? texto);
+}
+
+public sealed class ComprasService(IInventarioRepository repositorio, ICatalogosRepository catalogos) : IComprasService
+{
+    /// <summary>Estados que acepta el filtro de INV-02.</summary>
+    public static readonly string[] Estados = ["VIGENTE", "ANULADA"];
+
+    public async Task<ListadoConTope<CompraDto>> ListarAsync(DateOnly? desde, DateOnly? hasta, int? proveedorId, string? factura,
+        string? estado)
+    {
+        if (desde is not null && hasta is not null && hasta < desde)
+            throw new ReglaNegocioException("La fecha final no puede ser anterior a la inicial.", StatusCodes.Status400BadRequest);
+        var e = Catalogo.Vacio(estado)?.ToUpperInvariant();
+        if (e is not null && !Estados.Contains(e))
+            throw new ReglaNegocioException("El estado debe ser VIGENTE o ANULADA.", StatusCodes.Status400BadRequest);
+        const int limite = ListadoConTope<object>.LimitePorDefecto;
+        var filas = await repositorio.ListarComprasAsync(desde is null ? null : Inventario.Fecha(desde.Value),
+            hasta is null ? null : Inventario.Fecha(hasta.Value), proveedorId, Catalogo.Vacio(factura), e, limite);
+        return ListadoConTope<CompraDto>.Crear(filas, f => f.TotalFilas, f => Mapear(f, null), limite);
+    }
+
+    public async Task<CompraDto> ObtenerAsync(int id)
+    {
+        var fila = Catalogo.Uno(await repositorio.ListarComprasAsync(null, null, null, null, null, 1, id),
+            "La compra no existe en esta sucursal.");
+        var lineas = await repositorio.ListarLineasCompraAsync(id);
+        return Mapear(fila, lineas.Select(l => new CompraLineaDto
+        {
+            Orden = l.Orden,
+            ArticuloId = l.ArticuloId,
+            Codigo = l.Codigo,
+            Nombre = l.Nombre,
+            Presentacion = l.Presentacion,
+            Cantidad = l.Cantidad,
+            Total = l.Total,
+            CostoUnitario = l.CostoUnitario,
+            CostoPromedioAnterior = l.CostoPromedioAnterior,
+            CostoPromedioNuevo = l.CostoPromedioNuevo,
+            ExistenciaResultante = l.ExistenciaResultante
+        }).ToList());
+    }
+
+    public async Task<CompraDto> CrearAsync(CompraCrearRequest r, int usuarioAccionId, string? ip) =>
+        await ObtenerAsync(await repositorio.RegistrarCompraAsync(r, usuarioAccionId, ip));
+
+    public async Task<CompraDto> AnularAsync(int id, CompraAnularRequest r, int usuarioAccionId, string? ip)
+    {
+        await repositorio.AnularCompraAsync(id, r.Motivo, usuarioAccionId, ip);
+        return await ObtenerAsync(id);
+    }
+
+    public async Task<ListadoConTope<ProveedorDto>> ProveedoresAsync(string? texto)
+    {
+        const int limite = ListadoConTope<object>.LimitePorDefecto;
+        var filas = await catalogos.ListarProveedoresAsync(Catalogo.Vacio(texto), true, limite);
+        return ListadoConTope<ProveedorDto>.Crear(filas, f => f.TotalFilas, f => f, limite);
+    }
+
+    private static CompraDto Mapear(CompraFila f, IReadOnlyList<CompraLineaDto>? detalle) => new()
+    {
+        CompraId = f.CompraId,
+        Fecha = DateOnly.FromDateTime(f.Fecha),
+        ProveedorId = f.ProveedorId,
+        Proveedor = f.ProveedorNombre,
+        ProveedorRtn = f.ProveedorRtn,
+        NumeroFactura = f.NumeroFactura,
+        Total = f.Total,
+        Estado = f.Estado,
+        Lineas = f.Lineas,
+        Unidades = f.Unidades,
+        MotivoAnulacion = f.MotivoAnulacion,
+        FechaAnulacion = f.FechaAnulacion,
+        UsuarioAnulacion = f.UsuarioAnulacion,
+        Usuario = f.UsuarioNombre,
+        FechaCreacion = f.FechaCreacion,
+        EgresoId = f.EgresoId,
+        EgresoEstado = f.EgresoEstado,
+        Detalle = detalle
+    };
+}

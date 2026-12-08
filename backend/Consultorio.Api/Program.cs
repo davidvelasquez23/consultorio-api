@@ -71,6 +71,7 @@ builder.Services.AddScoped<ISucursalesService, SucursalesService>();
 builder.Services.AddScoped<IExistenciasService, ExistenciasService>();
 builder.Services.AddScoped<IAjustesService, AjustesService>();
 builder.Services.AddScoped<IKardexService, KardexService>();
+builder.Services.AddScoped<IComprasService, ComprasService>();
 
 // ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
 builder.Services.AddSingleton<CachePermisos>();

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Consultorio.Api.Controllers;
 
-// INV-01, INV-03, INV-04 e INV-05 (Fase 5A). Todo es de la sucursal de la sesión (la base la recibe
+// INV-01 a INV-05 (fases 5A y 5B). Todo es de la sucursal de la sesión (la base la recibe
 // del token, nunca de los datos enviados). Las impresiones se piden con POST: quedan en la bitácora.
 
 /// <summary>INV-01 Existencias, INV-05 Alertas y opciones de filtro de las pantallas de inventario.</summary>
@@ -33,9 +33,9 @@ public sealed class ExistenciasController(IExistenciasService servicio) : Consul
         [FromQuery] int? categoriaArticuloId) =>
         Ok(ApiResponse.Ok(await servicio.AlertasAsync(texto, categoriaArticuloId)));
 
-    /// <summary>Búsqueda de artículos con su existencia, para una línea de ajuste o para el kárdex.</summary>
+    /// <summary>Búsqueda de artículos con su existencia, para una línea de compra o de ajuste, o para el kárdex.</summary>
     [HttpGet("articulos")]
-    [PermisoEnAlguna(Acciones.Ver, "INV-03", "INV-04")]
+    [PermisoEnAlguna(Acciones.Ver, "INV-02", "INV-03", "INV-04")]
     public async Task<ActionResult<ApiResponse<ListadoConTope<ExistenciaDto>>>> Articulos([FromQuery] string? texto) =>
         Ok(ApiResponse.Ok(await servicio.BuscarArticulosAsync(texto)));
 }
@@ -89,4 +89,47 @@ public sealed class KardexController(IKardexService servicio) : ConsultorioContr
     [Permiso(P, Acciones.Imprimir)]
     public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir([FromBody] KardexImprimirRequest request) =>
         Ok(ApiResponse.Ok(await servicio.ImprimirAsync(request, UsuarioId, Ip)));
+}
+
+/// <summary>INV-02 Compras (Fase 5B). La compra suma a la existencia de la sucursal de la sesión, recalcula el
+/// costo promedio global y genera su egreso; se anula con motivo, solo desde su sucursal.</summary>
+[Route("api/inv/compras")]
+public sealed class ComprasController(IComprasService servicio) : ConsultorioControllerBase
+{
+    private const string P = "INV-02";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<CompraDto>>>> Listar([FromQuery] DateOnly? desde,
+        [FromQuery] DateOnly? hasta, [FromQuery] int? proveedorId, [FromQuery] string? factura, [FromQuery] string? estado) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(desde, hasta, proveedorId, factura, estado)));
+
+    [HttpGet("{id:int}")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<CompraDto>>> Obtener(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ObtenerAsync(id)));
+
+    /// <summary>Proveedores activos (formulario y filtro).</summary>
+    [HttpGet("proveedores")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<ProveedorDto>>>> Proveedores([FromQuery] string? texto) =>
+        Ok(ApiResponse.Ok(await servicio.ProveedoresAsync(texto)));
+
+    /// <summary>Registra la compra con la fecha de la factura del proveedor (pasada o de hoy, en un mes abierto).</summary>
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<CompraDto>>> Crear([FromBody] CompraCrearRequest request)
+    {
+        var compra = await servicio.CrearAsync(request, UsuarioId, Ip);
+        return Ok(ApiResponse.Ok(compra, $"Compra registrada: {compra.Proveedor}, factura {compra.NumeroFactura}."));
+    }
+
+    /// <summary>Anula la compra con motivo: saca la existencia que entró y anula su egreso; el costo promedio no se revierte.</summary>
+    [HttpPost("{id:int}/anular")]
+    [Permiso(P, Acciones.Anular)]
+    public async Task<ActionResult<ApiResponse<CompraDto>>> Anular(int id, [FromBody] CompraAnularRequest request)
+    {
+        var compra = await servicio.AnularAsync(id, request, UsuarioId, Ip);
+        return Ok(ApiResponse.Ok(compra, $"Compra anulada: {compra.Proveedor}, factura {compra.NumeroFactura}."));
+    }
 }
