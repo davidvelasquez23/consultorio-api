@@ -93,5 +93,7 @@ public sealed class HistorialFila
     public string? Detalle { get; init; }
     public string? MedicoNombre { get; init; }
     public string? Estado { get; init; }
+    public decimal? Monto { get; init; }
+    public string? Sucursal { get; init; }
     public long TotalFilas { get; init; }
 }

@@ -138,3 +138,42 @@ public sealed class DocumentoEmitidoDto
     /// <summary>Egreso al costo de las líneas no cobradas (null si no hubo o el costo fue 0).</summary>
     public int? EgresoId { get; init; }
 }
+
+// ---------- FAC-03 Consulta y reimpresión, FAC-04 Anulación (Fase 6B) ----------
+
+public sealed class DocumentoListadoDto
+{
+    public int DocumentoId { get; init; }
+    /// <summary>FACTURA o RECIBO.</summary>
+    public string Tipo { get; init; } = "";
+    public string NumeroDocumento { get; init; } = "";
+    public DateTime Fecha { get; init; }
+    public int? PacienteId { get; init; }
+    public string? PacienteNombre { get; init; }
+    public string ClienteNombre { get; init; } = "";
+    public string? ClienteRtn { get; init; }
+    public string? MedicoNombre { get; init; }
+    public decimal Total { get; init; }
+    /// <summary>VIGENTE o ANULADO.</summary>
+    public string Estado { get; init; } = "";
+    public bool SinStock { get; init; }
+    public string? MotivoAnulacion { get; init; }
+    public DateTime? FechaAnulacion { get; init; }
+    public string? UsuarioAnulacion { get; init; }
+    public string UsuarioNombre { get; init; } = "";
+}
+
+/// <summary>Reimpresión desde FAC-03: siempre COPIA, en el formato que elige el usuario.</summary>
+public sealed class DocumentoReimprimirRequest
+{
+    /// <summary>MATRICIAL o CARTA.</summary>
+    [Required(ErrorMessage = "Elija el formato de la impresión: matricial o carta.")]
+    public string Formato { get; init; } = "";
+}
+
+public sealed class DocumentoAnularRequest
+{
+    [Required(ErrorMessage = "El motivo de la anulación es obligatorio.")]
+    [StringLength(500, ErrorMessage = "El motivo admite hasta 500 caracteres.")]
+    public string Motivo { get; init; } = "";
+}

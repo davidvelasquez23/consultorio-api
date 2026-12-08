@@ -137,3 +137,74 @@ public sealed class FacturacionService(IFacturacionRepository repositorio, IPerm
         return JsonSerializer.SerializeToElement(nodo);
     }
 }
+
+// ---------- FAC-03 Consulta y reimpresión, FAC-04 Anulación (Fase 6B) ----------
+
+public interface IDocumentosService
+{
+    Task<ListadoConTope<DocumentoListadoDto>> ListarAsync(string? numero, DateOnly? desde, DateOnly? hasta, string? cliente,
+        string? estado, string? tipo);
+    /// <summary>Detalle del documento de la sucursal: líneas, pagos, egreso, efectivo cobrado y, si no se puede anular, por qué.</summary>
+    Task<JsonElement> DetalleAsync(int documentoId);
+    /// <summary>Hoja del documento (siempre COPIA) en MATRICIAL o CARTA, con el total en letras. Queda en la bitácora.</summary>
+    Task<JsonElement> ReimprimirAsync(int documentoId, string formato, int usuarioAccionId, string? ip);
+    /// <summary>Anula el documento y devuelve su detalle actualizado.</summary>
+    Task<JsonElement> AnularAsync(int documentoId, string motivo, int usuarioAccionId, string? ip);
+}
+
+public sealed class DocumentosService(IFacturacionRepository repositorio) : IDocumentosService
+{
+    public static readonly string[] Estados = ["VIGENTE", "ANULADO"];
+    public static readonly string[] Tipos = ["FACTURA", "RECIBO"];
+
+    public async Task<ListadoConTope<DocumentoListadoDto>> ListarAsync(string? numero, DateOnly? desde, DateOnly? hasta,
+        string? cliente, string? estado, string? tipo)
+    {
+        if (desde is not null && hasta is not null && hasta < desde)
+            throw new ReglaNegocioException("La fecha final no puede ser anterior a la inicial.", StatusCodes.Status400BadRequest);
+        var e = Filtro(estado, Estados, "El estado debe ser VIGENTE o ANULADO.");
+        var t = Filtro(tipo, Tipos, "El tipo debe ser FACTURA o RECIBO.");
+        const int limite = ListadoConTope<object>.LimitePorDefecto;
+        var filas = await repositorio.ListarAsync(Catalogo.Vacio(numero), desde?.ToDateTime(TimeOnly.MinValue),
+            hasta?.ToDateTime(TimeOnly.MinValue), Catalogo.Vacio(cliente), e, t, limite);
+        return ListadoConTope<DocumentoListadoDto>.Crear(filas, f => f.TotalFilas, f => new DocumentoListadoDto
+        {
+            DocumentoId = f.DocumentoId,
+            Tipo = f.Tipo,
+            NumeroDocumento = f.NumeroDocumento,
+            Fecha = f.Fecha,
+            PacienteId = f.PacienteId,
+            PacienteNombre = f.PacienteNombre,
+            ClienteNombre = f.ClienteNombre,
+            ClienteRtn = f.ClienteRtn,
+            MedicoNombre = f.MedicoNombre,
+            Total = f.Total,
+            Estado = f.Estado,
+            SinStock = f.SinStock,
+            MotivoAnulacion = f.MotivoAnulacion,
+            FechaAnulacion = f.FechaAnulacion,
+            UsuarioAnulacion = f.UsuarioAnulacion,
+            UsuarioNombre = f.UsuarioNombre
+        }, limite);
+    }
+
+    public async Task<JsonElement> DetalleAsync(int documentoId) =>
+        Clinica.Documento(await repositorio.DetalleAsync(documentoId));
+
+    public async Task<JsonElement> ReimprimirAsync(int documentoId, string formato, int usuarioAccionId, string? ip) =>
+        FacturacionService.ConTotalEnLetras(await repositorio.ReimprimirAsync(documentoId, formato, usuarioAccionId, ip));
+
+    public async Task<JsonElement> AnularAsync(int documentoId, string motivo, int usuarioAccionId, string? ip)
+    {
+        await repositorio.AnularAsync(documentoId, motivo, usuarioAccionId, ip);
+        return await DetalleAsync(documentoId);
+    }
+
+    private static string? Filtro(string? valor, string[] admitidos, string mensaje)
+    {
+        var v = Catalogo.Vacio(valor)?.ToUpperInvariant();
+        if (v is not null && !admitidos.Contains(v))
+            throw new ReglaNegocioException(mensaje, StatusCodes.Status400BadRequest);
+        return v;
+    }
+}

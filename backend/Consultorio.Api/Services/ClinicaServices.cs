@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Consultorio.Api.Auth;
 using Consultorio.Api.Dtos;
 using Consultorio.Api.Infrastructure;
 using Consultorio.Api.Models;
@@ -301,12 +302,13 @@ public sealed class AdjuntosService(IClinicaRepository repositorio, IAlmacenArch
 
 public interface IHistorialService
 {
-    Task<HistorialDto> ListarAsync(int pacienteId, DateOnly? desde, DateOnly? hasta);
+    /// <summary>Línea de tiempo; las facturas y los recibos (con montos) solo si el rol tiene FAC-03 · VER.</summary>
+    Task<HistorialDto> ListarAsync(int pacienteId, DateOnly? desde, DateOnly? hasta, int rolId);
     Task<JsonElement> ImprimirExpedienteAsync(int pacienteId, DateOnly? desde, DateOnly? hasta, int usuarioAccionId, string? ip);
     Task<HistorialEliminadoDto> EliminarAsync(HistorialEliminarRequest r, int usuarioAccionId, string? ip);
 }
 
-public sealed class HistorialService(IClinicaRepository repositorio, RelojHonduras reloj, IAlmacenArchivos almacen,
+public sealed class HistorialService(IClinicaRepository repositorio, RelojHonduras reloj, IAlmacenArchivos almacen, IPermisoService permisos,
     ILogger<HistorialService> logger) : IHistorialService
 {
     private sealed record Eliminado(int Antecedentes, int Atenciones, int Recetas, int LineasReceta, int Adjuntos, string[] Claves);
@@ -341,12 +343,12 @@ public sealed class HistorialService(IClinicaRepository repositorio, RelojHondur
         };
     }
 
-    public async Task<HistorialDto> ListarAsync(int pacienteId, DateOnly? desdeFiltro, DateOnly? hastaFiltro)
+    public async Task<HistorialDto> ListarAsync(int pacienteId, DateOnly? desdeFiltro, DateOnly? hastaFiltro, int rolId)
     {
         var (desde, hasta) = Rango(desdeFiltro, hastaFiltro);
         const int limite = ListadoConTope<object>.LimitePorDefecto;
         var filas = await repositorio.ListarHistorialAsync(pacienteId, desde.ToDateTime(TimeOnly.MinValue),
-            hasta.ToDateTime(TimeOnly.MinValue), limite);
+            hasta.ToDateTime(TimeOnly.MinValue), limite, await permisos.TieneAsync(rolId, "FAC-03", Acciones.Ver));
         return new HistorialDto
         {
             Desde = desde,
@@ -359,7 +361,9 @@ public sealed class HistorialService(IClinicaRepository repositorio, RelojHondur
                 Titulo = f.Titulo,
                 Detalle = f.Detalle,
                 MedicoNombre = f.MedicoNombre,
-                Estado = f.Estado
+                Estado = f.Estado,
+                Monto = f.Monto,
+                Sucursal = f.Sucursal
             }, limite)
         };
     }

@@ -23,6 +23,13 @@ public interface IFacturacionRepository
     Task<int> EmitirAsync(DocumentoEmitirRequest r, int usuarioAccionId, string? ip);
     Task<DocumentoResumenFila?> ResumenAsync(int documentoId);
     Task<string> HojaEmisionAsync(int documentoId, int usuarioId);
+
+    // FAC-03 y FAC-04 (Fase 6B)
+    Task<IReadOnlyList<DocumentoListadoFila>> ListarAsync(string? numero, DateTime? desde, DateTime? hasta, string? cliente,
+        string? estado, string? tipo, int limite);
+    Task<string> DetalleAsync(int documentoId);
+    Task<string> ReimprimirAsync(int documentoId, string formato, int usuarioAccionId, string? ip);
+    Task<string> AnularAsync(int documentoId, string motivo, int usuarioAccionId, string? ip);
 }
 
 public sealed class FacturacionRepository(IDb db, ISucursalSesion sesion) : IFacturacionRepository
@@ -127,4 +134,24 @@ public sealed class FacturacionRepository(IDb db, ISucursalSesion sesion) : IFac
     public async Task<string> HojaEmisionAsync(int documentoId, int usuarioId) =>
         (await db.QueryFirstOrDefaultAsync<string>("SELECT fac.fn_documento_hoja_emision(@sucursalId, @documentoId, @usuarioId)::text",
             new { sucursalId = sesion.Requerida(), documentoId, usuarioId }))!;
+
+    public Task<IReadOnlyList<DocumentoListadoFila>> ListarAsync(string? numero, DateTime? desde, DateTime? hasta, string? cliente,
+        string? estado, string? tipo, int limite) =>
+        db.QueryAsync<DocumentoListadoFila>(
+            "SELECT * FROM fac.fn_documento_listar(@sucursalId, @numero, @desde::date, @hasta::date, @cliente, @estado, @tipo, @limite)",
+            new { sucursalId = sesion.Requerida(), numero, desde, hasta, cliente, estado, tipo, limite });
+
+    public async Task<string> DetalleAsync(int documentoId) =>
+        (await db.QueryFirstOrDefaultAsync<string>("SELECT fac.fn_documento_detalle(@sucursalId, @documentoId)::text",
+            new { sucursalId = sesion.Requerida(), documentoId }))!;
+
+    public async Task<string> ReimprimirAsync(int documentoId, string formato, int usuarioAccionId, string? ip) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT fac.fn_documento_reimprimir(@sucursalId, @documentoId, @formato, @usuarioAccionId, @ip)::text",
+            new { sucursalId = sesion.Requerida(), documentoId, formato, usuarioAccionId, ip }))!;
+
+    public async Task<string> AnularAsync(int documentoId, string motivo, int usuarioAccionId, string? ip) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT fac.fn_documento_anular(@sucursalId, @documentoId, @motivo, @usuarioAccionId, @ip)::text",
+            new { sucursalId = sesion.Requerida(), documentoId, motivo, usuarioAccionId, ip }))!;
 }

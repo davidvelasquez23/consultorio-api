@@ -295,7 +295,9 @@ public sealed class ConfiguracionHttpTests
         var (cliente, token) = await AdminAsync(db, api);
 
         var lista = (await (await cliente.GetConTokenAsync("/api/cfg/parametros", token)).JsonAsync()).GetProperty("data");
-        Assert.Equal(10, lista.GetArrayLength()); // 9 de la Fase 2 + AGENDA_DIAS (V017)
+        Assert.Equal(11, lista.GetArrayLength()); // 9 de la Fase 2 + AGENDA_DIAS (V017) + FORMATO_FACTURA (V037)
+        var formato = lista.EnumerateArray().Single(p => p.GetProperty("codigo").GetString() == "FORMATO_FACTURA");
+        Assert.Equal(new[] { "MATRICIAL", "CARTA" }, formato.GetProperty("opciones").EnumerateArray().Select(o => o.GetString()));
         var dias = lista.EnumerateArray().Single(p => p.GetProperty("codigo").GetString() == "AGENDA_DIAS");
         Assert.True(dias.GetProperty("multiple").GetBoolean());
         var sinStock = lista.EnumerateArray().Single(p => p.GetProperty("codigo").GetString() == "FACTURAR_SIN_STOCK");
