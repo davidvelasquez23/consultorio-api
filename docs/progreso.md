@@ -14,7 +14,7 @@
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
 | 4C | Varias sucursales (CFG-06), operando con una | **Terminada (2026-12-07)**, en revisión |
 | 5 | Inventario (INV-01 a INV-05): 5A y 5B | **Terminada (2026-12-07):** 5A y 5B, en revisión |
-| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
+| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **6A terminada (2026-12-07)**, en revisión; 6B pendiente |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
 | 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
@@ -1040,3 +1040,124 @@ Con las decisiones provisionales 6 a 10 (especificación §9, punto 12, pendient
 
 **Siguiente:** Fase 6 (facturación), en otra sesión, cuando el usuario dé el OK.
 
+---
+
+## Fase 6A · 2026-12-07 · Emisión (FAC-01) y hoja matricial (FAC-02)
+
+La Fase 6 se dividió en 6A (emisión y hoja) y 6B (consulta, reimpresión y anulación), con el OK del usuario.
+
+### Decisiones del usuario para la 6A
+
+1. Las líneas no cobradas generan **un egreso por documento**: origen `DOCUMENTO`, categoría "Consumo de insumos", con la fecha del documento.
+2. **El total 0 se rechaza.**
+3. `ADVERTIR`/`BLOQUEAR` aplica también a las líneas no cobradas.
+4. **ISV redondeado una vez por tasa**, sobre la suma gravada. Es provisional: quedó en la especificación §9, punto 13, pendiente con el contador.
+5. Recibo con `RECIBO_CALCULA_ISV = NO`: todo exento.
+6. **Hoja provisional:**
+   - encabezado con el nombre y el RTN del consultorio, y su **logo de factura** de CFG-01 (no el del login), solo si `MOSTRAR_LOGO_FACTURA = SI`;
+   - dirección y teléfono de la sucursal;
+   - en el pie, la leyenda de factura o de recibo;
+   - sin campos del adquirente exonerado.
+7. Original o copia en la emisión. La reimpresión (6B) siempre dice "COPIA" y queda en la bitácora.
+8. Total en letras: "UN MIL DOSCIENTOS TREINTA Y CUATRO LEMPIRAS CON 50/100".
+9. Médico opcional. Desde una atención, el paciente y el médico salen de ella.
+10. Topes: 100 líneas; cantidad de 1 a 9999; una fila por forma de pago, con monto mayor que 0; el descuento no pasa del subtotal de la línea.
+11. Bitácora: FAC-01 `CREAR` (factura) o `RECIBO` (recibo), con la marca de sin existencia.
+12. `CAJA_OBLIGATORIA = SI` se rechaza (51605) hasta la Fase 9.
+
+Además: el usuario desactiva la sucursal SEC; no se registró ningún CAI de prueba en la base.
+
+### Base de datos (`43ae3af`, `d121cd2`, `35c14dd`)
+
+- **V034:** `ck_egreso_origen` admite `DOCUMENTO`. El usuario autorizó el `DROP CONSTRAINT /* autorizado */` solo para esa sentencia.
+- **V035:**
+  - `fac.documento`, `fac.documento_linea` y `fac.documento_pago`, inmutables (51629). Solo se permiten `VIGENTE` → `ANULADO` (para la 6B) y quitar el vínculo a una atención borrada (`ON DELETE SET NULL`).
+  - `fac.fn_documento_emitir`: correlativo dentro de la transacción; CAI activo de la sucursal `FOR UPDATE` y `facturas_emitidas + 1`; existencia con `ADVERTIR`/`BLOQUEAR`; `VENTA`/`CONSUMO`; egreso `DOCUMENTO`; bitácora.
+  - Hoja (`fac.fn_documento_hoja`), hoja de la emisión (solo el emisor, hoy, en su sucursal), resumen y búsqueda de ítems.
+  - FAC-01 habilitada. Códigos 51601–51630.
+- **V036:** corrige los tipos del registro de línea en `fac.fn_documento_emitir`. V035 fallaba con 42804 al mezclar `varchar` y `text`; no se detectó porque la prueba en seco de V035 solo usó servicios. Desde entonces pruebo en seco servicios y artículos.
+- Las tres se aplicaron con `aplicar_migracion` y se verificaron en el catálogo:
+  - 3 tablas, 9 funciones `fac` y 6 triggers;
+  - los índices únicos del correlativo;
+  - FAC-01 habilitada y `ck_egreso_origen` con `DOCUMENTO`;
+  - `schema_migrations` en la versión 36.
+
+### Backend (`5a499d9`)
+
+- `GET /api/fac/opciones`:
+  - CAI con su estado y alertas (`EstadoCai`) y los próximos números;
+  - parámetros, formas de pago, médicos e impuestos;
+  - permisos `RECIBO` y `SIN_STOCK`.
+- `GET /api/fac/items`, `GET /api/fac/pacientes` y `GET /api/fac/atenciones/{id}` (sin contenido clínico): FAC-01 · `VER`.
+- `POST /api/fac/documentos` (FAC-01 · `CREAR`). Sin existencia, con `ADVERTIR`, responde 409 `SIN_STOCK`.
+- `GET /api/fac/documentos/{id}/hoja` (FAC-01 · `CREAR`): agrega el total en letras (`NumeroALetras`).
+- Mensajes de negocio para los índices únicos del correlativo.
+
+### Frontend (`ffaafa8`)
+
+- **FAC-01:**
+  - factura SAR o recibo interno, según el CAI y el permiso;
+  - aviso del CAI por vencer, agotado o inexistente;
+  - paciente opcional (búsqueda), nombre y RTN del cliente, y médico;
+  - búsqueda de servicios y artículos; un artículo se agrega cobrado o no cobrado;
+  - descuento por línea y varias formas de pago, con "Completar";
+  - vista previa de los totales con el mismo modelo que la base;
+  - aviso previo de existencia;
+  - si la API pide confirmar (409), un modal y el reenvío con `confirmarSinStock`.
+- **Al emitir:** la hoja se abre en otra pestaña, con botones "Imprimir original", "Imprimir copia" y "Nuevo documento".
+- **FAC-02** (`/imprimir/fac/:id`):
+  - carta, texto de 80 columnas en Courier, sin colores;
+  - ORIGINAL o COPIA (`?copia=1`);
+  - CAI, rango, fecha límite y total en letras;
+  - el logo de factura solo si la API lo manda.
+- **CLI-02:** botón "Facturar" (con FAC-01 · `CREAR`) que abre FAC-01 con la atención.
+- `tema.css`: `--color-matricial-tinta` y `--color-matricial-papel`, por la regla de "sin colores fijos".
+
+### Pruebas
+
+- **Backend: 385 en total, 384 en verde y 1 omitida** (R2 real), con concurrencia activada. Nuevas:
+  - `FacturacionBaseTests`:
+    - correlativos por CAI y sucursal; `facturas_emitidas` y 51119;
+    - recibo con su serie; un fallo no deja hueco;
+    - cálculo contra el modelo de referencia (6 casos);
+    - validaciones;
+    - existencia con `ADVERTIR`/`BLOQUEAR`, y por sucursal;
+    - no cobradas con su egreso;
+    - permisos `RECIBO`/`SIN_STOCK`; caja obligatoria;
+    - mes cerrado y sucursal inactiva;
+    - hora de Honduras y bitácora;
+    - atención y eliminación del historial (la factura se conserva sin el vínculo);
+    - inmutabilidad y hoja.
+  - `NumeroALetrasTests`.
+  - `FacturacionHttpTests` (3).
+  - `FacturacionConcurrenciaTests` (3):
+    - una factura espera la emisión en curso con el mismo CAI y toma el número siguiente;
+    - si la emisión en curso se revierte, la siguiente toma su número (factura y recibo);
+    - la emisión espera la compra en curso del artículo y usa el costo nuevo.
+- **Frontend: 137 de 137** (21 nuevas en `fac.test.js`: los mismos 6 casos de cálculo, validaciones, cuerpo de la petición, existencia y la hoja de 80 columnas). `lint` y `build` limpios.
+- **Base limpia** al terminar: 0 documentos, 0 CAI, recibo en 1, 2 sucursales, 0 egresos, movimientos y existencias.
+
+### Criterios que tomé, para revisión
+
+- **Hoja:**
+  - las líneas no cobradas se imprimen con importe 0 y "(sin cargo)";
+  - el recibo imprime solo el total, sin desglose del ISV.
+- **El modelo de referencia del cálculo** vive en las pruebas (backend `CalculoReferencia` y `fac.test.js`). La base es la que calcula.
+- **Hoja desde la emisión:** solo para quien emitió, el mismo día y en su sucursal (51630). Después se reimprime desde FAC-03 (6B).
+- **Existencia:** se suman las cobradas y las no cobradas de cada artículo. El mismo artículo puede ir una vez cobrado y otra no cobrado; repetirlo con la misma marca da 51611.
+- **Validaciones:** el total y los pagos se validan antes que la existencia, para que el 409 no llegue antes que un error que igual impediría emitir.
+- **La factura toma su tipo de documento `FOR SHARE`**, para que registrar un CAI nuevo espere a las emisiones en curso. El recibo lo toma `FOR UPDATE`, por su correlativo.
+- **Sucursal sin dirección o teléfono:** la hoja usa los del consultorio.
+
+### Pendientes y notas
+
+- **Contador:** especificación §9, puntos 3, 4, 9, 10 y 13 (redondeo del ISV, total 0, hoja, egreso de las no cobradas).
+- **Fase 6B:**
+  - `fac.fn_documento_anular`;
+  - FAC-03 con tope y reimpresión "COPIA" con bitácora;
+  - FAC-04;
+  - CLI-05 con facturas y pagos.
+- **Fase 9:** caja (`caja_sesion_id` ya existe, sin FK) y `CAJA_OBLIGATORIA`.
+- **Sin probar en el navegador.** Para ver FAC-01 hay que levantar la API con el código nuevo y registrar un CAI real en CFG-02 (no registré ninguno de prueba).
+
+**Siguiente:** Fase 6B, en otra sesión, cuando el usuario dé el OK.

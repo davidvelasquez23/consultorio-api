@@ -334,6 +334,18 @@ Decisiones del usuario al iniciar la 5B (2026-12-07): se captura el **total de l
 
 ## Fase 6 · Facturación (FAC-01 a FAC-04) y hoja matricial (FAC-02)
 
+Se construye en dos partes (decisión del usuario, 2026-12-07):
+
+### Fase 6A · Emisión (FAC-01) y hoja matricial (FAC-02)
+- V034 (`egr.egreso` admite el origen `DOCUMENTO`), V035 (`fac.documento`, líneas y pagos; `fac.fn_documento_emitir`; hoja; búsqueda de ítems; FAC-01 habilitada) y V036 (corrección de tipos en la emisión).
+- API `/api/fac` (opciones, ítems, pacientes, atención, emitir, hoja con total en letras); FAC-01 con la confirmación 409; hoja de 80 columnas; "Facturar" en CLI-02.
+- Decisiones del usuario: egreso `DOCUMENTO` por documento; total 0 rechazado; `ADVERTIR`/`BLOQUEAR` también en las no cobradas; ISV redondeado por tasa (provisional, especificación §9 punto 13); recibo sin ISV todo exento; hoja provisional; original/copia en la emisión; médico opcional; topes de 100 líneas y cantidad 1–9999; bitácora `CREAR`/`RECIBO`; `CAJA_OBLIGATORIA = SI` rechazada hasta la Fase 9.
+
+### Fase 6B · Consulta y reimpresión (FAC-03) y anulación (FAC-04)
+- `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula el egreso `DOCUMENTO`; solo desde la sucursal que emitió), FAC-03 con tope y reimpresión siempre "COPIA" con bitácora, CLI-05 con facturas y pagos.
+
+Lo que sigue describe la Fase 6 completa.
+
 ### Base de datos
 - `fac.documento` (tipo, CAI, número, fecha de Honduras, paciente opcional, nombre del cliente obligatorio, RTN, médico, atención, totales: exento, gravado 15/18, ISV 15/18, total; estado; sesión de caja nullable), `fac.documento_linea` (servicio o artículo, cantidad, precio sin ISV, descuento en monto, impuesto y porcentaje vigentes al emitir, no cobrado), `fac.documento_pago`.
 - Funciones: `fac.fn_documento_emitir` (correlativo SAR o de recibo dentro de la transacción; CAI vigente y con rango; existencia según `FACTURAR_SIN_STOCK`; movimientos `VENTA`/`CONSUMO`; egreso de líneas no cobradas; pagos = total), `fac.fn_documento_anular` (SAR solo en el mismo mes; recibo sin límite; `DEV_ANULACION`; anula consumos y egresos de líneas no cobradas).
