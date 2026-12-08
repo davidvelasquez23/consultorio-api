@@ -477,7 +477,13 @@ entre sucursales, Otro) y observación libre; cada línea suma o resta y
 se valora al costo promedio del artículo. - El costo es promedio ponderado: lo recalcula la
 compra y no lo cambian ni el ajuste ni el consumo. - El costo 0 se
 permite para las muestras médicas, y en ese caso no hay egreso. - Anular
-una compra exige existencia suficiente. - Ningún ajuste deja la
+una compra exige existencia suficiente. - **Compras (INV-02):** fecha
+de la factura del proveedor; en cada línea se captura el total pagado,
+ISV incluido, y el costo unitario es total / cantidad; un artículo va
+una sola vez y hasta 500 por compra; sin número propio (se identifica
+por proveedor + factura); se anula con motivo, solo desde su sucursal
+(las demás reglas de compras son provisionales: sección 9, punto 12). -
+Ningún ajuste deja la
 existencia en negativo. - El inventario inicial se carga con un ajuste
 "Inventario inicial": solo suma, solo para artículos sin movimientos en
 esa sucursal, al costo promedio actual del artículo.

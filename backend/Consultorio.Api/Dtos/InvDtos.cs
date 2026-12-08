@@ -123,3 +123,84 @@ public sealed class KardexImprimirRequest
     public DateOnly? Desde { get; init; }
     public DateOnly? Hasta { get; init; }
 }
+
+// ---------- INV-02 Compras (Fase 5B) ----------
+
+public sealed class CompraLineaDto
+{
+    public int Orden { get; init; }
+    public int ArticuloId { get; init; }
+    public string? Codigo { get; init; }
+    public string Nombre { get; init; } = "";
+    public string? Presentacion { get; init; }
+    public int Cantidad { get; init; }
+    /// <summary>Lo pagado por la línea, ISV incluido.</summary>
+    public decimal Total { get; init; }
+    /// <summary>Total / cantidad.</summary>
+    public decimal CostoUnitario { get; init; }
+    /// <summary>Costo promedio global del artículo antes y después de esta línea.</summary>
+    public decimal CostoPromedioAnterior { get; init; }
+    public decimal CostoPromedioNuevo { get; init; }
+    public int? ExistenciaResultante { get; init; }
+}
+
+public sealed class CompraDto
+{
+    public int CompraId { get; init; }
+    /// <summary>Fecha de la factura del proveedor.</summary>
+    public DateOnly Fecha { get; init; }
+    public int ProveedorId { get; init; }
+    public string Proveedor { get; init; } = "";
+    public string? ProveedorRtn { get; init; }
+    public string NumeroFactura { get; init; } = "";
+    public decimal Total { get; init; }
+    /// <summary>VIGENTE o ANULADA.</summary>
+    public string Estado { get; init; } = "";
+    public long Lineas { get; init; }
+    public long Unidades { get; init; }
+    public string? MotivoAnulacion { get; init; }
+    public DateTime? FechaAnulacion { get; init; }
+    public string? UsuarioAnulacion { get; init; }
+    public string Usuario { get; init; } = "";
+    public DateTime FechaCreacion { get; init; }
+    /// <summary>Egreso "Compras de insumos" (null si el total es 0) y su estado.</summary>
+    public int? EgresoId { get; init; }
+    public string? EgresoEstado { get; init; }
+    /// <summary>Solo en el detalle (GET por id, al crear y al anular).</summary>
+    public IReadOnlyList<CompraLineaDto>? Detalle { get; init; }
+}
+
+public sealed class CompraLineaRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Elija el artículo.")]
+    public int ArticuloId { get; init; }
+
+    /// <summary>Entero de 1 a 999999 (lo valida la base, 51520).</summary>
+    public int Cantidad { get; init; }
+
+    /// <summary>Total pagado por la línea, ISV incluido; 0 o más, 2 decimales (lo valida la base, 51521).</summary>
+    public decimal Total { get; init; }
+}
+
+public sealed class CompraCrearRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Elija el proveedor.")]
+    public int ProveedorId { get; init; }
+
+    [Required(ErrorMessage = "Escriba el número de factura del proveedor.")]
+    [StringLength(30, ErrorMessage = "El número de factura admite hasta 30 caracteres.")]
+    public string NumeroFactura { get; init; } = "";
+
+    [Required(ErrorMessage = "Indique la fecha de la factura.")]
+    public DateOnly? Fecha { get; init; }
+
+    [Required(ErrorMessage = "La compra debe tener al menos un artículo.")]
+    public IReadOnlyList<CompraLineaRequest> Lineas { get; init; } = [];
+}
+
+public sealed class CompraAnularRequest
+{
+    [Required(ErrorMessage = "El motivo de la anulación es obligatorio.")]
+    [StringLength(500, ErrorMessage = "El motivo admite hasta 500 caracteres.")]
+    public string Motivo { get; init; } = "";
+}

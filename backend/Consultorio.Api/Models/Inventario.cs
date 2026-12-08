@@ -70,3 +70,42 @@ public sealed class KardexFila
     public string UsuarioNombre { get; init; } = "";
     public long TotalFilas { get; init; }
 }
+
+/// <summary>Fila de inv.fn_compra_listar.</summary>
+public sealed class CompraFila
+{
+    public int CompraId { get; init; }
+    public DateTime Fecha { get; init; }
+    public int ProveedorId { get; init; }
+    public string ProveedorNombre { get; init; } = "";
+    public string? ProveedorRtn { get; init; }
+    public string NumeroFactura { get; init; } = "";
+    public decimal Total { get; init; }
+    public string Estado { get; init; } = "";
+    public long Lineas { get; init; }
+    public long Unidades { get; init; }
+    public string? MotivoAnulacion { get; init; }
+    public DateTime? FechaAnulacion { get; init; }
+    public string? UsuarioAnulacion { get; init; }
+    public string UsuarioNombre { get; init; } = "";
+    public DateTime FechaCreacion { get; init; }
+    public int? EgresoId { get; init; }
+    public string? EgresoEstado { get; init; }
+    public long TotalFilas { get; init; }
+}
+
+/// <summary>Fila de inv.fn_compra_lineas.</summary>
+public sealed class CompraLineaFila
+{
+    public short Orden { get; init; }
+    public int ArticuloId { get; init; }
+    public string? Codigo { get; init; }
+    public string Nombre { get; init; } = "";
+    public string? Presentacion { get; init; }
+    public int Cantidad { get; init; }
+    public decimal Total { get; init; }
+    public decimal CostoUnitario { get; init; }
+    public decimal CostoPromedioAnterior { get; init; }
+    public decimal CostoPromedioNuevo { get; init; }
+    public int? ExistenciaResultante { get; init; }
+}

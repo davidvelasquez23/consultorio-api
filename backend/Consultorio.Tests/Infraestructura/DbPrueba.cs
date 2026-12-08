@@ -16,7 +16,11 @@ public static class ConexionPrueba
         var archivo = ConexionLocal.Buscar();
         if (archivo is null) return null;
         var cadena = new ConfigurationBuilder().AddJsonFile(archivo).Build().GetConnectionString("Consultorio");
-        return string.IsNullOrWhiteSpace(cadena) ? null : CadenaConexion.Normalizar(cadena);
+        if (string.IsNullOrWhiteSpace(cadena)) return null;
+        // Las pruebas corren en paralelo sobre la misma base y algunas esperan legítimamente a las transacciones de
+        // otras (TRUNCATE de la bitácora, editar el impuesto Exento, desactivar las demás sucursales). Con el tope
+        // por omisión (30 s) esas esperas rompían la conexión; los deadlocks reales los sigue detectando PostgreSQL.
+        return new NpgsqlConnectionStringBuilder(CadenaConexion.Normalizar(cadena)) { CommandTimeout = 120 }.ConnectionString;
     });
 
     public static string? Cadena => _cadena.Value;
