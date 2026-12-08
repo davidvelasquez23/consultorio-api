@@ -52,7 +52,10 @@ public sealed partial class ErrorHandlingMiddleware(RequestDelegate next, ILogge
         ["uq_atencion_cita"] = "Esa cita ya tiene una atención.",
         // Fase 5B: compras (inv.fn_compra_registrar valida antes con un candado del par proveedor + factura)
         ["uq_compra_factura"] = "Ya hay una compra vigente de ese proveedor con ese número de factura.",
-        ["uq_egreso_origen"] = "Esa compra ya tiene su egreso."
+        ["uq_egreso_origen"] = "Esa compra ya tiene su egreso.",
+        // Fase 6A: el correlativo se asigna sobre la fila bloqueada; los índices son la última barrera
+        ["uq_documento_cai_numero"] = "Ese número de factura ya se emitió. Intente de nuevo.",
+        ["uq_documento_recibo_numero"] = "Ese número de recibo ya se emitió. Intente de nuevo."
     };
 
     [GeneratedRegex("^51[0-8][0-9]{2}$")]

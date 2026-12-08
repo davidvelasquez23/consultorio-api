@@ -25,7 +25,7 @@ registra en `docs/progreso.md`.
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | Pendiente |
 | 4C | Varias sucursales (CFG-06), operando con una (ver la sección 4.10) | Pendiente |
 | 5 | Inventario (INV-01 a INV-05): 5A y 5B | Pendiente |
-| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial | Pendiente |
+| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A (emisión y hoja) y 6B (consulta, reimpresión y anulación) | Pendiente |
 | 7 | Egresos (EGR-01, EGR-02) | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
 | 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
@@ -867,6 +867,18 @@ ajuste → artículos → egreso), para evitar deadlocks.
     -   si la existencia total está en 0 o en negativo, el costo nuevo
         es el de la compra; las muestras con costo 0 sí entran al
         promedio.
+13. **Facturación (Fase 6A): decisiones provisionales del usuario,
+    pendientes de confirmar:**
+    -   el ISV se redondea **una vez por tasa**, sobre la suma de los
+        importes gravados al 15 % y al 18 % (no línea por línea);
+    -   el documento con total 0 se rechaza (punto 4);
+    -   las líneas no cobradas generan un egreso al costo promedio por
+        documento, con la fecha del documento (punto 9);
+    -   la hoja matricial lleva el nombre, el RTN y el logo de factura
+        (si `MOSTRAR_LOGO_FACTURA = SI`) del consultorio, la dirección y
+        el teléfono de la sucursal, y en el pie la leyenda de factura o
+        de recibo de CFG-01; sin campos del adquirente exonerado
+        (puntos 3 y 10).
 
 ## 10. Puesta en producción en Render
 

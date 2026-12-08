@@ -35,7 +35,7 @@ existió una versión en SQL Server en este repo.
 
 ## Reglas de trabajo
 
-1. Construir **por fases** (ver `docs/plan.md`). Una fase por sesión. Al terminar: pruebas en verde, actualizar `docs/progreso.md` y `docs/database.md`, commit y **detenerse** para revisión.
+1. Construir **por fases** (ver `docs/plan.md`). Una fase por sesión. Al terminar: pruebas en verde, actualizar `docs/progreso.md` y `docs/database.md`, commit en `dav_cambios` y **detenerse** para revisión. El cierre se reporta solo con "listo para publicar" y qué repos cambiaron (ver Git).
 2. **No inventar reglas** clínicas, fiscales ni contables. Si algo es ambiguo, anotarlo en `docs/progreso.md` y preguntar.
 3. **No agregar funcionalidades** fuera de la especificación (ver sección 8 "Fuera de alcance").
 4. Cada regla de negocio lleva su prueba automática.
@@ -93,9 +93,11 @@ existió una versión en SQL Server en este repo.
 ## Git
 
 - Rama de trabajo: `dav_cambios` en ambos repos. Nunca commit ni push a `main`.
-- **Hook local que rechaza commits en `main`** (en los dos repos): `.githooks/pre-commit` está versionado, pero solo se activa con la configuración local `git config core.hooksPath .githooks` (ya puesta en las copias de trabajo actuales; en un clon nuevo hay que ponerla). Si la rama actual es `main`, el commit se rechaza con un mensaje y los cambios quedan en la copia de trabajo. `.gitattributes` fija LF para `.githooks/*`. No se salta con `--no-verify`. En la Fase 10 se desactiva para fusionar a `main` (ver `docs/plan.md`).
+- **REGLA FIJA: el agente nunca hace push ni fusiones a `main`.** Ni push a `dav_cambios`, ni merge, rebase o push hacia `main`, aunque se le pida dentro de una tarea. El push a `dav_cambios` y la publicación a `main` los hace siempre el usuario.
+- Al terminar cada fase, el agente solo dice **"listo para publicar"** e indica qué repos cambiaron (backend, frontend o ambos).
+- **Hook local que rechaza commits en `main`** (en los dos repos): `.githooks/pre-commit` está versionado, pero solo se activa con la configuración local `git config core.hooksPath .githooks` (ya puesta en las copias de trabajo actuales; en un clon nuevo hay que ponerla). Si la rama actual es `main`, el commit se rechaza con un mensaje y los cambios quedan en la copia de trabajo. `.gitattributes` fija LF para `.githooks/*`. No se salta con `--no-verify`. En la Fase 10 el usuario lo desactiva para fusionar a `main` (ver `docs/plan.md`); el agente no lo toca.
 - Commits separados por repo y por paso lógico. Si un cambio toca ambos repos, usar el mismo prefijo: `fase<N>(<pantalla>): ...`.
-- **No hacer push** salvo que yo lo pida (Render despliega automáticamente desde `main`).
+- Render despliega automáticamente desde `main`: por eso la publicación queda solo en manos del usuario.
 - Nunca subir `.env`, `conexion.local.json`, `.mcp.json` con credenciales, `appsettings.*.json` con secretos ni `.claude/settings.local.json`.
 - **Prohibido ejecutar comandos que borren archivos ignorados o sin seguimiento**: `git clean` (en especial `-x` y `-X`), `git stash -u`/`--include-untracked` y `git stash -a`/`--all`. Ahí viven `conexion.local.json`, `.env` y `pruebas.local.runsettings`, que no se recuperan desde Git.
 - Antes de cambiar de rama, revisar que la rama destino no tenga versionado un archivo local ignorado: al volver de ella, Git lo borra del disco. (Así se perdió `conexion.local.json`: estaba versionado en `main`.)
