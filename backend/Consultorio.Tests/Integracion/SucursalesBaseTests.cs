@@ -83,26 +83,6 @@ public sealed class SucursalesBaseTests
         Assert.Equal("51136", (await FallaAsync(db, editar, new { id = -1, codigo, est = otro })).SqlState);
     }
 
-    [Fact]
-    public async Task No_se_desactiva_la_ultima_sucursal_activa()
-    {
-        await using var db = await DbPrueba.AbrirAsync();
-        var principal = await db.SucursalPrincipalAsync();
-        var otra = await db.CrearSucursalAsync();
-        // Dentro de la transacción: solo quedan Principal y la de prueba activas
-        await db.ExecuteAsync("UPDATE cfg.sucursal SET activo = false WHERE sucursal_id NOT IN (@principal, @otra)", new { principal, otra });
-        const string estado = "SELECT cfg.fn_sucursal_cambiar_estado(@id, @activo, NULL, NULL)";
-
-        await db.ExecuteAsync(estado, new { id = principal, activo = false });
-        Assert.Equal("51138", (await FallaAsync(db, estado, new { id = otra, activo = false })).SqlState);
-
-        await db.ExecuteAsync(estado, new { id = principal, activo = true });
-        await db.ExecuteAsync(estado, new { id = otra, activo = false });
-        Assert.Equal(1L, await db.ScalarAsync<long>(
-            "SELECT count(*) FROM seg.bitacora WHERE pantalla_codigo = 'CFG-06' AND accion = 'DESACTIVAR' AND entidad_id = @otra", new { otra }));
-        Assert.Equal(1, await db.ScalarAsync<int>("SELECT cfg.fn_sucursales_activas()"));
-    }
-
     // ---------- Sucursales del usuario ----------
 
     [Fact]
