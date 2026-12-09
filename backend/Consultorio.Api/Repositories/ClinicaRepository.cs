@@ -33,7 +33,8 @@ public interface IClinicaRepository
     Task<AdjuntoDescarga?> AbrirAdjuntoAsync(int id, string accion, int usuarioAccionId, string? ip);
 
     /// <summary>Con <paramref name="documentos"/> (FAC-03 · VER) incluye facturas y recibos con sus pagos.</summary>
-    Task<IReadOnlyList<HistorialFila>> ListarHistorialAsync(int pacienteId, DateTime desde, DateTime hasta, int limite, bool documentos);
+    Task<IReadOnlyList<HistorialFila>> ListarHistorialAsync(int pacienteId, DateTime desde, DateTime hasta, int limite, bool documentos,
+        bool insumos);
 
     /// <summary>CLI-05 · ELIMINAR: borra el historial clínico; JSON con los conteos y las claves de los archivos.</summary>
     Task<string> EliminarHistorialAsync(int pacienteId, string motivo, string nombreConfirmacion, int usuarioAccionId, string? ip);
@@ -155,10 +156,10 @@ public sealed class ClinicaRepository(IDb db, ISucursalSesion sesion) : IClinica
     // ---------- CLI-05 ----------
 
     public Task<IReadOnlyList<HistorialFila>> ListarHistorialAsync(int pacienteId, DateTime desde, DateTime hasta, int limite,
-        bool documentos) =>
+        bool documentos, bool insumos) =>
         db.QueryAsync<HistorialFila>(
-            "SELECT * FROM cli.fn_historial_listar(@pacienteId, @desde::date, @hasta::date, @limite, @documentos)",
-            new { pacienteId, desde, hasta, limite, documentos });
+            "SELECT * FROM cli.fn_historial_listar(@pacienteId, @desde::date, @hasta::date, @limite, @documentos, @insumos)",
+            new { pacienteId, desde, hasta, limite, documentos, insumos });
 
     public async Task<string> EliminarHistorialAsync(int pacienteId, string motivo, string nombreConfirmacion, int usuarioAccionId,
         string? ip) =>

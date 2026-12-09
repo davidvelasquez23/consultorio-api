@@ -348,7 +348,8 @@ public sealed class HistorialService(IClinicaRepository repositorio, RelojHondur
         var (desde, hasta) = Rango(desdeFiltro, hastaFiltro);
         const int limite = ListadoConTope<object>.LimitePorDefecto;
         var filas = await repositorio.ListarHistorialAsync(pacienteId, desde.ToDateTime(TimeOnly.MinValue),
-            hasta.ToDateTime(TimeOnly.MinValue), limite, await permisos.TieneAsync(rolId, "FAC-03", Acciones.Ver));
+            hasta.ToDateTime(TimeOnly.MinValue), limite, await permisos.TieneAsync(rolId, "FAC-03", Acciones.Ver),
+            await permisos.TieneAsync(rolId, "EGR-02", Acciones.Ver));
         return new HistorialDto
         {
             Desde = desde,

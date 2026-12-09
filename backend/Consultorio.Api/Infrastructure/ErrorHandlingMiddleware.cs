@@ -53,6 +53,9 @@ public sealed partial class ErrorHandlingMiddleware(RequestDelegate next, ILogge
         // Fase 5B: compras (inv.fn_compra_registrar valida antes con un candado del par proveedor + factura)
         ["uq_compra_factura"] = "Ya hay una compra vigente de ese proveedor con ese número de factura.",
         ["uq_egreso_origen"] = "Esa compra ya tiene su egreso.",
+        // Fase 7: gastos manuales (egr.fn_gasto_* validan antes con el mismo candado del par que las compras)
+        ["uq_egreso_documento"] = "Ya hay un gasto vigente de ese proveedor con ese número de documento.",
+        ["uq_egreso_comprobante_vigente"] = "El comprobante cambió mientras se guardaba. Intente de nuevo.",
         // Fase 6A: el correlativo se asigna sobre la fila bloqueada; los índices son la última barrera
         ["uq_documento_cai_numero"] = "Ese número de factura ya se emitió. Intente de nuevo.",
         ["uq_documento_recibo_numero"] = "Ese número de recibo ya se emitió. Intente de nuevo."

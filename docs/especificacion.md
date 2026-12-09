@@ -599,6 +599,20 @@ interno:** - fecha de hoy, hasta 100 artículos y sin existencia se
 rechaza; - sin egreso si el costo es 0; - se anula con motivo,
 devolviendo la existencia.
 
+**Decisiones del usuario (Fase 7, 2026-12-08):** - el proveedor y el
+número de documento del gasto son opcionales; el número exige proveedor;
+la regla de no repetir aplica solo cuando vienen los dos, y en los dos
+sentidos: una compra también se rechaza si un gasto manual vigente tiene
+el mismo proveedor y número; - el comprobante es opcional al crear y se
+agrega o reemplaza después; - el consumo se identifica por su número
+interno ("Consumo N.º 15"), con huecos posibles, y lleva una observación
+opcional de hasta 500 caracteres; - CLI-05 muestra los consumos del
+paciente, de todas las sucursales, con artículos, cantidades y valor al
+costo, solo con EGR-02 · `VER` y sin acciones; IMP-03 sigue sin montos;
+- EGR-01 lista también los egresos de las líneas no cobradas de facturas
+y recibos (origen documento); - todos los listados con tope llevan el
+aviso "Mostrando N de M".
+
 ### 4.9 Reportes y dashboard
 
   -----------------------------------------------------------------------

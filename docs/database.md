@@ -167,7 +167,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 5 | CAI | `FOR UPDATE` sobre `cfg.cai` (correlativo SAR) |
 | 6 | Documento | `FOR UPDATE` sobre `fac.documento` (anulación) |
 | 7 | Salida de caja | `FOR UPDATE` sobre `fac.caja_salida` |
-| 8 | Compra, consumo o ajuste | Compra (5B): al registrar, `pg_advisory_xact_lock(hashtext('inv.compra'), hashtext(proveedor_id \|\| ':' \|\| upper(factura)))` (el par proveedor + factura); al anular, `inv.compra` `FOR UPDATE`. Antes de este nivel, la compra toma el proveedor `FOR SHARE`. `egr.consumo` `FOR UPDATE` (Fase 7). El ajuste toma aquí el correlativo `inv.ajuste_correlativo` (una fila, `FOR UPDATE`) |
+| 8 | Compra, consumo o ajuste | Compra (5B): al registrar, `pg_advisory_xact_lock(hashtext('inv.compra'), hashtext(proveedor_id \|\| ':' \|\| upper(factura)))` (el par proveedor + factura); al anular, `inv.compra` `FOR UPDATE`. Antes de este nivel, la compra toma el proveedor `FOR SHARE`. `egr.consumo` `FOR UPDATE` (Fase 7). El ajuste toma aquí el correlativo `inv.ajuste_correlativo` (una fila, `FOR UPDATE`). **Gasto manual (Fase 7):** el **mismo** candado del par (`egr.fn_documento_par_bloquear`), solo si trae proveedor y número; así una compra y un gasto con el mismo par se esperan y el segundo ve al primero |
 | 9 | Artículos | `cat.articulo` `FOR SHARE` y luego `inv.existencia` `FOR UPDATE` de la sucursal (`inv.fn_existencias_bloquear`, que crea en 0 las que faltan), ambos ordenados por `articulo_id`. **La compra toma el artículo `FOR NO KEY UPDATE`** (cambia el costo global): como toda operación que mueve existencias toma antes el artículo `FOR SHARE`, mientras dura la compra nadie cambia su existencia en ninguna sucursal y la suma total que usa el costo promedio es estable. **Regla para las fases 6 y 7:** toda operación que cambie existencias toma el artículo `FOR SHARE` antes de `inv.fn_existencias_bloquear` |
 | 10 | Egreso | `FOR UPDATE` sobre `egr.egreso` |
 
@@ -176,6 +176,8 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 - Las pruebas de concurrencia de cada fase verifican este orden.
 - **Emisión (Fase 6A, `fac.fn_documento_emitir`):** 1 mes de hoy → 2 sucursal → atención, paciente, médico y formas de pago `FOR SHARE` → 4 tipo de documento → 5 CAI `FOR UPDATE` (solo la factura) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert). La sesión de caja (3) llega en la Fase 9.
 - **Anulación (Fase 6B, `fac.fn_documento_anular`):** 1 mes del documento y mes de hoy → 2 sucursal → [3 sesión de caja, Fase 9] → 6 documento `FOR UPDATE` (el estado se vuelve a leer con el bloqueo) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso `FOR UPDATE`. No toma tipo de documento ni CAI: `facturas_emitidas` no baja.
+- **Gasto manual (Fase 7, `egr.fn_gasto_registrar`/`fn_gasto_editar`/`fn_gasto_anular`):** 1 mes del gasto (y, al editar fecha, el de la fecha nueva) → 2 sucursal → categoría y proveedor `FOR SHARE` → 8 candado del par proveedor + número (si vienen los dos) → 10 egreso `FOR UPDATE` (el estado y los datos se vuelven a leer con el bloqueo: 51712, 51718). Cambiar solo la descripción o el comprobante no toma el mes (se permite con el mes cerrado).
+- **Consumo interno (Fase 7, `egr.fn_consumo_registrar`/`fn_consumo_anular`):** 1 mes de hoy (al anular, también el del consumo) → 2 sucursal → atención y paciente `FOR KEY SHARE` → 8 consumo `FOR UPDATE` (al anular) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert, o `FOR UPDATE` al anular).
 
 ## 8. Reglas generales de datos
 
@@ -232,6 +234,8 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 35 | `V035__fac_documentos_emision.sql` | 6A | `ed080582…` |
 | 36 | `V036__fac_emitir_tipos.sql` | 6A | `7b057a0d…` |
 | 37 | `V037__fac_consulta_anulacion_carta.sql` | 6B | `5737ea32…` |
+| 38 | `V038__egr_gastos_comprobantes.sql` | 7 | `36fdca59…` |
+| 39 | `V039__egr_consumo_interno.sql` | 7 | `0484fc25…` |
 
 ### `public`
 
@@ -493,7 +497,7 @@ Especificación §4.6 y §9 punto 12. **Decisiones provisionales del usuario, pe
 | `inv.fn_compra_lineas(p_compra_id)`, `inv.fn_compra_json`, `inv.fn_compra_lineas_json` | Detalle con costos y la existencia que dejó cada línea al entrar; foto de la bitácora |
 | `seg.pantalla` | V033 habilita INV-02 |
 
-**Para la Fase 7:** "proveedor + documento no repiten otro gasto ni una compra vigente" tiene que revisar `inv.compra` (las compras en 0 no tienen egreso) además de `egr.egreso`, con el mismo candado del par (`hashtext('inv.compra')` u otro común a los dos).
+**Hecho en la Fase 7 (V038):** "proveedor + documento no repiten otro gasto ni una compra vigente" revisa `inv.compra` (las compras en 0 no tienen egreso) además de `egr.egreso`, con el mismo candado del par `hashtext('inv.compra')`; y la compra se rechaza también si un gasto manual vigente tiene ese par (51708).
 
 ### `fac` (Fase 6A: V034 a V036; Fase 6B: V037)
 
@@ -534,6 +538,52 @@ Especificación §4.7. **Decisiones del usuario (2026-12-07):** las líneas no c
 | `seg.pantalla` | V037 habilita FAC-03 y FAC-04 |
 
 API de la Fase 6B: `GET /api/fac/documentos` y `GET /api/fac/documentos/{id}` (VER de FAC-03 o FAC-04), `POST /api/fac/documentos/{id}/reimpresion` (FAC-03 · `IMPRIMIR`, cuerpo `{formato}`; agrega el total en letras), `POST /api/fac/documentos/{id}/anular` (FAC-04 · `ANULAR`, sin caché, cuerpo `{motivo}`; devuelve el detalle).
+
+### `egr` (Fase 7: V038 y V039)
+
+Especificación §4.8. **Decisiones del usuario (2026-12-08):** proveedor y número de documento del gasto **opcionales**; el número exige proveedor; "proveedor + número no repiten otro gasto ni una compra vigente" aplica solo cuando vienen los dos, **en los dos sentidos** (la compra también se rechaza si un gasto manual vigente tiene ese par); el comprobante es **opcional al crear** y se agrega o reemplaza después (el reemplazado se conserva); el consumo se identifica por su id ("Consumo N.º 15", con huecos posibles); observación opcional del consumo (hasta 500); CLI-05 muestra los consumos del paciente con EGR-02 · `VER`, de todas las sucursales, con artículos, cantidades y valor al costo, sin acciones; IMP-03 sigue sin montos.
+
+#### Gastos (EGR-01, V038)
+
+| Objeto | Descripción |
+|---|---|
+| `egr.egreso` | **Columnas nuevas** `fecha_modificacion`, `usuario_modificacion_id`. `ck_egreso_documento` (en `MANUAL`, número solo con proveedor) y `ck_egreso_numero_documento` (sin espacios a los lados). `uq_egreso_documento (proveedor_id, upper(numero_documento)) WHERE origen = 'MANUAL' AND estado = 'VIGENTE'` con los dos presentes (la API lo traduce a mensaje de negocio) |
+| `egr.egreso_comprobante` | Historial de comprobantes del gasto: `nombre_archivo`, `tipo_mime` (PDF, JPEG, PNG), `tamano_bytes` 1..10 MB, `clave` única del almacén (carpeta `comprobantes/`), `vigente`, creación y reemplazo (fecha y usuario, `CHECK`). `uq_egreso_comprobante_vigente (egreso_id) WHERE vigente`: uno vigente por gasto. El reemplazado queda `vigente = false` y su archivo se conserva |
+| `egr.fn_egreso_proteger()` | Triggers de fila y de `TRUNCATE` en `egr.egreso` y `egr.egreso_comprobante` → 51715. Permite: `VIGENTE` → `ANULADO` con sus datos (cualquier origen); en un `MANUAL` vigente, cambiar los campos editables y su auditoría; en el comprobante, solo vigente → no vigente con fecha y usuario |
+| `egr.fn_mes_cerrado(fecha)` | Solo para mostrar; las operaciones usan `cfg.fn_periodo_verificar_abierto` |
+| `egr.fn_documento_par_bloquear(proveedor, numero)`, `egr.fn_documento_par_verificar(...)` | Candado del par (el mismo de la compra) y 51708 (otro gasto manual vigente) / 51709 (compra vigente). Al editar, el gasto no choca consigo mismo |
+| `egr.fn_gasto_validar`, `fn_gasto_categoria_verificar`, `fn_gasto_proveedor_verificar`, `fn_comprobante_validar`, `fn_egreso_json` | Validaciones sin bloqueos (51701–51707, 51716); categoría activa y no de sistema (`FOR SHARE`); proveedor activo (`FOR SHARE`); foto para la bitácora |
+| `egr.fn_gasto_registrar(p_sucursal_id, p_categoria_gasto_id, p_fecha, p_monto, p_proveedor_id, p_numero_documento, p_descripcion, p_comprobante_nombre, p_comprobante_tipo, p_comprobante_tamano, p_comprobante_clave, p_usuario_accion_id, p_direccion_ip) → integer` | EGR-01 · `CREAR`. Fecha no futura, monto > 0 (2 decimales, ≤ 99 999 999.99), descripción 1..500 → mes del gasto abierto → sucursal → categoría y proveedor → par → egreso `MANUAL` y, si viene, el comprobante → bitácora |
+| `egr.fn_gasto_obtener(sucursal, id)` | 51710 (`NO_ENCONTRADO`) si no es de la sucursal; 51711 si no es `MANUAL` |
+| `egr.fn_gasto_editar(...)` | EGR-01 · `EDITAR`. 51712 anulado. **Fecha y monto** solo en un gasto del mes en curso y con la fecha nueva también en él (51713). Categoría, proveedor y número exigen el mes del gasto abierto (51123). **Descripción** siempre, aunque el mes esté cerrado (§4.2). Egreso `FOR UPDATE` y relectura: 51718 si cambió mientras se guardaba. Bitácora con antes y después |
+| `egr.fn_gasto_anular(sucursal, id, motivo, ...)` | EGR-01 · `ANULAR` (sin caché en la API). 51714 motivo; 51712 ya anulado (antes y después del bloqueo); mes del gasto abierto |
+| `egr.fn_gasto_comprobante_guardar(...) → integer` | EGR-01 · `EDITAR`: agrega o reemplaza el comprobante (también con el mes cerrado); 51712 si el gasto está anulado. Bitácora `EDITAR` |
+| `egr.fn_gasto_comprobantes(sucursal, id)` | Historial de comprobantes, el vigente primero |
+| `egr.fn_gasto_comprobante_abrir(sucursal, comprobante, accion, ...)` | EGR-01 · `VER`: `VER` o `DESCARGAR` en la bitácora; 51717 (`NO_ENCONTRADO`) si no es de la sucursal |
+| `egr.fn_egreso_origen_referencia(origen, origen_id)` | "Compra · Fact. N", "Factura N", "Consumo N.º 15"; `NULL` en el manual |
+| `egr.fn_egreso_listar(p_sucursal_id, p_desde, p_hasta, p_origen, p_categoria_gasto_id, p_proveedor_id, p_estado, p_texto, p_limite, p_id DEFAULT NULL)` | EGR-01: los cuatro orígenes de la sucursal, por fecha descendente, con `mes_cerrado`, `editable_fecha_monto`, comprobante vigente y cantidad, anulación, modificación y `total_filas` |
+| `inv.fn_compra_registrar` | **Reemplazada:** después de 51524, 51708 si un gasto manual vigente tiene el par |
+| `seg.pantalla` | V038 habilita EGR-01 |
+
+#### Consumo interno (EGR-02, V039)
+
+| Objeto | Descripción |
+|---|---|
+| `egr.consumo` | `sucursal_id`, `fecha` (hoy), `paciente_id` y `atencion_id` opcionales (FK de la atención **`ON DELETE SET NULL`**; `ck_consumo_atencion`: con atención hay paciente), `observacion(500)`, `total numeric(14,2) ≥ 0`, `estado` `VIGENTE`/`ANULADO` con motivo, fecha y usuario de anulación (`CHECK`), creación. Índices por sucursal y fecha, paciente y atención |
+| `egr.consumo_linea` | `orden`, `articulo_id` (una vez por consumo), `cantidad` 1..9999, `costo_unitario numeric(18,6)` (costo promedio al registrar), `importe` = round(cantidad × costo, 2) |
+| `egr.fn_consumo_proteger()` | Triggers de fila y de `TRUNCATE` → 51730. Solo `VIGENTE` → `ANULADO` con sus datos, y `atencion_id` a `NULL` al eliminar el historial |
+| `inv.fn_movimiento_documento` | **Reemplazada:** "Consumo interno N.º N" para `egr.consumo` en el kárdex |
+| `egr.fn_consumo_json` | Foto para la bitácora (solo ids, sin contenido clínico) |
+| `egr.fn_consumo_registrar(p_sucursal_id, p_paciente_id, p_atencion_id, p_observacion, p_lineas jsonb, p_usuario_accion_id, p_direccion_ip) → integer` | EGR-02 · `CREAR`. `p_lineas`: `[{"articulo_id", "cantidad"}]`, de 1 a 100 (51720–51723, 51726) → mes de hoy y sucursal → atención (del paciente; si solo viene la atención, el paciente sale de ella) y paciente (51725) → artículos activos con control de inventario (51723, 51724) `FOR SHARE` y existencias `FOR UPDATE` → sin existencia se rechaza (51512) → líneas y movimientos `CONSUMO` al costo promedio → egreso `CONSUMO` "Consumo de insumos" con la fecha de hoy si el valor > 0 → bitácora |
+| `egr.fn_consumo_anular(sucursal, id, motivo, ...)` | EGR-02 · `ANULAR` (sin caché). 51727 (`NO_ENCONTRADO`) si no es de la sucursal; 51729 motivo; 51728 ya anulado (antes y después del bloqueo); meses del consumo y de hoy abiertos → `DEV_ANULACION` al costo de la línea (aunque el artículo esté inactivo) → `ANULADO` → egreso anulado con el mismo motivo. El costo promedio no cambia |
+| `egr.fn_consumo_listar(p_sucursal_id, p_desde, p_hasta, p_paciente_id, p_estado, p_limite, p_id DEFAULT NULL)`, `egr.fn_consumo_lineas(id)` | Listado de la sucursal con paciente, atención, total, egreso y `total_filas`; líneas con artículo, cantidad, costo e importe |
+| `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite, p_documentos, p_insumos)` | **Firma nueva (6 parámetros).** Con `p_insumos` (la API lo pasa si el rol tiene EGR-02 · `VER`) agrega `CONSUMO`: "Consumo N.º N", artículos × cantidad, médico de la atención, estado, total al costo y sucursal, de todas las sucursales. La firma de 5 parámetros queda **obsoleta** (comentario en la base); se quita en la Fase 10 junto con la de 4, con autorización |
+| `seg.pantalla` | V039 habilita EGR-02 |
+
+API de la Fase 7:
+- `api/egr/gastos`: `GET` (listado con tope; filtros desde, hasta, origen, categoría, proveedor, estado, texto), `GET {id}` (con el historial de comprobantes si es manual), `GET opciones` (categorías no de sistema y proveedores activos), `POST` multipart (`archivo` opcional; tope de 12 MB), `PUT {id}` (EDITAR), `POST {id}/anular` (ANULAR, sin caché), `POST {id}/comprobante` (EDITAR, multipart), `GET comprobantes/{id}/archivo` y `/ver` (VER; `nosniff`, `no-store`, `inline` en ver).
+- `api/egr/consumos`: `GET` y `GET {id}` (VER), `GET articulos` (CREAR), `GET pacientes` (VER), `GET atenciones/{id}` (CREAR), `POST` (CREAR; "Consumo N.º N registrado."), `POST {id}/anular` (ANULAR, sin caché).
+- El almacén admite dos carpetas: `adjuntos/` y `comprobantes/` (`ClaveAlmacen`). Si guardar el comprobante en la base falla, el archivo recién subido se borra del almacén; si el archivo de un comprobante falta en el almacén → 404.
 
 ### `seg`
 
@@ -798,6 +848,38 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51634 | — (422) | El documento ya está anulado. | `fac.fn_documento_anular` |
 | 51635 | — (422) | La factura N es de MM/AAAA: una factura SAR solo se anula en su mes de emisión. | `fac.fn_documento_anular` |
 | 51636 | — (422) | Elija el formato de la impresión: matricial o carta. | `fac.fn_documento_reimprimir` |
+| 51701 | — (422) | Elija la categoría del gasto. / La categoría de gasto no existe o está inactiva. | `egr.fn_gasto_validar`, `egr.fn_gasto_categoria_verificar` |
+| 51702 | — (422) | La categoría "X" es del sistema: no se usa en gastos manuales. | `egr.fn_gasto_categoria_verificar` |
+| 51703 | — (422) | Indique la fecha del gasto. / La fecha del gasto no puede ser futura. | `egr.fn_gasto_validar` |
+| 51704 | — (422) | El monto debe ser mayor que 0, con hasta 2 decimales y hasta 99999999.99. | `egr.fn_gasto_validar` |
+| 51705 | — (422) | Escriba la descripción del gasto (hasta 500 caracteres). | `egr.fn_gasto_validar` |
+| 51706 | — (422) | El número de documento admite hasta 30 caracteres. / Para registrar el número de documento, elija el proveedor. | `egr.fn_gasto_validar` |
+| 51707 | — (422) | El proveedor no existe o está inactivo. | `egr.fn_gasto_proveedor_verificar` |
+| 51708 | — (422) | Ya hay un gasto vigente de X con el documento N. | `egr.fn_documento_par_verificar`, `inv.fn_compra_registrar` |
+| 51709 | — (422) | Ya hay una compra vigente de X con la factura N. | `egr.fn_documento_par_verificar` |
+| 51710 | `NO_ENCONTRADO` (404) | El gasto no existe en esta sucursal. | `egr.fn_gasto_obtener` |
+| 51711 | — (422) | Solo los gastos manuales se editan o se anulan en Gastos… | `egr.fn_gasto_obtener` |
+| 51712 | — (422) | El gasto está anulado: no se modifica. / El gasto ya está anulado. | `egr.fn_gasto_editar`, `egr.fn_gasto_anular`, `egr.fn_gasto_comprobante_guardar` |
+| 51713 | — (422) | La fecha y el monto solo se editan en un gasto del mes en curso, y la fecha nueva también debe ser del mes en curso. | `egr.fn_gasto_editar` |
+| 51714 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `egr.fn_gasto_anular` |
+| 51715 | — (422) | Los egresos y sus comprobantes no se borran: los gastos se editan o se anulan. | `egr.fn_egreso_proteger` |
+| 51716 | — (422) | El comprobante debe ser un archivo PDF, JPG o PNG. / … no puede estar vacío ni pesar más de 10 MB. | `egr.fn_comprobante_validar` |
+| 51717 | `NO_ENCONTRADO` (404) | El comprobante no existe en esta sucursal. | `egr.fn_gasto_comprobante_abrir` |
+| 51718 | — (422) | El gasto cambió mientras se guardaba: vuelva a abrirlo e intente de nuevo. | `egr.fn_gasto_editar` |
+| 51719 | — | Reservado (sin uso). | — |
+| 51720 | — (422) | El consumo debe tener al menos un artículo. / Un consumo admite hasta 100 artículos. / Línea N: formato no válido. | `egr.fn_consumo_registrar` |
+| 51721 | — (422) | Línea N: la cantidad debe ser un número entero de 1 a 9999. | `egr.fn_consumo_registrar` |
+| 51722 | — (422) | Línea N: el artículo ya está en otra línea del consumo. | `egr.fn_consumo_registrar` |
+| 51723 | — (422) | Línea N: elija el artículo. / Línea N: el artículo no existe o está inactivo. | `egr.fn_consumo_registrar` |
+| 51724 | — (422) | Línea N: X no controla inventario. | `egr.fn_consumo_registrar` |
+| 51725 | `NO_ENCONTRADO` (404) o — (422) | La atención no existe. / El paciente no existe. (404) · La atención es de otro paciente. (422) | `egr.fn_consumo_registrar` |
+| 51726 | — (422) | La observación admite hasta 500 caracteres. | `egr.fn_consumo_registrar` |
+| 51727 | `NO_ENCONTRADO` (404) | El consumo no existe en esta sucursal. | `egr.fn_consumo_anular` |
+| 51728 | — (422) | El consumo ya está anulado. | `egr.fn_consumo_anular` |
+| 51729 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `egr.fn_consumo_anular` |
+| 51730 | — (422) | Los consumos internos no se modifican ni se borran; solo se anulan. | `egr.fn_consumo_proteger` |
+
+El consumo usa también 51512 (existencia insuficiente) y 51123 (mes cerrado). API sin código (Fase 7): `uq_egreso_documento` → "Ya hay un gasto vigente de ese proveedor con ese número de documento." y `uq_egreso_comprobante_vigente` → "El comprobante cambió mientras se guardaba. Intente de nuevo." (23505); el archivo del comprobante se valida en la API por su contenido (vacío, tipo, más de 10 MB) → 422 antes de guardarlo; filtros de origen o estado no válidos y rango de fechas invertido → 400; formatos del cuerpo (DTO) → 400.
 
 API sin código (Fase 6A): `uq_documento_cai_numero` y `uq_documento_recibo_numero` (23505) se traducen a mensaje de negocio; el formato del cuerpo de la emisión (tipo, nombre, RTN) se valida en el DTO → 400. La API agrega `totales.totalEnLetras` a la hoja.
 
@@ -817,7 +899,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04. En la Fase 7: EGR-01 (V038) y EGR-02 (V039). CLI-05 muestra los insumos del paciente con EGR-02 · `VER`.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|

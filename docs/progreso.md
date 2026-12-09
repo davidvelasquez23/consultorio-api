@@ -15,7 +15,7 @@
 | 4C | Varias sucursales (CFG-06), operando con una | **Terminada (2026-12-07)**, en revisión |
 | 5 | Inventario (INV-01 a INV-05): 5A y 5B | **Terminada (2026-12-07):** 5A y 5B, en revisión |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
-| 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
+| 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
 | 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
 | 10 | Puesta en producción en Render | Pendiente |
@@ -1279,4 +1279,68 @@ Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 36 al empezar.
 - **Sucursal SEC:** sigue activa en la base. En la 6A quedó anotado que el usuario la desactivaría; no la toqué.
 
 **Siguiente:** Fase 7 (egresos), en otra sesión, cuando el usuario dé el OK.
+
+## Fase 7 · 2026-12-08 · Gastos (EGR-01), consumo interno (EGR-02) y revisión de listados con tope
+
+Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 37 al empezar.
+
+### Decisiones del usuario
+
+1. **Proveedor y número de documento** del gasto: opcionales. El número exige proveedor. La regla de no repetir aplica solo cuando vienen los dos.
+2. **Comprobante:** opcional al crear; se agrega o reemplaza después.
+3. **Consumo:** se identifica por su id ("Consumo N.º 15"); puede haber huecos.
+4. **Observación del consumo:** opcional, hasta 500 caracteres.
+5. **CLI-05 con insumos:** con EGR-02 · `VER`, de todas las sucursales, con artículos, cantidades y valor al costo, sin acciones. IMP-03 sigue sin montos.
+6. **Compra contra gasto:** la compra también se rechaza si un gasto manual vigente tiene el mismo proveedor y número.
+7. **Listados con tope:** una prueba HTTP por listado y el aviso "Mostrando N de M" donde faltaba.
+
+### Base de datos (`0d8826a`)
+
+- **V038** (`36fdca59…`): gasto manual (registrar, editar, anular), `egr.egreso_comprobante` con historial, protecciones "nada se borra" de `egr.egreso`, candado del par común con la compra (`inv.fn_compra_registrar` reemplazada), `egr.fn_egreso_listar` con los cuatro orígenes; EGR-01 habilitada; códigos 51701–51718.
+- **V039** (`0484fc25…`): `egr.consumo` y `egr.consumo_linea`, registrar y anular con kárdex (`CONSUMO`, `DEV_ANULACION`) y egreso `CONSUMO`; `inv.fn_movimiento_documento` reemplazada; firma nueva de `cli.fn_historial_listar` con `p_insumos` (la de 5 parámetros queda obsoleta); EGR-02 habilitada; códigos 51720–51730.
+- Aplicadas con `aplicar_migracion` y verificadas en el catálogo: tablas, funciones, triggers, índices, las dos pantallas habilitadas y `schema_migrations` en la versión 39.
+
+### Backend
+
+- `GastosController` (`api/egr/gastos`) y `ConsumosController` (`api/egr/consumos`), con `GastosService`, `ConsumosService` y `EgresosRepository`. Rutas en `database.md` §9 (`egr`).
+- El comprobante se valida por su contenido en la API, se guarda en la carpeta `comprobantes/` del almacén y, si la base lo rechaza, se borra. `ClaveAlmacen` admite solo `adjuntos/` y `comprobantes/`.
+- El middleware traduce `uq_egreso_documento` y `uq_egreso_comprobante_vigente`.
+- CLI-05: `HistorialService` pasa `p_insumos` según EGR-02 · `VER`.
+
+### Frontend
+
+- **EGR-01:** filtros (fechas, origen, categoría, proveedor, estado, texto), aviso de tope, tabla con `Tabla`; detalle con el historial de comprobantes (Ver y Descargar), subir o reemplazar comprobante, editar (fecha y monto bloqueados fuera del mes en curso) y anular.
+- **EGR-02:** listado, detalle, registro con búsqueda de artículos y de paciente, atención opcional, valor al costo y anulación. `?atencion=` abre el formulario con la atención ya elegida.
+- **CLI-02:** botón "Insumos usados" (con EGR-02 · `VER` y `CREAR`).
+- **CLI-05:** evento "Insumos" con el valor al costo.
+- **Avisos de tope agregados:** CFG-02 (CAI) y la lista de proveedores de INV-02. Los demás listados ya lo tenían.
+
+### Pruebas
+
+- **Backend: 455 en total, 454 en verde y 1 omitida** (R2 real), con concurrencia activada. Nuevas:
+  - `EgresosBaseTests` (16): registro con comprobante y bitácora; validaciones del gasto; el par no se repite entre gastos ni con compras, en los dos sentidos; fecha y monto solo en el mes en curso y la descripción siempre; solo manuales de la sucursal y un anulado no cambia; comprobante reemplazado conservado y su apertura en la bitácora; protecciones "nada se borra"; listado con los cuatro orígenes. Consumo: existencia al costo promedio y egreso; valor 0 sin egreso; validaciones y sin existencia; con atención el paciente sale de ella, CLI-05 lo muestra con y sin permiso, y al eliminar el historial el consumo pierde el vínculo; anulación con `DEV_ANULACION`; mes cerrado; inmutable; listado con filtros.
+  - `EgresosHttpTests` (7): ciclo completo del gasto con comprobante; validación del archivo sin dejar archivos si el registro falla; errores sin detalles de la base; permisos de cada acción; consumo desde una atención; consumo rechazado y permisos; CLI-05 sin EGR-02 · `VER` no muestra insumos.
+  - `EgresosConcurrenciaTests` (5): el gasto espera a la compra con el mismo par y se rechaza, y al revés; dos consumos del mismo artículo no sacan más de lo que hay; el consumo espera a la compra y se valora con el costo nuevo; la compra espera al consumo sin espera circular.
+  - `ListadosConTopeHttpTests` (30): una por cada listado con tope, con 201 filas: `truncado`, `totalFilas` y `limite`.
+  - `AlmacenTests`: carpeta de comprobantes y rechazo de cualquier otra.
+- **Frontend: 159 de 159** (nuevas en `egr.test.js` y `cli.test.js`). `lint` y `build` limpios.
+- **Base limpia** al terminar: sin consumos, comprobantes ni datos `[PRUEBA]`/`[CONCURRENCIA]`.
+
+### Criterios que tomé, para revisión
+
+- **Mes cerrado al editar:** la descripción y el comprobante se cambian siempre; categoría, proveedor y número exigen el mes del gasto abierto (§4.2: no se modifican operaciones de un mes cerrado); fecha y monto, solo en el mes en curso.
+- **EGR-01 muestra cuatro orígenes:** además de manual, compra y consumo, el egreso `DOCUMENTO` (líneas no cobradas de la 6A), solo de lectura.
+- **Ver o descargar un comprobante** queda en la bitácora (`VER`/`DESCARGAR`), como los adjuntos clínicos.
+- **Consumo desde una atención:** si solo viene la atención, el paciente sale de ella. El consumo toma la fecha de hoy.
+- **Tope del consumo:** 100 artículos, cantidad entera de 1 a 9999 (igual que la factura).
+- **Código 51719:** reservado, sin uso.
+
+### Pendientes y notas
+
+- **Egreso 243:** es una compra **real** registrada hoy (2026-12-08 18:48) por el usuario `annyg` en Principal, no un dato de prueba. Lo dejé intacto.
+- **Fase 9:** la salida de caja con gasto (no cambia fecha ni monto ni se anula desde EGR-01).
+- **Fase 10:** quitar las firmas viejas de `cli.fn_historial_listar` (4 y 5 parámetros), con autorización.
+- **Sin probar en el navegador.**
+
+**Siguiente:** Fase 8 (reportes y dashboard), en otra sesión, cuando el usuario dé el OK.
 

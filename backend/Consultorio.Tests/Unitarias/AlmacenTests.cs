@@ -32,7 +32,22 @@ public sealed class AlmacenTests : IDisposable
         Assert.Null(await almacen.AbrirAsync(clave));
     }
 
+    [Fact]
+    public async Task Los_comprobantes_de_gastos_van_en_su_carpeta_y_solo_hay_dos_carpetas()
+    {
+        var almacen = new AlmacenLocal(_raiz);
+        var clave = ClaveAlmacen.Nueva(new DateOnly(2026, 12, 7), "png", ClaveAlmacen.Comprobantes);
+        Assert.Matches("^comprobantes/2026/12/[0-9a-f]{32}\\.png$", clave);
+        await almacen.GuardarAsync(clave, [7]);
+        await using (var s = await almacen.AbrirAsync(clave))
+            Assert.NotNull(s);
+
+        Assert.Throws<ArgumentException>(() => ClaveAlmacen.Nueva(new DateOnly(2026, 12, 7), "pdf", "../otra"));
+        Assert.Throws<ArgumentException>(() => ClaveAlmacen.Validar("facturas/2026/12/0123456789abcdef0123456789abcdef.pdf"));
+    }
+
     [Theory]
+    [InlineData("comprobantes/2026/12/../../secreto.pdf")]
     [InlineData("../conexion.local.json")]
     [InlineData("adjuntos/2026/12/../../../secreto.pdf")]
     [InlineData("adjuntos/2026/12/abc.pdf")]
