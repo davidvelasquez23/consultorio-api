@@ -31,16 +31,22 @@ public sealed class OpcionesAlmacen
 }
 
 /// <summary>
-/// Claves del almacén: las genera la API (<c>adjuntos/aaaa/mm/guid.ext</c>), nunca vienen del
+/// Claves del almacén: las genera la API (<c>adjuntos/aaaa/mm/guid.ext</c> para los adjuntos clínicos,
+/// <c>comprobantes/aaaa/mm/guid.ext</c> para los comprobantes de gastos de EGR-01), nunca vienen del
 /// usuario. Validarlas impide salir de la carpeta del almacén.
 /// </summary>
 public static partial class ClaveAlmacen
 {
-    [GeneratedRegex("^adjuntos/[0-9]{4}/[0-9]{2}/[0-9a-f]{32}\\.(pdf|jpg|png)$")]
+    public const string Adjuntos = "adjuntos";
+    public const string Comprobantes = "comprobantes";
+
+    [GeneratedRegex("^(adjuntos|comprobantes)/[0-9]{4}/[0-9]{2}/[0-9a-f]{32}\\.(pdf|jpg|png)$")]
     private static partial Regex Formato();
 
-    public static string Nueva(DateOnly fecha, string extension) =>
-        $"adjuntos/{fecha:yyyy}/{fecha:MM}/{Guid.NewGuid():N}.{extension}";
+    public static string Nueva(DateOnly fecha, string extension, string carpeta = Adjuntos) =>
+        carpeta is Adjuntos or Comprobantes
+            ? $"{carpeta}/{fecha:yyyy}/{fecha:MM}/{Guid.NewGuid():N}.{extension}"
+            : throw new ArgumentException("Carpeta de almacén inválida.", nameof(carpeta));
 
     public static string Validar(string clave) =>
         Formato().IsMatch(clave) ? clave : throw new ArgumentException("Clave de almacén inválida.", nameof(clave));

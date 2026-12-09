@@ -251,16 +251,16 @@ public sealed class AdjuntoDto
 public sealed class HistorialItemDto
 {
     public DateTime Fecha { get; init; }
-    /// <summary>ATENCION, RECETA, FACTURA o RECIBO (las fases 7 y 9 agregan otros).</summary>
+    /// <summary>ATENCION, RECETA, FACTURA, RECIBO o CONSUMO (insumos de EGR-02, con EGR-02 · VER; la fase 9 agrega otros).</summary>
     public string Tipo { get; init; } = "";
     public int ReferenciaId { get; init; }
     public string Titulo { get; init; } = "";
     public string? Detalle { get; init; }
     public string? MedicoNombre { get; init; }
     public string? Estado { get; init; }
-    /// <summary>Total del documento (solo FACTURA y RECIBO); el detalle lleva los pagos.</summary>
+    /// <summary>Total del documento (FACTURA y RECIBO) o valor al costo del consumo (CONSUMO).</summary>
     public decimal? Monto { get; init; }
-    /// <summary>Sucursal donde se emitió el documento (solo FACTURA y RECIBO).</summary>
+    /// <summary>Sucursal del documento o del consumo (FACTURA, RECIBO y CONSUMO).</summary>
     public string? Sucursal { get; init; }
 }
 
