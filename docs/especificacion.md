@@ -218,7 +218,9 @@ cambios. - Parámetros (CFG-04): - `FACTURAR_SIN_STOCK` (`ADVERTIR` o
 `BLOQUEAR`); - las alertas del CAI; - `MOSTRAR_LOGO_FACTURA` (`NO` por
 defecto, por la impresora matricial); - `AGENDA_HORA_INICIO`,
 `AGENDA_HORA_FIN` y `CITA_DURACION_MINUTOS`; - `RECIBO_CALCULA_ISV`
-(`SI`); - `CAJA_OBLIGATORIA` (`NO`). - **Colores empresariales (CFG-01):** -
+(`SI`); - `CAJA_OBLIGATORIA` (`NO`); - `FORMATO_FACTURA` (`MATRICIAL`
+por defecto, o `CARTA`): el formato de la factura y del recibo que se
+abre al emitir (Fase 6B). - **Colores empresariales (CFG-01):** -
 el consultorio puede cambiar su imagen con dos colores: el **primario**
 (menú y botones principales) y el **secundario** (encabezados y
 acentos); - se guardan en hexadecimal `#RRGGBB` y se eligen con un
@@ -508,11 +510,16 @@ esa sucursal, al costo promedio actual del artículo.
                                                   límite y total en
                                                   letras; original o
                                                   copia, y reimpresión
-                                                  desde FAC-03
+                                                  desde FAC-03. También
+                                                  en carta o media carta
+                                                  (FORMATO_FACTURA)
 
   FAC-03                  Consulta y reimpresión  Búsqueda por número,
                                                   fecha, paciente y
-                                                  estado, con tope
+                                                  estado, con tope;
+                                                  reimpresión siempre
+                                                  COPIA, en matricial o
+                                                  carta
 
   FAC-04                  Anulación               Con motivo. Devuelve
                                                   los artículos al
@@ -539,7 +546,15 @@ requiere `RECIBO`. Con `RECIBO_CALCULA_ISV = SI` calcula como la factura
 e imprime solo el total. - **Anulación:** - una factura SAR solo en el
 mismo mes (después iría una nota de crédito, que está fuera de alcance); un
 recibo, sin límite de fecha; - devuelve los artículos (`DEV_ANULACION`)
-y anula los consumos y egresos de las líneas no cobradas. - **Caja
+y anula los consumos y egresos de las líneas no cobradas. - **Formato
+carta (Fase 6B, agregado del usuario):** la factura y el recibo también
+se imprimen en carta o media carta, con el logo (el de factura; si no
+hay, el del login) y los colores del consultorio, y los mismos datos
+fiscales que la hoja matricial (tipo y número, CAI, rango, fecha límite,
+cliente y RTN, desglose, total en letras, pagos, leyenda, ORIGINAL o
+COPIA, y ANULADO con el motivo). `FORMATO_FACTURA` decide qué formato se
+abre al emitir; en la reimpresión desde FAC-03 el usuario elige, y las
+dos quedan en la bitácora como COPIA. - **Caja
 (FAC-05):** - Una caja abierta por usuario, y los documentos que emite
 quedan en su sesión. - Con `CAJA_OBLIGATORIA = SI` no se factura sin
 caja; con `NO` se permite, y el cuadre advierte esos documentos. -
@@ -879,6 +894,10 @@ ajuste → artículos → egreso), para evitar deadlocks.
         el teléfono de la sucursal, y en el pie la leyenda de factura o
         de recibo de CFG-01; sin campos del adquirente exonerado
         (puntos 3 y 10).
+14. **Formato carta (Fase 6B):** confirmar si la modalidad del CAI
+    permite emitir la factura en formato carta (impresa en una
+    impresora común) y cuál formato es el original: la hoja matricial o
+    la carta (`FORMATO_FACTURA`).
 
 ## 10. Puesta en producción en Render
 

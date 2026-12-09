@@ -251,13 +251,17 @@ public sealed class AdjuntoDto
 public sealed class HistorialItemDto
 {
     public DateTime Fecha { get; init; }
-    /// <summary>ATENCION o RECETA (las fases 6, 7 y 9 agregan otros).</summary>
+    /// <summary>ATENCION, RECETA, FACTURA o RECIBO (las fases 7 y 9 agregan otros).</summary>
     public string Tipo { get; init; } = "";
     public int ReferenciaId { get; init; }
     public string Titulo { get; init; } = "";
     public string? Detalle { get; init; }
     public string? MedicoNombre { get; init; }
     public string? Estado { get; init; }
+    /// <summary>Total del documento (solo FACTURA y RECIBO); el detalle lleva los pagos.</summary>
+    public decimal? Monto { get; init; }
+    /// <summary>Sucursal donde se emitió el documento (solo FACTURA y RECIBO).</summary>
+    public string? Sucursal { get; init; }
 }
 
 /// <summary>CLI-05 · ELIMINAR. El nombre completo escrito confirma la operación.</summary>

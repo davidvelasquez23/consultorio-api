@@ -64,3 +64,25 @@ public sealed class DocumentoResumenFila
     public bool SinStock { get; init; }
     public int? EgresoId { get; init; }
 }
+
+/// <summary>Fila de fac.fn_documento_listar (FAC-03 y FAC-04, Fase 6B).</summary>
+public sealed class DocumentoListadoFila
+{
+    public int DocumentoId { get; init; }
+    public string Tipo { get; init; } = "";
+    public string NumeroDocumento { get; init; } = "";
+    public DateTime Fecha { get; init; }
+    public int? PacienteId { get; init; }
+    public string? PacienteNombre { get; init; }
+    public string ClienteNombre { get; init; } = "";
+    public string? ClienteRtn { get; init; }
+    public string? MedicoNombre { get; init; }
+    public decimal Total { get; init; }
+    public string Estado { get; init; } = "";
+    public bool SinStock { get; init; }
+    public string? MotivoAnulacion { get; init; }
+    public DateTime? FechaAnulacion { get; init; }
+    public string? UsuarioAnulacion { get; init; }
+    public string UsuarioNombre { get; init; } = "";
+    public long TotalFilas { get; init; }
+}

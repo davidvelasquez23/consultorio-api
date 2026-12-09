@@ -209,7 +209,7 @@ public sealed class HistorialController(IHistorialService servicio) : Consultori
     [Permiso(P, Acciones.Ver)]
     public async Task<ActionResult<ApiResponse<HistorialDto>>> Listar([FromQuery] int pacienteId, [FromQuery] DateOnly? desde,
         [FromQuery] DateOnly? hasta) =>
-        Ok(ApiResponse.Ok(await servicio.ListarAsync(pacienteId, desde, hasta)));
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(pacienteId, desde, hasta, Sesion.RolId)));
 
     /// <summary>IMP-03: expediente completo por rango de fechas (sin rango máximo; por defecto el último año).</summary>
     [HttpPost("impresion")]

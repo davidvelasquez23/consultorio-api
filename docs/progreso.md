@@ -14,7 +14,7 @@
 | 4 | Pacientes, agenda y expediente (PAC-01, PAC-02, CLI-01 a CLI-05, IMP-01 a IMP-03) | **Terminada (2026-12-07):** 4A y 4B con sus revisiones; adjuntos en Cloudflare R2 funcionando |
 | 4C | Varias sucursales (CFG-06), operando con una | **Terminada (2026-12-07)**, en revisión |
 | 5 | Inventario (INV-01 a INV-05): 5A y 5B | **Terminada (2026-12-07):** 5A y 5B, en revisión |
-| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **6A terminada (2026-12-07)**, en revisión; 6B pendiente |
+| 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | Pendiente |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
 | 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
@@ -1161,3 +1161,122 @@ Además: el usuario desactiva la sucursal SEC; no se registró ningún CAI de pr
 - **Sin probar en el navegador.** Para ver FAC-01 hay que levantar la API con el código nuevo y registrar un CAI real en CFG-02 (no registré ninguno de prueba).
 
 **Siguiente:** Fase 6B, en otra sesión, cuando el usuario dé el OK.
+
+---
+
+## Fase 6B · 2026-12-08 · Consulta y reimpresión (FAC-03), anulación (FAC-04) y formato carta
+
+Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 36 al empezar.
+
+### Decisiones del usuario
+
+1. **Inventario al anular:** `DEV_ANULACION` para las líneas cobradas y las no cobradas, al costo guardado en la línea, sin recalcular el costo promedio.
+2. **Mes cerrado:** la anulación exige abiertos el mes del documento y el de hoy. Un recibo de un mes cerrado no se anula hasta reabrir el mes.
+3. **Reimprimir un anulado:** se permite, como COPIA con la marca ANULADO y el motivo.
+4. **Filtros de FAC-03:** "Paciente o cliente" como texto (sin tildes), filtro extra de tipo, y por omisión el mes en curso.
+5. **CLI-05:**
+   - cada documento es un evento con número, total, estado y los pagos en el detalle;
+   - solo con FAC-03 · `VER`;
+   - de todas las sucursales;
+   - sin acciones.
+6. **FAC-04:** el efectivo cobrado se muestra como dato; la devolución desde la caja llega con la Fase 9.
+7. **Firma vieja de `cli.fn_historial_listar`:** queda como obsoleta, para la Fase 10.
+8. **Concurrencia de la anulación:** se cubre con el diseño y con la prueba de "ya anulado". No hay prueba con dos conexiones: `fac.documento` no se puede borrar, así que el documento confirmado quedaría para siempre en la base.
+9. **Agregado: formato carta de la factura y del recibo.**
+   - Carta o media carta, con el estilo de la receta.
+   - Lleva todos los datos fiscales de la hoja matricial.
+   - Logo: el de factura y, si no hay, el del login.
+   - Parámetro `FORMATO_FACTURA` (`MATRICIAL` por omisión) para la emisión. En la reimpresión el usuario elige el formato, y las dos quedan en la bitácora como COPIA.
+   - Queda en los pendientes con el contador (especificación §9, punto 14).
+
+### Base de datos (`4b9c85c`); backend (`5c6ade9`); frontend (`53b243a`)
+
+- **V037** (`5737ea32…`):
+  - parámetro `FORMATO_FACTURA`;
+  - `fac.fn_documento_hoja_formato`; `fn_documento_hoja` y `fn_documento_hoja_emision` reemplazadas;
+  - `fac.fn_documento_listar`, `fac.fn_documento_impedimento_anular`, `fac.fn_documento_detalle`, `fac.fn_documento_reimprimir` y `fac.fn_documento_anular`;
+  - firma nueva de `cli.fn_historial_listar`;
+  - FAC-03 y FAC-04 habilitadas;
+  - códigos 51631–51636.
+- **Ensayo antes del commit**, con el MCP: la migración y un escenario completo en una sola transacción que terminaba en error a propósito (`ENSAYO_OK`), así que se revirtió todo. El escenario cubrió:
+  - emitir un recibo con una línea no cobrada;
+  - anular desde otra sucursal (51632), sin motivo (51633), la anulación real y otra vez (51634);
+  - existencia, `DEV_ANULACION`, egreso y bitácora;
+  - reimpresión en carta con la marca de anulado; otra sucursal (51631) y formato inválido (51636);
+  - listado, detalle e historial con y sin permiso.
+- **Aplicación:** con `aplicar_migracion`. Verificada en el catálogo: las 8 funciones `fac`, las dos firmas del historial, FAC-03 y FAC-04 habilitadas, `FORMATO_FACTURA = MATRICIAL` y `schema_migrations` en la versión 37.
+
+### Backend
+
+- `DocumentosController` (`api/fac/documentos`):
+  - listado y detalle, con el VER de FAC-03 o de FAC-04;
+  - `reimpresion`, con FAC-03 · `IMPRIMIR`; agrega el total en letras;
+  - `anular`, con FAC-04 · `ANULAR`, sin caché; devuelve el detalle.
+- La hoja de la emisión sale en el formato de `FORMATO_FACTURA`.
+- CLI-05: `HistorialService` pasa `p_documentos` según FAC-03 · `VER` del rol. `HistorialItemDto` lleva `monto` y `sucursal`.
+
+### Frontend
+
+- **FAC-03:**
+  - filtros y aviso de tope;
+  - tabla con `Tabla`;
+  - detalle con los botones "Copia matricial", "Copia carta" y "Anular" (este último lleva a FAC-04).
+- **FAC-04:**
+  - se busca el documento por número;
+  - se ve el detalle y, si no se puede anular, el motivo que da la base;
+  - aviso de lo que hará la anulación y del efectivo cobrado;
+  - motivo, con el modal de anular de CLI.
+- **Hoja carta (`HojaCarta.jsx`):**
+  - selector de papel carta o media carta;
+  - colores por variables del tema;
+  - totales destacados;
+  - marca ANULADO.
+- **Hoja matricial:** también marca ANULADO con el motivo, sin pasar de 80 columnas.
+- **Rutas:**
+  - `/imprimir/fac/:id`: la de la emisión, en el formato del parámetro;
+  - `/imprimir/fac/:id/copia?formato=`: la reimpresión. La hoja se pide una sola vez, así queda una sola entrada en la bitácora.
+- **CLI-05:** facturas y recibos con total y pagos. La sucursal se muestra solo si el usuario trabaja con varias.
+- **CFG-04:** muestra `FORMATO_FACTURA` sin cambios en la pantalla, porque los parámetros de tipo `OPCION` ya se dibujan de forma genérica.
+
+### Pruebas
+
+- **Backend: 397 en total, 396 en verde y 1 omitida** (R2 real), con concurrencia activada; dos corridas completas. Nuevas:
+  - `FacturacionAnulacionBaseTests` (9):
+    - anulación completa, con el costo de la línea, CAI y costo promedio intactos, y la bitácora;
+    - motivo, otra sucursal, inexistente, sucursal inactiva, ya anulado e inmutabilidad del anulado;
+    - factura del mes pasado (51635), recibo del mes pasado, mes del documento cerrado y mes en curso cerrado;
+    - artículo desactivado y documento sin egreso;
+    - listado con sus filtros y tope;
+    - detalle;
+    - reimpresión: matricial y carta, logo de respaldo, bitácora y marca de anulado;
+    - `FORMATO_FACTURA` en la emisión;
+    - historial con y sin permiso, e IMP-03 sin montos.
+  - `FacturacionConsultaHttpTests` (3): FAC-03 por HTTP, FAC-04 con `ANULAR` sin caché, y CLI-05 con y sin FAC-03 · `VER`.
+  - Se ajustó `ConfiguracionHttpTests`: el conteo de parámetros pasa de 10 a 11.
+- **Frontend: 146 de 146.** Nuevas: 6 en `fac.test.js`, 1 en `cli.test.js` y `HojaCarta.test.js` (2), que dibuja la hoja carta y comprueba que lleva todos los datos fiscales. `lint` y `build` limpios.
+- **Base limpia** al terminar. Solo quedan el documento y el egreso reales que ya había; ningún anulado, `DEV_ANULACION`, cierre ni sucursal de prueba, y `FORMATO_FACTURA = MATRICIAL`.
+
+### Criterios que tomé, para revisión
+
+- **Recibo en carta:** como en la matricial y en la especificación §4.7, solo lleva el total, sin desglose del ISV.
+- **Logo:**
+  - en la carta sale siempre: el de factura o, si no hay, el del login. `MOSTRAR_LOGO_FACTURA` sigue aplicando solo a la matricial;
+  - en la carta, el logo no se pasa a gris, a diferencia de la matricial.
+- **Emisión:** "Imprimir original" e "Imprimir copia" de FAC-01 usan el formato del parámetro.
+- **Papel:** carta o media carta se elige en la pestaña de impresión (por omisión, carta). La bitácora guarda el formato, no el papel.
+- **El mes de la factura SAR** se compara con la fecha de hoy en Honduras.
+- **FAC-04 busca con el listado de FAC-03:** el listado acepta el VER de cualquiera de las dos pantallas.
+
+### Pendientes y notas
+
+- **Contador:** especificación §9, puntos 13 y 14.
+- **Fase 8:** REP-04 y REP-05 con la anulada en cero.
+- **Fase 9:**
+  - la devolución del efectivo se agrega dentro de `fac.fn_documento_anular`, que ya devuelve `efectivo` y `cajaSesionId`;
+  - `CAJA_OBLIGATORIA`.
+- **Fase 10:** quitar la firma vieja de `cli.fn_historial_listar`.
+- **Sin probar en el navegador.**
+- **Sucursal SEC:** sigue activa en la base. En la 6A quedó anotado que el usuario la desactivaría; no la toqué.
+
+**Siguiente:** Fase 7 (egresos), en otra sesión, cuando el usuario dé el OK.
+
