@@ -382,7 +382,12 @@ Lo que sigue describe la Fase 6 completa.
 
 ---
 
-## Fase 7 · Egresos (EGR-01, EGR-02) y revisión de listados con tope
+## Fase 7 · Egresos (EGR-01, EGR-02) y revisión de listados con tope · **terminada (2026-12-08)**
+
+- V038 (gasto manual con comprobantes, protecciones de `egr.egreso`, candado del par común con la compra; EGR-01 habilitada) y V039 (consumo interno con kárdex y egreso `CONSUMO`; CLI-05 con insumos; EGR-02 habilitada). Detalle en `database.md` §9 (`egr`).
+- Decisiones del usuario: proveedor y número opcionales (el número exige proveedor; el par no se repite, en los dos sentidos con la compra); comprobante opcional al crear; consumo identificado por su id, con observación opcional; CLI-05 con insumos (EGR-02 · `VER`), IMP-03 sin montos; una prueba HTTP por cada listado con tope y el aviso "Mostrando N de M" donde faltaba.
+
+Lo que sigue describe la Fase 7 completa.
 
 ### Base de datos
 - `egr.egreso` completo (gasto manual con proveedor, documento, comprobante adjunto; reemplazos conservados), `egr.egreso_comprobante` (historial de archivos), `egr.consumo` + `egr.consumo_linea`.
