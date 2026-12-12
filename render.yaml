@@ -6,7 +6,9 @@ services:
     name: consultorio-api
     runtime: docker
     region: virginia                 # misma región que la base de datos (virginia-postgres)
-    plan: free
+    # Sin "plan": Render conserva el que se elija en el Dashboard. Con "free" aquí, sincronizar el
+    # Blueprint podría devolver el servicio al plan gratis, que se duerme a los 15 minutos sin uso.
+    healthCheckPath: /health
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     autoDeploy: true

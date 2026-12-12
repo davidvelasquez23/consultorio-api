@@ -16,10 +16,12 @@ RUN dotnet publish Consultorio.Api/Consultorio.Api.csproj -c Release -o /app/pub
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-# ASPNETCORE_FORWARDEDHEADERS_ENABLED: Render termina HTTPS en su proxy; con esto la API toma la IP
-# real del cliente (bitácora) y el esquema https de X-Forwarded-For / X-Forwarded-Proto.
+# ASPNETCORE_FORWARDEDHEADERS_ENABLED: Render termina HTTPS en su proxy; con esto la API toma el
+# esquema https de X-Forwarded-Proto.
+# Proxy__EncabezadoIp: de ahí sale la IP real del cliente (ver Infrastructure/IpCliente.cs).
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_FORWARDEDHEADERS_ENABLED=true \
+    Proxy__EncabezadoIp=CF-Connecting-IP \
     DOTNET_RUNNING_IN_CONTAINER=true \
     PORT=10000
 

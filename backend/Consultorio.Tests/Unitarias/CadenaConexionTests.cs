@@ -1,4 +1,5 @@
 using Consultorio.Api.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace Consultorio.Tests.Unitarias;
@@ -42,6 +43,18 @@ public sealed class CadenaConexionTests
         const string cadena = "Host=db-ficticia.ejemplo.test;Port=5432;Database=base_z;Username=u;Password=p;SSL Mode=Require";
 
         Assert.Equal(cadena, CadenaConexion.Normalizar(cadena));
+    }
+
+    [Fact]
+    public void URL_va_sin_Kerberos_y_con_el_tope_de_conexiones_configurado()
+    {
+        static NpgsqlConnectionStringBuilder Resolver(params KeyValuePair<string, string?>[] valores) =>
+            new(ConexionDb.Resolver(new ConfigurationBuilder().AddInMemoryCollection(valores).Build()));
+        var url = new KeyValuePair<string, string?>("DATABASE_URL", "postgresql://usuario_x:clave_y@db-ficticia.ejemplo.test/base_z");
+
+        Assert.Equal(GssEncryptionMode.Disable, Resolver(url).GssEncryptionMode);
+        Assert.Equal(CadenaConexion.MaximoPorOmision, Resolver(url).MaxPoolSize);
+        Assert.Equal(7, Resolver(url, new("BaseDatos:MaximoConexiones", "7")).MaxPoolSize);
     }
 
     [Fact]
