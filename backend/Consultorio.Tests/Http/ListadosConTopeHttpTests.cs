@@ -372,4 +372,54 @@ public sealed class ListadosConTopeHttpTests
         await PacientesAsync(c);
         return $"/api/egr/consumos/pacientes?texto={Texto(c)}";
     });
+
+    // ---------- REP (Fase 8B) ----------
+
+    private const string ArticulosDeLaMarca = "SELECT articulo_id FROM cat.articulo WHERE nombre LIKE '[PRUEBA] ' || @m || ' %'";
+
+    [Fact]
+    public Task Rep07_existencias_valorizadas() => ProbarAsync(async c =>
+    {
+        await ArticulosAsync(c);
+        await c.Db.ExecuteAsync(
+            $"INSERT INTO inv.existencia (articulo_id, sucursal_id, cantidad) SELECT a.articulo_id, @s, 1 FROM ({ArticulosDeLaMarca}) a",
+            new { m = c.Marca, s = c.Sucursal });
+        return $"/api/rep/existencias?texto={Texto(c)}";
+    }, "existencias");
+
+    [Fact]
+    public Task Rep08_articulos_del_filtro() => ProbarAsync(async c =>
+    {
+        await ArticulosAsync(c);
+        return $"/api/rep/articulos?texto={Texto(c)}";
+    });
+
+    [Fact]
+    public Task Rep08_movimientos() => ProbarAsync(async c =>
+    {
+        await ArticulosAsync(c);
+        await c.Db.ExecuteAsync(
+            $"""
+            INSERT INTO inv.movimiento (sucursal_id, articulo_id, tipo, origen_tabla, origen_id, fecha, cantidad, costo_unitario,
+                                        existencia_resultante, usuario_id)
+            SELECT @s, a.articulo_id, 'AJUSTE', 'inv.ajuste', 0, cfg.fn_ahora(), 1, 1, 1, @u FROM ({ArticulosDeLaMarca}) a
+            """, new { m = c.Marca, s = c.Sucursal, u = c.Admin });
+        var hoy = await HoyAsync(c.Db);
+        return $"/api/rep/movimientos?desde={hoy}&hasta={hoy}";
+    }, "detalle");
+
+    [Fact]
+    public Task Rep09_consumo_interno() => ProbarAsync(async c =>
+    {
+        await ArticulosAsync(c);
+        await c.Db.ExecuteAsync(
+            $"""
+            WITH con AS (INSERT INTO egr.consumo (sucursal_id, fecha, total, usuario_creacion_id)
+                         VALUES (@s, cfg.fn_ahora()::date, 201, @u) RETURNING consumo_id)
+            INSERT INTO egr.consumo_linea (consumo_id, orden, articulo_id, cantidad, costo_unitario, importe)
+            SELECT con.consumo_id, row_number() OVER (), a.articulo_id, 1, 1, 1 FROM con, ({ArticulosDeLaMarca}) a
+            """, new { m = c.Marca, s = c.Sucursal, u = c.Admin });
+        var hoy = await HoyAsync(c.Db);
+        return $"/api/rep/consumo?desde={hoy}&hasta={hoy}&agrupar=ARTICULO";
+    }, "detalle");
 }

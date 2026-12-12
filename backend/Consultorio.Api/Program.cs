@@ -80,6 +80,7 @@ builder.Services.AddScoped<IDocumentosService, DocumentosService>();
 builder.Services.AddScoped<IGastosService, GastosService>();
 builder.Services.AddScoped<IConsumosService, ConsumosService>();
 builder.Services.AddScoped<IReportesService, ReportesService>();
+builder.Services.AddScoped<IDashboardService, DashboardService>();
 
 // ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
 builder.Services.AddSingleton<CachePermisos>();

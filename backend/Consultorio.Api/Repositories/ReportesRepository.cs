@@ -1,3 +1,4 @@
+using Consultorio.Api.Dtos;
 using Consultorio.Api.Infrastructure;
 
 namespace Consultorio.Api.Repositories;
@@ -21,6 +22,23 @@ public interface IReportesRepository
     Task<string> HistorialAsync(int? sucursalId, int pacienteId, DateOnly? desde, DateOnly? hasta, int limite);
     Task<string> HistorialImprimirAsync(int? sucursalId, int pacienteId, DateOnly? desde, DateOnly? hasta, int usuarioAccionId,
         string? ip);
+
+    // Fase 8B
+    Task<IReadOnlyList<OpcionFacDto>> CategoriasArticuloAsync();
+    Task<IReadOnlyList<ArticuloRepFila>> BuscarArticulosAsync(string? texto, int limite);
+    Task<string> ExistenciasAsync(int? sucursalId, int? categoriaArticuloId, string? texto, int limite);
+    Task<string> MovimientosAsync(int? sucursalId, DateOnly? desde, DateOnly? hasta, string? tipo, int? articuloId, int limite);
+    Task<string> ConsumoAsync(int? sucursalId, DateOnly? desde, DateOnly? hasta, string? agrupar, int limite);
+    Task<string> ArticulosAsync(int? sucursalId, DateOnly? desde, DateOnly? hasta, int top);
+    /// <summary>DSH-01 de la sucursal de la sesión; cada bloque sin permiso llega en null.</summary>
+    Task<string> DashboardAsync(int usuarioId, BloquesDashboard bloques, bool soloMisCitas, int limiteCitas,
+        int limiteExistencias);
+}
+
+/// <summary>Bloques de DSH-01 que el rol puede ver.</summary>
+public sealed record BloquesDashboard(bool Ingresos, bool Citas, bool Existencias, bool Cai)
+{
+    public bool Alguno => Ingresos || Citas || Existencias || Cai;
 }
 
 public sealed class ReportesRepository(IDb db, ISucursalSesion sesion) : IReportesRepository
@@ -77,4 +95,66 @@ public sealed class ReportesRepository(IDb db, ISucursalSesion sesion) : IReport
                                                         @ip)::text
             """,
             new { sucursalId, pacienteId, desde = Dia(desde), hasta = Dia(hasta), usuarioAccionId, ip }))!;
+
+    // ---------- Fase 8B ----------
+
+    public Task<IReadOnlyList<OpcionFacDto>> CategoriasArticuloAsync() =>
+        db.QueryAsync<OpcionFacDto>(
+            "SELECT categoria_articulo_id AS id, nombre FROM cat.categoria_articulo ORDER BY cfg.fn_texto_clave(nombre)");
+
+    /// <summary>Artículos con control de inventario (activos o no), para el filtro de REP-08.</summary>
+    public Task<IReadOnlyList<ArticuloRepFila>> BuscarArticulosAsync(string? texto, int limite) =>
+        db.QueryAsync<ArticuloRepFila>(
+            """
+            SELECT a.articulo_id, a.codigo, a.nombre, a.presentacion, a.activo, count(*) OVER () AS total_filas
+            FROM cat.articulo a
+            WHERE a.controla_inventario
+              AND cfg.fn_texto_contiene(coalesce(a.codigo, '') || ' ' || a.nombre || ' ' || coalesce(a.presentacion, ''), @texto)
+            ORDER BY cfg.fn_texto_clave(a.nombre), a.articulo_id
+            LIMIT @limite
+            """, new { texto, limite });
+
+    public async Task<string> ExistenciasAsync(int? sucursalId, int? categoriaArticuloId, string? texto, int limite) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT rep.fn_existencias_valorizadas(@sucursalId, @categoriaArticuloId, @texto, @limite)::text",
+            new { sucursalId, categoriaArticuloId, texto, limite }))!;
+
+    public async Task<string> MovimientosAsync(int? sucursalId, DateOnly? desde, DateOnly? hasta, string? tipo, int? articuloId,
+        int limite) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT rep.fn_movimientos_inventario(@sucursalId, @desde::date, @hasta::date, @tipo, @articuloId, @limite)::text",
+            new { sucursalId, desde = Dia(desde), hasta = Dia(hasta), tipo, articuloId, limite }))!;
+
+    public async Task<string> ConsumoAsync(int? sucursalId, DateOnly? desde, DateOnly? hasta, string? agrupar, int limite) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT rep.fn_consumo_interno(@sucursalId, @desde::date, @hasta::date, @agrupar, @limite)::text",
+            new { sucursalId, desde = Dia(desde), hasta = Dia(hasta), agrupar, limite }))!;
+
+    public async Task<string> ArticulosAsync(int? sucursalId, DateOnly? desde, DateOnly? hasta, int top) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT rep.fn_articulos_mas_movidos(@sucursalId, @desde::date, @hasta::date, @top)::text",
+            new { sucursalId, desde = Dia(desde), hasta = Dia(hasta), top }))!;
+
+    public async Task<string> DashboardAsync(int usuarioId, BloquesDashboard bloques, bool soloMisCitas, int limiteCitas,
+        int limiteExistencias) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            """
+            SELECT rep.fn_dashboard(@sucursalId, @usuarioId, @ingresos, @citas, @existencias, @cai, @soloMisCitas,
+                                    @limiteCitas, @limiteExistencias)::text
+            """,
+            new
+            {
+                sucursalId = sesion.Requerida(), usuarioId, ingresos = bloques.Ingresos, citas = bloques.Citas,
+                existencias = bloques.Existencias, cai = bloques.Cai, soloMisCitas, limiteCitas, limiteExistencias
+            }))!;
+}
+
+public sealed class ArticuloRepFila
+{
+    public int ArticuloId { get; init; }
+    public string? Codigo { get; init; }
+    public string Nombre { get; init; } = "";
+    public string? Presentacion { get; init; }
+    public bool Activo { get; init; }
+    public long TotalFilas { get; init; }
 }
