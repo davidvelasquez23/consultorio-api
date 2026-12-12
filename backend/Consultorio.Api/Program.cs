@@ -42,6 +42,7 @@ builder.Services.AddScoped<IFacturacionRepository, FacturacionRepository>();
 builder.Services.AddScoped<ICajaRepository, CajaRepository>();
 builder.Services.AddScoped<IEgresosRepository, EgresosRepository>();
 builder.Services.AddScoped<IReportesRepository, ReportesRepository>();
+builder.Services.AddScoped<ICierreMesRepository, CierreMesRepository>();
 
 // ---------- Servicios ----------
 builder.Services.AddSingleton<IContrasenaHasher, BCryptContrasenaHasher>();
@@ -84,6 +85,7 @@ builder.Services.AddScoped<IGastosService, GastosService>();
 builder.Services.AddScoped<IConsumosService, ConsumosService>();
 builder.Services.AddScoped<IReportesService, ReportesService>();
 builder.Services.AddScoped<IDashboardService, DashboardService>();
+builder.Services.AddScoped<ICierreMesService, CierreMesService>();
 
 // ---------- Permisos: caché de 5 minutos por rol (una por proceso) ----------
 builder.Services.AddSingleton<CachePermisos>();

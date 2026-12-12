@@ -82,3 +82,17 @@ public sealed class SucursalFila
     public int Usuarios { get; init; }
     public long TotalFilas { get; init; }
 }
+
+/// <summary>Fila de cfg.fn_cierre_historial_listar (CFG-05, Fase 9C).</summary>
+public sealed class CierreMesHistorialFila
+{
+    public int CierreMesHistorialId { get; init; }
+    public short Anio { get; init; }
+    public short Mes { get; init; }
+    public string Accion { get; init; } = "";
+    public int Version { get; init; }
+    public DateTime Fecha { get; init; }
+    public string Usuario { get; init; } = "";
+    public string? Motivo { get; init; }
+    public long TotalFilas { get; init; }
+}
