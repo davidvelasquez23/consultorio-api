@@ -514,15 +514,18 @@ El recorrido de punta a punta va **antes** del reseteo: después rige "nada se b
 ### B. Técnica (agente)
 
 - V053 y V054, IP real del cliente, CORS, aviso de `libgssapi`, tope de conexiones, candado de las pruebas y MCP `postgres-pruebas` (ver `docs/progreso.md`).
-- **Pendiente de autorización:** quitar las 12 firmas obsoletas (`database.md` §9), con una migración que se aplica después de publicar; borrar las carpetas de compilación ignoradas (`backend/obj`, `obj`).
-- **Pendiente de la parte A:** crear `consultorio_pruebas` en la misma instancia de Render (decisión del usuario) y correr ahí todas las pruebas. **Hasta que exista no se corren pruebas con base.**
+- **Hecho con autorización:** V055 quitó las 12 firmas obsoletas (`database.md` §9) y se borraron las carpetas de compilación ignoradas (`backend/obj`, `obj`).
+- **Pendiente de la parte A:** crear `consultorio_pruebas` en la misma instancia de Render (decisión del usuario) y correr ahí todas las pruebas. **Hasta que exista no se corren pruebas con base.** La crea cuando confirme el plan de pago. Las corridas completas van siempre fuera del horario de atención.
 
 ### C. Ensayo
 
+> Aprobados el 2026-12-12: matriz (ya aplicada) y guion en `ensayo.md`; orden de la rotación en `produccion.md` §1.
+
 - Rotar la credencial de la base (está en el historial de `main`) y el token de R2; pasar la API al rol `consultorio_api`.
-- Permisos de los roles: Recepción y Cajero no tienen ninguno; Médico tiene 10, solo de configuración y bitácora. El agente propone una matriz a partir del manual y el usuario la aprueba.
+- **Hecho:** permisos de los roles (`ensayo.md` §1), con el rol nuevo Médico responsable, que queda sin usuarios. `annyg` es Administrador, ligada a la Dra. Anny Nuñez; `admin` es el segundo administrador.
+- **Hecho (agregado por el usuario):** `/health` comprueba la base y R2 al arrancar, para que Render no publique una versión mal configurada. Se publica **antes** de rotar.
 - Médicos con firma, sello y usuario ligado (hoy ninguno los tiene).
-- Sucursal PRI: el establecimiento es `000`; va el real **antes** de registrar un CAI, porque después no cambia.
+- Sucursal PRI: el establecimiento es `000`; va el real **antes** de registrar un CAI, porque después no cambia. El usuario lo dará cuando tenga el CAI, antes de la parte E; el ensayo usa `000`, y el reseteo borra el CAI de prueba, así que después se puede cambiar.
 - Recorrido completo con cada rol, factura en la impresora matricial real (con un CAI de prueba, que se borra en el reseteo), caja, anulación, cierre y reapertura de mes. En Render: subir, ver, descargar y anular un adjunto, y comprobar que sigue ahí tras un redespliegue.
 - Pendientes con el contador: especificación §9.
 
@@ -554,7 +557,7 @@ El recorrido de punta a punta va **antes** del reseteo: después rige "nada se b
 
 **Se reinicia a 1:** correlativo de recibos, recetas, constancias, ajustes, y los id de las tablas que quedan vacías (compras y consumos se numeran con su id). Los id de lo que se conserva no se tocan.
 
-**Pendiente del usuario:** `dvelasquez` solo tiene activa la sucursal SEC. Hay que reactivarle PRI o desactivarlo **antes** del reseteo; si no, quedaría sin sucursal.
+**`dvelasquez`:** es de prueba y quedó **desactivado** el 2026-12-12 (decisión del usuario). Se conserva inactivo, sin sucursal, porque SEC se borra.
 
 **Orden**
 

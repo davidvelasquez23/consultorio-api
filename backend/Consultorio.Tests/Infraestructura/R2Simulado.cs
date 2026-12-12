@@ -28,6 +28,9 @@ public sealed class R2Simulado : HttpMessageHandler
             Encabezados.Select(e => $"{e.Key}: {e.Value}").Prepend($"{Metodo} {Url}"));
     }
 
+    /// <summary>Si está, R2 rechaza todo con este error (token malo, bucket que no existe).</summary>
+    public (HttpStatusCode Estado, string Codigo)? Rechazo { get; set; }
+
     /// <summary>Objetos guardados, por "bucket/clave".</summary>
     public IReadOnlyDictionary<string, byte[]> Objetos => _objetos;
     public IReadOnlyCollection<Peticion> Peticiones => _peticiones;
@@ -46,6 +49,7 @@ public sealed class R2Simulado : HttpMessageHandler
         var encabezados = pedido.Headers.Concat(pedido.Content?.Headers ?? Enumerable.Empty<KeyValuePair<string, IEnumerable<string>>>())
             .ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
         _peticiones.Enqueue(new Peticion(pedido.Method, pedido.RequestUri!, encabezados));
+        if (Rechazo is { } rechazo) return Error(rechazo.Estado, rechazo.Codigo);
         var ruta = Uri.UnescapeDataString(pedido.RequestUri!.AbsolutePath.TrimStart('/'));
 
         if (pedido.Method == HttpMethod.Put)

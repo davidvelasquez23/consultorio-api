@@ -702,8 +702,9 @@ aviso "Mostrando N de M".
   REP-10                  Artículos más vendidos  Por rango de fechas
                           y consumidos            
 
-  DSH-01                  Dashboard               Ingresos del día y del
-                                                  mes, citas del día,
+  DSH-01                  Dashboard               Indicadores con
+                                                  comparación, tres
+                                                  gráficas, citas del día,
                                                   existencias bajo mínimo
                                                   y alerta de CAI; cada
                                                   bloque según los
@@ -728,7 +729,8 @@ aviso "Mostrando N de M".
 - **REP-09** muestra solo los consumos de EGR-02.
 - **REP-10:** "consumidos" suma el consumo interno y las líneas no
   cobradas.
-- **DSH-01**, permisos por bloque: ingresos con REP-01 · VER, citas con
+- **DSH-01**, permisos por bloque: ingresos con REP-01 · VER (desde el
+  2026-12-12 es un indicador, ver abajo), citas con
   PAC-02 · VER, existencias con INV-05 · VER y CAI con FAC-01 · VER o
   CFG-02 · VER. Los bloques van en Inicio y en su ruta.
 
@@ -745,6 +747,26 @@ aviso "Mostrando N de M".
   de existencias de DSH-01, un artículo cuenta como agotado solo si
   alguna vez tuvo movimientos en esa sucursal. Los que nunca tuvieron
   existencia ahí no aparecen como agotados. "Bajo mínimo" sigue igual.
+
+**Indicadores y gráficas de DSH-01 e Inicio (decisión del usuario, 2026-12-12):**
+- **Indicadores** del día, la semana y el mes, con flecha y porcentaje:
+  pacientes atendidos (personas distintas), ingresos sin ISV, gastos
+  (manuales + compras) y utilidad. Reemplazan el bloque de ingresos.
+- **Comparación:** el mismo tramo del período anterior. Hoy, hasta la
+  hora actual contra ayer hasta la misma hora; los gastos, que no
+  guardan hora, contra ayer completo, con una nota. Si el período
+  anterior fue cero: "Sin comparación". En gastos, subir es desfavorable.
+- **Gráficas** con selector Día (30), Semana (12) y Mes (12): Pacientes
+  (atenciones y pacientes nuevos), Ingresos (como REP-01) e Ingresos
+  contra gastos, con la utilidad (como REP-03).
+- **Semanas** de lunes a domingo, con la hora de Honduras.
+- **Pacientes nuevos:** los de todo el consultorio; el paciente no tiene
+  sucursal.
+- **Permisos:** pacientes con PAC-01 · VER o CLI-05 · VER; ingresos con
+  REP-01 · VER; gastos, utilidad e Ingresos contra gastos con
+  REP-03 · VER. Sin permiso, no aparecen.
+- **Sucursal:** un solo filtro para indicadores y gráficas, con "Todas"
+  solo para quien las tiene todas. Los demás bloques siguen con la activa.
 
 Los reportes de ingresos excluyen los documentos anulados. El ISV
 cobrado en recibos internos se informa aparte y no se suma a los

@@ -148,6 +148,22 @@ public sealed class AlmacenR2 : IAlmacenArchivos, IDisposable
     public async Task DescartarAsync(string clave, CancellationToken ct = default) =>
         await _s3.DeleteObjectAsync(new DeleteObjectRequest { BucketName = _bucket, Key = ClaveAlmacen.Validar(clave) }, ct);
 
+    /// <summary>
+    /// Comprueba cuenta, bucket y token leyendo una clave que nunca existe (las de la API llevan otro formato): que R2
+    /// diga "no está" significa que aceptó el token. No escribe nada, así que no prueba el permiso de escritura.
+    /// </summary>
+    public async Task ComprobarAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var _ = await _s3.GetObjectAsync(new GetObjectRequest { BucketName = _bucket, Key = "salud/comprobacion" }, ct);
+        }
+        catch (AmazonS3Exception e) when (e.StatusCode == HttpStatusCode.NotFound && e.ErrorCode == "NoSuchKey")
+        {
+            // El bucket existe y el token puede leerlo. (Con otro bucket sería NoSuchBucket.)
+        }
+    }
+
     public void Dispose() => _s3.Dispose();
 }
 

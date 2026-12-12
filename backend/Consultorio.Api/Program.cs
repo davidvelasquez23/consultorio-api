@@ -25,7 +25,11 @@ builder.Services.AddSingleton<IDb, Db>();
 builder.Services.AddSingleton<IAlmacenArchivos>(sp => Almacenes.Crear(
     sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IHostEnvironment>(),
     sp.GetRequiredService<ILoggerFactory>().CreateLogger("Consultorio.Almacen")));
-builder.Services.AddHealthChecks();
+// /health: lista solo cuando la base y R2 respondieron una vez (ver SaludArranque).
+builder.Services.AddSingleton<IComprobacionSalud, SaludBase>();
+builder.Services.AddSingleton<IComprobacionSalud, SaludAlmacen>();
+builder.Services.AddSingleton<SaludArranque>();
+builder.Services.AddHealthChecks().AddCheck<SaludArranque>("arranque");
 
 // ---------- Repositorios ----------
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();

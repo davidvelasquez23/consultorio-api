@@ -62,13 +62,6 @@ public sealed class SistemaTests
     }
 
     [Fact]
-    public async Task Health_responde_sin_token()
-    {
-        await using var api = new ApiFactory();
-        Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().GetAsync("/health")).StatusCode);
-    }
-
-    [Fact]
     public async Task El_login_tiene_limite_de_peticiones_por_IP()
     {
         await using var api = new ApiFactory(limiteLogin: 2);

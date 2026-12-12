@@ -214,11 +214,46 @@ public sealed class ReportesController(IReportesService servicio, IGastosService
 // DSH-01 (Fase 8B): entra quien tenga DSH-01 · VER o el permiso de algún bloque (Inicio muestra los bloques sin exigir
 // DSH-01, decisión del usuario). Cada bloque sin permiso llega en null. Siempre de la sucursal de la sesión.
 [Route("api/dsh")]
-public sealed class DashboardController(IDashboardService servicio) : ConsultorioControllerBase
+public sealed class DashboardController(IDashboardService servicio, IReportesService reportes) : ConsultorioControllerBase
 {
     /// <summary>soloMisCitas (por omisión true): si el usuario está ligado a un médico, solo sus citas de hoy.</summary>
     [HttpGet]
-    [PermisoEnAlguna(Acciones.Ver, "DSH-01", "REP-01", "PAC-02", "INV-05", "FAC-01", "CFG-02")]
+    [PermisoEnAlguna(Acciones.Ver, "DSH-01", "PAC-02", "INV-05", "FAC-01", "CFG-02")]
     public async Task<ActionResult<ApiResponse<JsonElement>>> Obtener([FromQuery] bool soloMisCitas = true) =>
         Ok(ApiResponse.Ok(await servicio.ObtenerAsync(UsuarioId, Sesion.RolId, soloMisCitas)));
+
+    // ---------- Indicadores y gráficas: filtro de sucursal como en los reportes (sucursalId o todas) ----------
+
+    /// <summary>Sucursales del filtro de los indicadores y las gráficas.</summary>
+    [HttpGet("opciones")]
+    [PermisoEnAlguna(Acciones.Ver, "PAC-01", "CLI-05", "REP-01", "REP-03")]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Opciones() =>
+        Ok(ApiResponse.Ok(await reportes.OpcionesAsync(UsuarioId)));
+
+    /// <summary>Día, semana y mes contra el mismo tramo del período anterior. Cada indicador sin permiso llega en null.</summary>
+    [HttpGet("indicadores")]
+    [PermisoEnAlguna(Acciones.Ver, "PAC-01", "CLI-05", "REP-01", "REP-03")]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Indicadores([FromQuery] int? sucursalId, [FromQuery] bool todas) =>
+        Ok(ApiResponse.Ok(await servicio.IndicadoresAsync(UsuarioId, Sesion.RolId, new(sucursalId, todas))));
+
+    /// <summary>periodo: DIA (30 días), SEMANA (12, de lunes a domingo) o MES (12). Atenciones y pacientes nuevos.</summary>
+    [HttpGet("graficas/pacientes")]
+    [PermisoEnAlguna(Acciones.Ver, "PAC-01", "CLI-05")]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> GraficaPacientes([FromQuery] int? sucursalId, [FromQuery] bool todas,
+        [FromQuery] string? periodo = "DIA") =>
+        Ok(ApiResponse.Ok(await servicio.GraficaPacientesAsync(UsuarioId, new(sucursalId, todas), periodo)));
+
+    /// <summary>Ingresos sin ISV ni anulados por período, como REP-01.</summary>
+    [HttpGet("graficas/ingresos")]
+    [Permiso("REP-01", Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> GraficaIngresos([FromQuery] int? sucursalId, [FromQuery] bool todas,
+        [FromQuery] string? periodo = "DIA") =>
+        Ok(ApiResponse.Ok(await servicio.GraficaIngresosAsync(UsuarioId, new(sucursalId, todas), periodo, false)));
+
+    /// <summary>Ingresos, gastos (manuales y compras) y utilidad por período, como REP-03.</summary>
+    [HttpGet("graficas/utilidad")]
+    [Permiso("REP-03", Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> GraficaUtilidad([FromQuery] int? sucursalId, [FromQuery] bool todas,
+        [FromQuery] string? periodo = "DIA") =>
+        Ok(ApiResponse.Ok(await servicio.GraficaIngresosAsync(UsuarioId, new(sucursalId, todas), periodo, true)));
 }

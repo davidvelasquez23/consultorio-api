@@ -1989,7 +1989,7 @@ El usuario aprobó la división en partes A a E (`plan.md`). La parte A (planes,
 ### Decisiones del usuario
 
 1. Los 6 artículos que corrigió `annyg` (DICLO75, DEXA4, GASA, VENDA4, JER3 y GUANTE) se conservan.
-2. `dvelasquez`: **sin definir** (la respuesta llegó con las dos opciones: reactivarle PRI o desactivarlo).
+2. `dvelasquez`: es de prueba; se desactiva (hecho el 2026-12-12).
 3. El médico 106 se borra en el reseteo.
 4. Se conserva el costo promedio de los artículos.
 5. Base de pruebas: `consultorio_pruebas` en la misma instancia de Render, cuando la base esté en plan de pago. Hasta entonces no se corren pruebas con base.
@@ -2035,4 +2035,73 @@ El usuario aprobó la división en partes A a E (`plan.md`). La parte A (planes,
 3. **El ingreso con V053** no se ha probado con un usuario real: basta entrar una vez a la aplicación.
 4. **PostgreSQL registra los parámetros** de las consultas de más de 2 s; solo lo puede cambiar soporte de Render (`produccion.md` §6).
 
-**Pendiente de autorización:** quitar las 12 firmas obsoletas y borrar las carpetas de compilación.
+### Después de publicar (2026-12-12)
+
+- La parte B está publicada. Comprobado en Render: `/health` responde 200 y CORS acepta el sitio y ya no `localhost`.
+- **V055** (`60e68f69…`, commit `8ca648d`): quita las 12 firmas obsoletas, sin `CASCADE` y con autorización. Aplicada y verificada: versión 55 y una sola firma en cada una de las 11 funciones, con `EXECUTE` para `consultorio_api`.
+- **Funciones probadas con el MCP en un bloque revertido** (no quedó ningún dato): registro del ingreso con su bitácora y su IP, sesión, cita, atención, adjunto, historial, CAI (crear, corregir y listar), tipos de documento y dashboard.
+- **Carpetas `backend/obj` y `obj` borradas** por ruta exacta, con autorización. Solo tenían artefactos de compilación.
+- Pruebas: backend compila sin advertencias, 132 en verde, 0 fallos y 464 omitidas (sin base de pruebas); MCP 14 de 14.
+- **Sigue sin comprobarse el ingreso real en Render:** la bitácora no tiene ningún `LOGIN` posterior a V053 (el último es de las 14:33, desde `::1`). Hay que cerrar sesión y volver a entrar; ahí se ve también si la IP ya es la pública.
+- **`dvelasquez` desactivado** (es de prueba, decisión del usuario) con `seg.fn_usuario_cambiar_estado`, por el MCP. En la bitácora queda SEG-02 `DESACTIVAR` sin autor, porque no se hizo desde la aplicación.
+
+---
+
+## Mejora del dashboard · 2026-12-12 · Indicadores y gráficas (DSH-01 e Inicio)
+
+Pedida por el usuario antes de seguir con la Fase 10. Las reglas quedaron en `especificacion.md` §4.9.
+
+### Base de datos
+
+- **V056** (`0f9d0fd8…`, commit `a0cad86`), aplicada directamente en `clinica_kw1m` con autorización del usuario, porque `consultorio_pruebas` aún no existe. La consulta de REP-03 pasa a ser por día (`rep.fn_utilidad_dias`); `rep.fn_utilidad_filas` la suma por mes. Detalle en `database.md`.
+- **Comprobado con el MCP:**
+  - **Antes y después, con los datos reales:** REP-03 (cada sucursal y todas) y la foto de los 36 meses de 2024 a 2026 dan exactamente lo mismo.
+  - **Ensayo revertido** con 400 documentos y 300 egresos: versión vieja contra nueva, 27 comparaciones sin diferencias; 195 puntos de las series contra REP-01 y REP-03 sin diferencias. Los documentos del ensayo eran recibos: no hay un CAI con que crear facturas.
+  - **Corte por hora**, también revertido: ayer después de la hora no cuenta; los gastos de ayer van completos.
+  - Aún no hay ningún mes cerrado, así que no había fotos guardadas que comparar: se comparó la función que las genera.
+
+### Backend y frontend
+
+- `api/dsh/opciones`, `indicadores` y `graficas/{pacientes, ingresos, utilidad}`, cada uno con su permiso. El bloque de ingresos se quitó de `GET api/dsh`.
+- `Tablero` (en Inicio y DSH-01) = `Panel` (indicadores y gráficas) + `Bloques`. **Recharts 3.11.3** como dependencia local, en su propio chunk (127 kB comprimido), que solo se descarga al ver las gráficas.
+- Colores nuevos en `tema.css`: `--color-grafica-principal` (el primario del consultorio), `--color-grafica-gastos` y `--color-grafica-linea`, elegidos para distinguirse también con daltonismo.
+- Revisado con capturas y una API simulada en 1200, 1366 y 2560 px.
+
+### Pruebas
+
+- **Backend: 609 en total, 136 en verde, 0 fallos y 473 omitidas** (sin base de pruebas). **`DashboardGraficasBaseTests` y la prueba HTTP nueva quedan sin ejecutar** hasta que exista `consultorio_pruebas`.
+- Frontend: lint, 228 de 228 y build en verde.
+
+### Para la revisión
+
+1. **Utilidad de hoy:** mezcla los ingresos hasta la hora con los gastos de ayer completo. La nota lo dice en la tarjeta.
+2. **Orden de publicación:** primero el backend. La base ya está lista y la versión publicada sigue funcionando con ella.
+3. Falta verlo con un usuario real en Render.
+
+---
+
+## Fase 10, parte C · 2026-12-12 · Preparación del ensayo (sin aplicar)
+
+- **Sin cambios en permisos, datos ni Render.** Solo lectura con el MCP y documentación: `ensayo.md` (matriz y guion) y `produccion.md` §1 (rotación).
+- **Orden de la rotación corregido:** primero la API pasa a `consultorio_api` y después se rota la credencial principal. La actual administra ese rol; con la nueva hay que comprobarlo antes de borrar la anterior.
+- **`/health` no consulta la base ni R2:** una variable mal escrita pasa la comprobación de Render. Cada credencial se prueba antes de ponerla.
+- **En el recorrido solo se usan artículos que el reseteo borra** (ACET500, IBU400, VITC): una compra de prueba cambiaría el costo promedio de los que se conservan.
+- **Cierre de mes:** hoy no hay ningún mes que se pueda cerrar; el guion registra un gasto de prueba en noviembre para poder cerrarlo y reabrirlo.
+
+### Permisos y `/health` (2026-12-12, con el OK del usuario)
+
+- **Decisiones del usuario:** hoy no hay recepción (en el futuro habrá y cobrará); `annyg` es la única usuaria y hace todo; el usuario administra; `dvelasquez` sigue desactivado; guion y orden de la rotación aprobados. El establecimiento SAR real lo dará cuando tenga el CAI, antes de la parte E.
+- **Matriz aplicada** con el MCP en una transacción, con `seg.fn_rol_crear`, `fn_permisos_guardar` y `fn_usuario_editar`: rol nuevo **Médico responsable** (74 permisos, asignado a `annyg`, que deja de ser Administrador), Médico 27, Recepción 17 y Cajero 12. Verificada; tabla en `ensayo.md` §1. Son datos, no una migración.
+- **`/health`** (`Infrastructure/Salud.cs`) responde 503 hasta que la base y R2 contestan bien una vez. Después no vuelve a consultarlos, para que una falla pasajera de R2 no saque de servicio al sistema. Comprobado en local con la base y el R2 reales: 200.
+- **Pruebas:** 620 en total, 147 en verde, 0 fallos y 473 omitidas (sin base de pruebas).
+
+### Cambio posterior (2026-12-12, decisión del usuario)
+
+- **`annyg` vuelve a ser Administrador** y queda ligada a la médico Anny Nuñez (2896, colegiación 8335), con `seg.fn_usuario_editar` y `seg.fn_usuario_medico_ligar` por el MCP. Sus atenciones quedan siempre a su nombre y puede emitir constancias e incapacidades.
+- `admin` se conserva como segundo administrador. **Médico responsable** queda sin usuarios, por si se necesita.
+- Guion ajustado: `annyg` hace casi todo; lo que un puesto no puede se prueba con un solo usuario temporal (`ensayo`), sin médico ligado.
+
+### Pendiente
+
+1. Publicar lo pendiente (incluye el `/health` nuevo) **antes** de la rotación.
+2. Firma y sello de los médicos, y establecimiento SAR real de PRI.

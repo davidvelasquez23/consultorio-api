@@ -6,14 +6,18 @@ using Consultorio.Api.Repositories;
 namespace Consultorio.Api.Services;
 
 /// <summary>
-/// DSH-01 (Fase 8B): bloques de la sucursal de la sesión, cada uno según su permiso (decisión del usuario):
-/// ingresos con REP-01 · VER, citas del día con PAC-02 · VER, existencias bajo mínimo con INV-05 · VER y CAI con
+/// DSH-01 (Fase 8B): bloques de la sucursal de la sesión, cada uno según su permiso (decisión del usuario): citas del día con PAC-02 · VER, existencias bajo mínimo con INV-05 · VER y CAI con
 /// FAC-01 · VER o CFG-02 · VER. Los bloques sin permiso llegan en null. El estado del CAI se calcula con
 /// <see cref="EstadoCai"/>, la misma regla de CFG-02 y FAC-01.
+/// Los indicadores (pacientes con PAC-01 o CLI-05, ingresos con REP-01, gastos y utilidad con REP-03) y las gráficas
+/// llevan el filtro de sucursal de los reportes; el permiso de cada gráfica lo exige su endpoint.
 /// </summary>
 public interface IDashboardService
 {
     Task<JsonElement> ObtenerAsync(int usuarioId, int rolId, bool soloMisCitas);
+    Task<JsonElement> IndicadoresAsync(int usuarioId, int rolId, FiltroSucursal f);
+    Task<JsonElement> GraficaPacientesAsync(int usuarioId, FiltroSucursal f, string? periodo);
+    Task<JsonElement> GraficaIngresosAsync(int usuarioId, FiltroSucursal f, string? periodo, bool gastos);
 }
 
 public sealed class DashboardService(IReportesRepository repositorio, IPermisoService permisos) : IDashboardService
@@ -24,7 +28,6 @@ public sealed class DashboardService(IReportesRepository repositorio, IPermisoSe
     public async Task<JsonElement> ObtenerAsync(int usuarioId, int rolId, bool soloMisCitas)
     {
         var bloques = new BloquesDashboard(
-            Ingresos: await permisos.TieneAsync(rolId, "REP-01", Acciones.Ver),
             Citas: await permisos.TieneAsync(rolId, "PAC-02", Acciones.Ver),
             Existencias: await permisos.TieneAsync(rolId, "INV-05", Acciones.Ver),
             Cai: await permisos.TieneAsync(rolId, "FAC-01", Acciones.Ver) || await permisos.TieneAsync(rolId, "CFG-02", Acciones.Ver));
@@ -33,7 +36,36 @@ public sealed class DashboardService(IReportesRepository repositorio, IPermisoSe
             LimiteExistencias))!.AsObject();
         json["cai"] = Cai(json["cai"], DateOnly.Parse(json["hoy"]!.GetValue<string>()));
 
-        using var doc = JsonDocument.Parse(json.ToJsonString());
+        return Json(json.ToJsonString());
+    }
+
+    public async Task<JsonElement> IndicadoresAsync(int usuarioId, int rolId, FiltroSucursal f)
+    {
+        var indicadores = new IndicadoresDashboard(
+            Pacientes: await permisos.TieneAsync(rolId, "PAC-01", Acciones.Ver) || await permisos.TieneAsync(rolId, "CLI-05", Acciones.Ver),
+            Ingresos: await permisos.TieneAsync(rolId, "REP-01", Acciones.Ver),
+            Utilidad: await permisos.TieneAsync(rolId, "REP-03", Acciones.Ver));
+        var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
+        return Json(await repositorio.IndicadoresAsync(sucursal, indicadores));
+    }
+
+    public async Task<JsonElement> GraficaPacientesAsync(int usuarioId, FiltroSucursal f, string? periodo)
+    {
+        var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
+        return Json(await repositorio.GraficaPacientesAsync(sucursal, Codigo(periodo)));
+    }
+
+    public async Task<JsonElement> GraficaIngresosAsync(int usuarioId, FiltroSucursal f, string? periodo, bool gastos)
+    {
+        var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
+        return Json(await repositorio.GraficaIngresosAsync(sucursal, Codigo(periodo), gastos));
+    }
+
+    private static string? Codigo(string? texto) => texto?.Trim().ToUpperInvariant();
+
+    private static JsonElement Json(string texto)
+    {
+        using var doc = JsonDocument.Parse(texto);
         return doc.RootElement.Clone();
     }
 

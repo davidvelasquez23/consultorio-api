@@ -89,7 +89,7 @@ existió una versión en SQL Server en este repo.
 ### Dónde corren las pruebas (Fase 10)
 
 - **Nunca contra `clinica_kw1m`.** Las pruebas leen solo `ConnectionStrings:Pruebas` y se omiten si falta, si apunta a `clinica_kw1m` o si la base no termina en `_pruebas` (`CandadoPruebas`).
-- La base `consultorio_pruebas` va en la misma instancia de Render: con la clínica operando, se corren fuera del horario de atención.
+- La base `consultorio_pruebas` va en la misma instancia de Render que producción: **las corridas completas de pruebas van siempre fuera del horario de atención.**
 - Una migración se aplica y se prueba primero en `consultorio_pruebas` (cuando exista) y después en `clinica_kw1m`. Si crea una tabla o una escritura nueva, lleva su `GRANT` a `consultorio_api`.
 
 ### Conexión de la API y de las pruebas (excepción acotada a la regla fija)
