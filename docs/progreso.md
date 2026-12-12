@@ -1989,7 +1989,7 @@ El usuario aprobó la división en partes A a E (`plan.md`). La parte A (planes,
 ### Decisiones del usuario
 
 1. Los 6 artículos que corrigió `annyg` (DICLO75, DEXA4, GASA, VENDA4, JER3 y GUANTE) se conservan.
-2. `dvelasquez`: **sin definir** (la respuesta llegó con las dos opciones: reactivarle PRI o desactivarlo).
+2. `dvelasquez`: es de prueba; se desactiva (hecho el 2026-12-12).
 3. El médico 106 se borra en el reseteo.
 4. Se conserva el costo promedio de los artículos.
 5. Base de pruebas: `consultorio_pruebas` en la misma instancia de Render, cuando la base esté en plan de pago. Hasta entonces no se corren pruebas con base.
@@ -2043,4 +2043,4 @@ El usuario aprobó la división en partes A a E (`plan.md`). La parte A (planes,
 - **Carpetas `backend/obj` y `obj` borradas** por ruta exacta, con autorización. Solo tenían artefactos de compilación.
 - Pruebas: backend compila sin advertencias, 132 en verde, 0 fallos y 464 omitidas (sin base de pruebas); MCP 14 de 14.
 - **Sigue sin comprobarse el ingreso real en Render:** la bitácora no tiene ningún `LOGIN` posterior a V053 (el último es de las 14:33, desde `::1`). Hay que cerrar sesión y volver a entrar; ahí se ve también si la IP ya es la pública.
-- **Sin decidir:** `dvelasquez` (reactivarle PRI o desactivarlo).
+- **`dvelasquez` desactivado** (es de prueba, decisión del usuario) con `seg.fn_usuario_cambiar_estado`, por el MCP. En la bitácora queda SEG-02 `DESACTIVAR` sin autor, porque no se hizo desde la aplicación.

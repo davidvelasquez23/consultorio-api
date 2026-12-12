@@ -554,7 +554,7 @@ El recorrido de punta a punta va **antes** del reseteo: después rige "nada se b
 
 **Se reinicia a 1:** correlativo de recibos, recetas, constancias, ajustes, y los id de las tablas que quedan vacías (compras y consumos se numeran con su id). Los id de lo que se conserva no se tocan.
 
-**Pendiente del usuario:** `dvelasquez` solo tiene activa la sucursal SEC. Hay que reactivarle PRI o desactivarlo **antes** del reseteo; si no, quedaría sin sucursal.
+**`dvelasquez`:** es de prueba y quedó **desactivado** el 2026-12-12 (decisión del usuario). Se conserva inactivo, sin sucursal, porque SEC se borra.
 
 **Orden**
 
