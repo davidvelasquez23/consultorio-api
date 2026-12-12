@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 5B (migraciones V001 a V033).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9A (migraciones V001 a V043).
 
 ## 1. Esquemas
 
@@ -239,6 +239,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 40 | `V040__rep_ingresos_contador.sql` | 8A | `9e892ad7…` |
 | 41 | `V041__rep_inventario_dashboard.sql` | 8B | `7d5ec311…` |
 | 42 | `V042__inv_alerta_agotado_con_movimientos.sql` | 8B (revisión) | `8b1c39a7…` |
+| 43 | `V043__cli_notas_constancias.sql` | 9A | `9439d84d…` |
 
 ### `public`
 
@@ -405,15 +406,30 @@ No aplica el bloqueo por mes cerrado (F4B-10). Nada se borra: los antecedentes s
 | `cli.adjunto` (V023) | Solo metadatos (F4B-11): `paciente_id`, `atencion_id` opcional, `nombre_archivo(255)`, `tipo_mime` PDF/JPEG/PNG, `tamano_bytes` 1–10 485 760, `clave` única en el almacén, `descripcion(300)`, `estado` `VIGENTE` \| `ANULADO` con motivo |
 | `cli.fn_adjunto_crear(...)`, `_anular`, `_listar` (sin la clave), `_descargar(p_id, ...)` | 51301, 51431 atención de otro paciente, 51432 tipo o nombre, 51433 tamaño; anular 51430, 51434, 51435. Descargar devuelve la clave y **registra cada descarga** (F4B-9); un anulado también se descarga |
 | `cli.fn_adjunto_abrir(p_id, p_accion, ...)` (V027) | `p_accion` `DESCARGAR` \| `VER`: registra la acción en la bitácora (CLI-04) y devuelve clave, nombre, tipo y tamaño. `fn_adjunto_descargar` la llama con `DESCARGAR` |
-| `cli.fn_historial_eliminar(p_paciente_id, p_motivo, p_nombre, ...)` (V027) | **Borrado real** (CLI-05 · `ELIMINAR`). 51301, 51441 motivo obligatorio (≤ 500), 51442 el nombre no coincide (`cfg.fn_texto_clave` de nombres + apellidos). Bloquea el paciente y sus atenciones `FOR UPDATE`; borra líneas de receta, recetas, adjuntos, atenciones y antecedentes; registra `{motivo, borrados:{antecedentes, atenciones, recetas, lineasReceta, adjuntos}}` sin contenido; devuelve los conteos y las `claves` de los archivos, que la API borra del almacén después de confirmar. No toca paciente, citas (la atendida queda sin atención ligada) ni nada fiscal o de inventario |
-| `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite)` (V024) | Eventos `ATENCION` y `RECETA` del rango, más reciente primero, con `total_filas`. Las fases 6, 7 y 9 agregan facturas, pagos, insumos, notas y constancias |
-| `cli.fn_encabezado_impresion()`, `fn_paciente_impresion` (sin RTN), `fn_medico_impresion(id, p_firma)`, `fn_alergias`, `fn_atencion_impresion` | Piezas de las impresiones. Encabezado: nombre, dirección, teléfonos, correo, **logo del login** y colores (F4B-6). `fn_atencion_impresion` trae `notas: []`, lista para la Fase 9 (F4B-12) |
+| `cli.fn_historial_eliminar(p_paciente_id, p_motivo, p_nombre, ...)` (V027) | **Borrado real** (CLI-05 · `ELIMINAR`). 51301, 51441 motivo obligatorio (≤ 500), 51442 el nombre no coincide (`cfg.fn_texto_clave` de nombres + apellidos). Bloquea el paciente y sus atenciones `FOR UPDATE`; borra líneas de receta, recetas, adjuntos, atenciones y antecedentes (desde V043 también notas aclaratorias y constancias); registra `{motivo, borrados:{antecedentes, atenciones, recetas, lineasReceta, adjuntos, notas, constancias}}` sin contenido; devuelve los conteos y las `claves` de los archivos, que la API borra del almacén después de confirmar. No toca paciente, citas (la atendida queda sin atención ligada) ni nada fiscal o de inventario |
+| `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite)` (V024) | Eventos `ATENCION` y `RECETA` del rango, más reciente primero, con `total_filas`. Las fases 6, 7 y 9 agregan facturas, pagos, insumos, notas y constancias (V043: `NOTA`, con la atención como referencia, y `CONSTANCIA`) |
+| `cli.fn_encabezado_impresion()`, `fn_paciente_impresion` (sin RTN), `fn_medico_impresion(id, p_firma)`, `fn_alergias`, `fn_atencion_impresion` | Piezas de las impresiones. Encabezado: nombre, dirección, teléfonos, correo, **logo del login** y colores (F4B-6). `fn_atencion_impresion` trae `notas` (desde V043: `{fecha, texto, autor}` por fecha) |
 | `cli.fn_receta_imprimir(p_id, ...)` | IMP-01: 51424, 51428 (anulada no se imprime). Médico con firma (F4B-7) |
 | `cli.fn_atencion_imprimir(p_id, ...)` | IMP-02: paciente, alergias vigentes, atención, `medico` **con firma** (V026), y desde V027 `recetas` (todas por número: `{numero, estado, motivoAnulacion, lineas}`, líneas solo de las vigentes) y `adjuntos` (solo vigentes: `{nombreArchivo, tipoMime, fecha}`). "Solo la nota" es del frontend |
-| `cli.fn_expediente_imprimir(p_paciente_id, p_desde, p_hasta, ...)` | IMP-03: 51301, 51440 (rango inválido). Antecedentes, atenciones del rango con sus recetas, y adjuntos. Sin montos |
+| `cli.fn_expediente_imprimir(p_paciente_id, p_desde, p_hasta, ...)` | IMP-03: 51301, 51440 (rango inválido). Antecedentes, atenciones del rango con sus recetas y notas, y adjuntos; desde V043 también `constancias` del rango (una línea cada una, las anuladas con su motivo). Sin montos |
 | `seg.pantalla` | V025 habilita CLI-01 a CLI-05 |
 
 Almacén de adjuntos: `IAlmacenArchivos` en la API. `Almacenes.Crear` elige al arrancar: **Cloudflare R2** (`AlmacenR2`, bucket privado, API S3 con `AWSSDK.S3`) si están las cuatro variables `Almacen__R2__CuentaId`, `Almacen__R2__Bucket`, `Almacen__R2__AccessKeyId` y `Almacen__R2__SecretAccessKey`; si no hay ninguna, la carpeta local (`AlmacenLocal`, `Almacen:Ruta`, por omisión `almacen/`, ignorada por Git); si faltan algunas o la cuenta no es válida, la API no arranca y el mensaje nombra las variables, nunca sus valores. En R2 una clave nunca se sobrescribe (`If-None-Match: *`), no hay enlaces públicos ni prefirmados y el log solo muestra el bucket. Claves `adjuntos/yyyy/MM/<guid>.<pdf|jpg|png>`, generadas y validadas por la API. La API reconoce el tipo por el contenido (no por el nombre), guarda el archivo antes de registrarlo y lo descarta si el registro falla.
+
+#### Fase 9A: notas aclaratorias, constancias e incapacidades (V043)
+
+Sin bloqueo por mes cerrado (F4B-10). Bitácora sin texto clínico: notas `CLI-02 · CREAR` con `{atencionId, medicoId}`; constancias `CLI-02 · CREAR`, `ANULAR` e `IMPRIMIR` con `{numero, tipo, atencionId, medicoId, estado, motivoAnulacion}`. Las plantillas de constancia viven en el frontend: la base guarda solo el texto final.
+
+| Objeto | Descripción |
+|---|---|
+| `cli.nota_aclaratoria` | `atencion_id`, `texto(2000)`, `medico_id` del autor si está ligado (si no, `NULL`), `fecha`, `usuario_creacion_id`. Trigger `tg_nota_aclaratoria_proteger`: no se edita ni se borra (51453), salvo dentro de `fn_historial_eliminar` |
+| `cli.constancia` | `numero` por `cli.constancia_numero_seq` (**una sola serie** para constancias e incapacidades), `tipo` `CONSTANCIA` \| `INCAPACIDAD`, `atencion_id`, `paciente_id`, `medico_id` (el emisor), `sucursal_id` (la de la sesión), `fecha`, `texto(2000)`, `dias_reposo` 1–90, `fecha_inicio`, `fecha_fin` (= inicio + días − 1), `estado` `VIGENTE` \| `ANULADA` con motivo, fecha y usuario. `ck_constancia_contenido`: la constancia lleva texto y no lleva días; la incapacidad lleva días y fechas. Trigger `tg_constancia_proteger`: solo `VIGENTE` → `ANULADA` (51467) |
+| `cli.fn_atencion_acciones(p_atencion_id, p_usuario_id)` | Qué puede hacer el usuario sobre la atención: `puede_nota` (no es de hoy y es su médico o administrador), `puede_constancia` (médico ligado y activo), `puede_incapacidad` (además es el médico de la atención y la atención es de los últimos 7 días), `inicio_minimo` y `inicio_maximo` de la incapacidad |
+| `cli.fn_nota_listar(p_atencion_id, p_id default null)`, `cli.fn_nota_crear(p_atencion_id, p_texto, ...)` | Crear: 51410, 51450 (atención de hoy: se edita), 51451 `NO_AUTORIZADO` (ni su médico ni administrador), 51452 texto. No exige médico activo. La lista trae `autor` |
+| `cli.fn_constancia_listar(p_paciente_id, p_atencion_id, p_limite, p_id, p_usuario_id)` | Más reciente primero, con `puede_anular` (emisor o administrador, y vigente) y `total_filas` |
+| `cli.fn_constancia_crear(p_sucursal_id, p_atencion_id, p_tipo, p_texto, p_dias_reposo, p_fecha_inicio, ...)` | 51139 sucursal, 51410, 51455 `NO_AUTORIZADO` sin médico ligado y activo (`FOR SHARE` del médico), 51457 tipo, 51458 texto. Incapacidad: 51456 `NO_AUTORIZADO` (otro médico), 51459 atención de hace más de 7 días, 51460 días, 51461 inicio fuera de [fecha de la atención, + 7 días] (por omisión, la fecha de la atención). La constancia común no tiene límite de fecha |
+| `cli.fn_constancia_anular(p_id, p_motivo, ...)` | `FOR UPDATE`; 51462, 51465 `NO_AUTORIZADO` (ni el emisor ni el administrador), 51463 ya anulada, 51464 motivo (≤ 500) |
+| `cli.fn_constancia_imprimir(p_id, ...)` | IMP-04: 51462, 51466 (anulada no se imprime). Encabezado, paciente, constancia y médico con firma y sello |
 
 ### Sucursales (Fase 4C: V028 a V031)
 
@@ -855,8 +871,25 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51434 | — (422) | El adjunto ya está anulado. | `cli.fn_adjunto_anular` |
 | 51435 | — (422) | El motivo de la anulación es obligatorio. | `cli.fn_adjunto_anular` |
 | 51440 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `cli.fn_expediente_imprimir` |
-| 51441 | — (422) | El motivo es obligatorio (máximo 500 caracteres). | `cli.fn_historial_eliminar` |
-| 51442 | — (422) | El nombre escrito no coincide con el del paciente. | `cli.fn_historial_eliminar` |
+| 51441 | — (422) | El motivo de la eliminación es obligatorio (hasta 500 caracteres). | `cli.fn_historial_eliminar` |
+| 51442 | — (422) | Para confirmar, escriba el nombre completo del paciente tal como aparece en el expediente. | `cli.fn_historial_eliminar` |
+| 51450 | — (422) | La nota aclaratoria es para atenciones de días anteriores; la de hoy se edita directamente. | `cli.fn_nota_crear` |
+| 51451 | `NO_AUTORIZADO` (403) | Solo el médico que hizo la atención o el administrador pueden agregar notas aclaratorias. | `cli.fn_nota_crear` |
+| 51452 | — (422) | Escriba la nota aclaratoria (hasta 2000 caracteres). | `cli.fn_nota_crear` |
+| 51453 | — (422) | La nota aclaratoria no se edita ni se borra; si hace falta, agregue otra nota. | `cli.fn_nota_aclaratoria_proteger` (trigger) |
+| 51455 | `NO_AUTORIZADO` (403) | Solo un médico ligado a su usuario y activo emite constancias e incapacidades. | `cli.fn_constancia_crear` |
+| 51456 | `NO_AUTORIZADO` (403) | La incapacidad la emite solo el médico que hizo la atención. | `cli.fn_constancia_crear` |
+| 51457 | — (422) | El tipo debe ser constancia o incapacidad. | `cli.fn_constancia_crear` |
+| 51458 | — (422) | Escriba el texto de la constancia. / El texto no puede tener más de 2000 caracteres. | `cli.fn_constancia_crear` |
+| 51459 | — (422) | La incapacidad se emite solo para atenciones de los últimos 7 días. | `cli.fn_constancia_crear` |
+| 51460 | — (422) | Los días de reposo deben ser de 1 a 90. | `cli.fn_constancia_crear` |
+| 51461 | — (422) | La fecha de inicio va desde la fecha de la atención hasta 7 días después (dd/mm/aaaa a dd/mm/aaaa). | `cli.fn_constancia_crear` |
+| 51462 | `NO_ENCONTRADO` (404) | La constancia no existe. | `cli.fn_constancia_anular`, `cli.fn_constancia_imprimir` |
+| 51463 | — (422) | La constancia ya está anulada. | `cli.fn_constancia_anular` |
+| 51464 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `cli.fn_constancia_anular` |
+| 51465 | `NO_AUTORIZADO` (403) | Solo quien emitió la constancia o el administrador pueden anularla. | `cli.fn_constancia_anular` |
+| 51466 | — (422) | La constancia está anulada: no se imprime. | `cli.fn_constancia_imprimir` |
+| 51467 | — (422) | La constancia no se edita ni se borra; si tiene un error, anúlela y emita otra. | `cli.fn_constancia_proteger` (trigger) |
 | 51501 | — (422) | Los movimientos y los ajustes de inventario no se modifican ni se borran. | `inv.fn_inmutable_proteger` (triggers de `inv.movimiento`, `inv.ajuste`, `inv.ajuste_linea`) |
 | 51502 | — (422) | Elija el motivo del ajuste. | `inv.fn_ajuste_registrar` |
 | 51503 | — (422) | La observación admite hasta 500 caracteres. | `inv.fn_ajuste_registrar` |

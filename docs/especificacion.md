@@ -404,11 +404,26 @@ paciente, y queda dentro del horario de la agenda.
 Reglas: - La atención se edita solo el mismo día. Si el usuario está
 ligado a un médico, ese médico queda fijo. - **Notas aclaratorias:** -
 solo para atenciones de días anteriores, con CLI-02 · `EDITAR`; - las
-crean los médicos ligados y el administrador; - no se editan ni se
-anulan. - **Constancias e incapacidades:** - las emite solo un médico
+crean el médico de la atención y el administrador (decisión de la Fase
+9A); - no se editan ni se anulan. - **Constancias e incapacidades:** - las emite solo un médico
 ligado y activo, a su nombre; - la incapacidad solo para atenciones de
 los últimos 7 días, con 1 a 90 días de reposo; - se anulan con motivo,
-por el emisor o el administrador; - una anulada no se imprime. - Las
+por el emisor o el administrador; - una anulada no se imprime. -
+Decisiones de la Fase 9A: - la incapacidad la emite solo el médico que
+hizo la atención; la constancia común, cualquier médico ligado y
+activo, a su nombre, sin límite de fecha; - permisos CLI-02 · `CREAR`
+(emitir), `ANULAR` e `IMPRIMIR`; - la constancia lleva texto libre
+obligatorio; al crearla se elige una plantilla del frontend ("Asistencia
+a consulta" con paciente, identidad, fecha y hora de la atención,
+"Buena salud", "Para centro educativo" o "En blanco"), editable antes de
+guardar; la base guarda solo el texto final; - la incapacidad lleva días
+de reposo, fecha de inicio y texto opcional; el diagnóstico no se copia
+solo: el botón "Copiar diagnóstico" lo pega en el texto si el médico lo
+pulsa; - la fecha de inicio es por omisión la de la atención, no antes
+de ella ni más de 7 días después; fin = inicio + días − 1; - una sola
+serie de números para constancias e incapacidades; - IMP-03 incluye las
+notas bajo cada atención y las constancias, una línea cada una, las
+anuladas con su motivo. - Las
 impresiones clínicas quedan en la bitácora y no muestran montos. - En
 IMP-02 e IMP-03, una receta anulada es una sola línea ("Receta n.º X
 anulada: motivo"); en IMP-02 los adjuntos anulados no se listan. - Los
