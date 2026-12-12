@@ -140,6 +140,95 @@ public sealed class AtencionesService(IClinicaRepository repositorio, IPacientes
     };
 }
 
+// ---------- CLI-02 Notas aclaratorias, constancias e incapacidades (Fase 9A) ----------
+
+public interface INotasConstanciasService
+{
+    Task<AtencionAccionesDto> AccionesAsync(int atencionId, int usuarioId);
+    Task<IReadOnlyList<NotaAclaratoriaDto>> ListarNotasAsync(int atencionId);
+    Task<NotaAclaratoriaDto> CrearNotaAsync(NotaAclaratoriaCrearRequest r, int usuarioAccionId, string? ip);
+    Task<ListadoConTope<ConstanciaDto>> ListarConstanciasAsync(int? pacienteId, int? atencionId, int usuarioId);
+    Task<ConstanciaDto> ObtenerConstanciaAsync(int id, int usuarioId);
+    Task<ConstanciaDto> CrearConstanciaAsync(ConstanciaCrearRequest r, int usuarioAccionId, string? ip);
+    Task<ConstanciaDto> AnularConstanciaAsync(int id, string motivo, int usuarioAccionId, string? ip);
+    Task<JsonElement> ImprimirConstanciaAsync(int id, int usuarioAccionId, string? ip);
+}
+
+/// <summary>
+/// Quién puede crear o anular, los plazos y la bitácora están en la base (cli.fn_nota_*, cli.fn_constancia_*);
+/// aquí se arman los listados y se devuelve lo guardado.
+/// </summary>
+public sealed class NotasConstanciasService(IClinicaRepository repositorio) : INotasConstanciasService
+{
+    public async Task<AtencionAccionesDto> AccionesAsync(int atencionId, int usuarioId)
+    {
+        var f = await repositorio.AccionesAtencionAsync(atencionId, usuarioId)
+            ?? throw new ReglaNegocioException("La atención no existe.", StatusCodes.Status404NotFound);
+        return new AtencionAccionesDto
+        {
+            AtencionId = f.AtencionId,
+            PuedeNota = f.PuedeNota,
+            PuedeConstancia = f.PuedeConstancia,
+            PuedeIncapacidad = f.PuedeIncapacidad,
+            InicioMinimo = DateOnly.FromDateTime(f.InicioMinimo),
+            InicioMaximo = DateOnly.FromDateTime(f.InicioMaximo)
+        };
+    }
+
+    public Task<IReadOnlyList<NotaAclaratoriaDto>> ListarNotasAsync(int atencionId) => repositorio.ListarNotasAsync(atencionId);
+
+    public async Task<NotaAclaratoriaDto> CrearNotaAsync(NotaAclaratoriaCrearRequest r, int usuarioAccionId, string? ip)
+    {
+        var id = await repositorio.CrearNotaAsync(r, usuarioAccionId, ip);
+        return Catalogo.Uno(await repositorio.ListarNotasAsync(null, id), "La nota no existe.");
+    }
+
+    public async Task<ListadoConTope<ConstanciaDto>> ListarConstanciasAsync(int? pacienteId, int? atencionId, int usuarioId)
+    {
+        if (pacienteId is null && atencionId is null)
+            throw new ReglaNegocioException("Indique el paciente o la atención.", StatusCodes.Status400BadRequest);
+        const int limite = ListadoConTope<object>.LimitePorDefecto;
+        return ListadoConTope<ConstanciaDto>.Crear(
+            await repositorio.ListarConstanciasAsync(pacienteId, atencionId, limite, usuarioId), f => f.TotalFilas, Mapear, limite);
+    }
+
+    public async Task<ConstanciaDto> ObtenerConstanciaAsync(int id, int usuarioId) =>
+        Mapear(Catalogo.Uno(await repositorio.ListarConstanciasAsync(null, null, 1, usuarioId, id), "La constancia no existe."));
+
+    public async Task<ConstanciaDto> CrearConstanciaAsync(ConstanciaCrearRequest r, int usuarioAccionId, string? ip) =>
+        await ObtenerConstanciaAsync(await repositorio.CrearConstanciaAsync(r, usuarioAccionId, ip), usuarioAccionId);
+
+    public async Task<ConstanciaDto> AnularConstanciaAsync(int id, string motivo, int usuarioAccionId, string? ip)
+    {
+        await repositorio.AnularConstanciaAsync(id, motivo, usuarioAccionId, ip);
+        return await ObtenerConstanciaAsync(id, usuarioAccionId);
+    }
+
+    public async Task<JsonElement> ImprimirConstanciaAsync(int id, int usuarioAccionId, string? ip) =>
+        Clinica.Documento(await repositorio.ImprimirConstanciaAsync(id, usuarioAccionId, ip));
+
+    private static ConstanciaDto Mapear(ConstanciaFila f) => new()
+    {
+        ConstanciaId = f.ConstanciaId,
+        Numero = f.Numero,
+        Tipo = f.Tipo,
+        AtencionId = f.AtencionId,
+        AtencionFecha = f.AtencionFecha,
+        PacienteId = f.PacienteId,
+        MedicoId = f.MedicoId,
+        MedicoNombre = f.MedicoNombre,
+        Fecha = f.Fecha,
+        Texto = f.Texto,
+        DiasReposo = f.DiasReposo,
+        FechaInicio = f.FechaInicio is { } i ? DateOnly.FromDateTime(i) : null,
+        FechaFin = f.FechaFin is { } fin ? DateOnly.FromDateTime(fin) : null,
+        Estado = f.Estado,
+        MotivoAnulacion = f.MotivoAnulacion,
+        FechaAnulacion = f.FechaAnulacion,
+        PuedeAnular = f.PuedeAnular
+    };
+}
+
 // ---------- CLI-03 Recetas ----------
 
 public interface IRecetasService
@@ -311,7 +400,8 @@ public interface IHistorialService
 public sealed class HistorialService(IClinicaRepository repositorio, RelojHonduras reloj, IAlmacenArchivos almacen, IPermisoService permisos,
     ILogger<HistorialService> logger) : IHistorialService
 {
-    private sealed record Eliminado(int Antecedentes, int Atenciones, int Recetas, int LineasReceta, int Adjuntos, string[] Claves);
+    private sealed record Eliminado(int Antecedentes, int Atenciones, int Recetas, int LineasReceta, int Notas, int Constancias,
+        int Adjuntos, string[] Claves);
 
     /// <summary>
     /// CLI-05 · ELIMINAR (excepción a "nada se borra"). La base borra todo en una transacción y la
@@ -338,6 +428,8 @@ public sealed class HistorialService(IClinicaRepository repositorio, RelojHondur
             Atenciones = e.Atenciones,
             Recetas = e.Recetas,
             LineasReceta = e.LineasReceta,
+            Notas = e.Notas,
+            Constancias = e.Constancias,
             Adjuntos = e.Adjuntos,
             ArchivosNoBorrados = noBorrados
         };

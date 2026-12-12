@@ -67,6 +67,7 @@ builder.Services.AddScoped<IPacientesService, PacientesService>();
 builder.Services.AddScoped<IAgendaService, AgendaService>();
 builder.Services.AddScoped<IAntecedentesService, AntecedentesService>();
 builder.Services.AddScoped<IAtencionesService, AtencionesService>();
+builder.Services.AddScoped<INotasConstanciasService, NotasConstanciasService>();
 builder.Services.AddScoped<IRecetasService, RecetasService>();
 builder.Services.AddScoped<IAdjuntosService, AdjuntosService>();
 builder.Services.AddScoped<IHistorialService, HistorialService>();

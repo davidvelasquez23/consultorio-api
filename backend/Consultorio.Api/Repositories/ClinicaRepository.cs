@@ -39,7 +39,16 @@ public interface IClinicaRepository
     /// <summary>CLI-05 · ELIMINAR: borra el historial clínico; JSON con los conteos y las claves de los archivos.</summary>
     Task<string> EliminarHistorialAsync(int pacienteId, string motivo, string nombreConfirmacion, int usuarioAccionId, string? ip);
 
+    // ---------- Notas aclaratorias, constancias e incapacidades (Fase 9A) ----------
+    Task<AtencionAccionesFila?> AccionesAtencionAsync(int atencionId, int usuarioId);
+    Task<IReadOnlyList<NotaAclaratoriaDto>> ListarNotasAsync(int? atencionId, int? id = null);
+    Task<int> CrearNotaAsync(NotaAclaratoriaCrearRequest r, int usuarioAccionId, string? ip);
+    Task<IReadOnlyList<ConstanciaFila>> ListarConstanciasAsync(int? pacienteId, int? atencionId, int limite, int usuarioId, int? id = null);
+    Task<int> CrearConstanciaAsync(ConstanciaCrearRequest r, int usuarioAccionId, string? ip);
+    Task AnularConstanciaAsync(int id, string motivo, int usuarioAccionId, string? ip);
+
     /// <summary>Datos de la impresión en JSON (la función registra la impresión en la bitácora).</summary>
+    Task<string> ImprimirConstanciaAsync(int id, int usuarioAccionId, string? ip);
     Task<string> ImprimirRecetaAsync(int id, int usuarioAccionId, string? ip);
     Task<string> ImprimirAtencionAsync(int id, int usuarioAccionId, string? ip);
     Task<string> ImprimirExpedienteAsync(int pacienteId, DateTime desde, DateTime hasta, int usuarioAccionId, string? ip);
@@ -167,7 +176,44 @@ public sealed class ClinicaRepository(IDb db, ISucursalSesion sesion) : IClinica
             "SELECT cli.fn_historial_eliminar(@pacienteId, @motivo, @nombreConfirmacion, @usuarioAccionId, @ip)::text",
             new { pacienteId, motivo, nombreConfirmacion, usuarioAccionId, ip }))!;
 
+    // ---------- Notas aclaratorias, constancias e incapacidades (Fase 9A) ----------
+
+    public Task<AtencionAccionesFila?> AccionesAtencionAsync(int atencionId, int usuarioId) =>
+        db.QueryFirstOrDefaultAsync<AtencionAccionesFila>("SELECT * FROM cli.fn_atencion_acciones(@atencionId, @usuarioId)",
+            new { atencionId, usuarioId });
+
+    public Task<IReadOnlyList<NotaAclaratoriaDto>> ListarNotasAsync(int? atencionId, int? id = null) =>
+        db.QueryAsync<NotaAclaratoriaDto>("SELECT * FROM cli.fn_nota_listar(@atencionId, @id)", new { atencionId, id });
+
+    public async Task<int> CrearNotaAsync(NotaAclaratoriaCrearRequest r, int usuarioAccionId, string? ip) =>
+        await db.QueryFirstOrDefaultAsync<int>("SELECT cli.fn_nota_crear(@AtencionId, @Texto, @usuarioAccionId, @ip)",
+            new { r.AtencionId, r.Texto, usuarioAccionId, ip });
+
+    public Task<IReadOnlyList<ConstanciaFila>> ListarConstanciasAsync(int? pacienteId, int? atencionId, int limite, int usuarioId,
+        int? id = null) =>
+        db.QueryAsync<ConstanciaFila>("SELECT * FROM cli.fn_constancia_listar(@pacienteId, @atencionId, @limite, @id, @usuarioId)",
+            new { pacienteId, atencionId, limite, id, usuarioId });
+
+    public async Task<int> CrearConstanciaAsync(ConstanciaCrearRequest r, int usuarioAccionId, string? ip) =>
+        await db.QueryFirstOrDefaultAsync<int>(
+            """
+            SELECT cli.fn_constancia_crear(@sucursalId, @AtencionId, @Tipo, @Texto, @DiasReposo, @fechaInicio::date,
+                                           @usuarioAccionId, @ip)
+            """,
+            new
+            {
+                sucursalId = sesion.Requerida(), r.AtencionId, r.Tipo, r.Texto, r.DiasReposo,
+                fechaInicio = r.FechaInicio?.ToDateTime(TimeOnly.MinValue), usuarioAccionId, ip
+            });
+
+    public Task AnularConstanciaAsync(int id, string motivo, int usuarioAccionId, string? ip) =>
+        db.ExecuteAsync("SELECT cli.fn_constancia_anular(@id, @motivo, @usuarioAccionId, @ip)", new { id, motivo, usuarioAccionId, ip });
+
     // ---------- Impresiones ----------
+
+    public async Task<string> ImprimirConstanciaAsync(int id, int usuarioAccionId, string? ip) =>
+        (await db.QueryFirstOrDefaultAsync<string>("SELECT cli.fn_constancia_imprimir(@id, @usuarioAccionId, @ip)::text",
+            new { id, usuarioAccionId, ip }))!;
 
     public async Task<string> ImprimirRecetaAsync(int id, int usuarioAccionId, string? ip) =>
         (await db.QueryFirstOrDefaultAsync<string>("SELECT cli.fn_receta_imprimir(@id, @usuarioAccionId, @ip)::text",

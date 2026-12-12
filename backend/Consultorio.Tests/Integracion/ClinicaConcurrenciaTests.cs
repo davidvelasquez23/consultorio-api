@@ -179,4 +179,107 @@ public sealed class ClinicaConcurrenciaTests
         await txA.RollbackAsync();
         await txB.RollbackAsync();
     });
+
+    // ---------- Fase 9A: constancias y notas aclaratorias ----------
+
+    /// <summary>
+    /// Atención de ayer y usuario ligado al médico, confirmados con SQL directo (sin bitácora). Al final se borran
+    /// el usuario y, con ConDatosAsync, lo demás de la marca.
+    /// </summary>
+    private static Task ConMedicoLigadoAsync(Func<Datos, int, int, Task> prueba) => ConDatosAsync(async d =>
+    {
+        int atencion, usuario;
+        string marca;
+        await using (var cn = await AbrirAsync())
+        {
+            marca = await EscalarAsync<string>(cn, null, "SELECT nombres FROM pac.paciente WHERE paciente_id = @p", ("p", d.Paciente));
+            atencion = await EscalarAsync<int>(cn, null,
+                "INSERT INTO cli.atencion (sucursal_id, paciente_id, medico_id, motivo, fecha) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @p, @m, 'Control', cfg.fn_ahora() - interval '1 day') RETURNING atencion_id",
+                ("p", d.Paciente), ("m", d.Medico));
+            usuario = await EscalarAsync<int>(cn, null,
+                """
+                INSERT INTO seg.usuario (nombre_usuario, nombre_completo, contrasena_hash, rol_id, medico_id)
+                VALUES (@u, @n, 'x', (SELECT min(rol_id) FROM seg.rol WHERE NOT es_sistema), @m) RETURNING usuario_id
+                """, ("u", "conc_" + Guid.NewGuid().ToString("N")), ("n", marca), ("m", d.Medico));
+        }
+        try
+        {
+            await prueba(d, atencion, usuario);
+        }
+        finally
+        {
+            await using var cn = await AbrirAsync();
+            await EjecutarAsync(cn, null, "DELETE FROM seg.usuario WHERE usuario_id = @u", ("u", usuario));
+        }
+    });
+
+    [Fact]
+    public Task Dos_constancias_simultaneas_reciben_numeros_distintos_sin_esperarse() => ConMedicoLigadoAsync(async (_, atencion, usuario) =>
+    {
+        async Task<long> ConstanciaAsync(NpgsqlConnection cn, NpgsqlTransaction tx)
+        {
+            var id = await EscalarAsync<int>(cn, tx,
+                "SELECT cli.fn_constancia_crear((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @a, 'INCAPACIDAD', NULL, 2, NULL, @u, NULL)",
+                ("a", atencion), ("u", usuario));
+            return await EscalarAsync<long>(cn, tx, "SELECT numero FROM cli.constancia WHERE constancia_id = @id", ("id", id));
+        }
+
+        await using var cnA = await AbrirAsync();
+        await using var cnB = await AbrirAsync();
+        await using var txA = await cnA.BeginTransactionAsync();
+        await using var txB = await cnB.BeginTransactionAsync();
+
+        var numeroA = await ConstanciaAsync(cnA, txA);
+        var numeroB = await ConstanciaAsync(cnB, txB);
+        Assert.NotEqual(numeroA, numeroB);
+
+        await txA.RollbackAsync();
+        await txB.RollbackAsync();
+    });
+
+    [Fact]
+    public Task Una_nota_que_se_crea_mientras_se_elimina_el_historial_espera_y_no_queda_huerfana() => ConMedicoLigadoAsync(async (d, atencion, usuario) =>
+    {
+        string nombre;
+        await using (var cn = await AbrirAsync())
+            nombre = await EscalarAsync<string>(cn, null, "SELECT nombres || ' ' || apellidos FROM pac.paciente WHERE paciente_id = @p",
+                ("p", d.Paciente));
+        Task<int> NotaAsync(NpgsqlConnection cn, NpgsqlTransaction tx) =>
+            EscalarAsync<int>(cn, tx, "SELECT cli.fn_nota_crear(@a, 'Aclaración', @u, NULL)", ("a", atencion), ("u", usuario));
+
+        // 1) Funciones reales: la nota espera el bloqueo de la atención; si el borrado se revierte, se crea.
+        await using (var cnA = await AbrirAsync())
+        await using (var cnB = await AbrirAsync())
+        {
+            await using var txA = await cnA.BeginTransactionAsync();
+            await EjecutarAsync(cnA, txA, "SELECT cli.fn_historial_eliminar(@p, 'Prueba', @n, NULL, NULL)", ("p", d.Paciente), ("n", nombre));
+
+            await using var txB = await cnB.BeginTransactionAsync();
+            var nota = NotaAsync(cnB, txB);
+            await EsperarBloqueoAsync(cnB, nota);
+
+            await txA.RollbackAsync();
+            await nota;
+            await txB.RollbackAsync();
+        }
+
+        // 2) El borrado se confirma (SQL directo con el mismo bloqueo) mientras la nota espera: la nota falla (51410).
+        await using (var cnA = await AbrirAsync())
+        await using (var cnB = await AbrirAsync())
+        {
+            await using var txA = await cnA.BeginTransactionAsync();
+            await EjecutarAsync(cnA, txA, "SELECT 1 FROM cli.atencion WHERE atencion_id = @a FOR UPDATE", ("a", atencion));
+            await EjecutarAsync(cnA, txA, "DELETE FROM cli.atencion WHERE atencion_id = @a", ("a", atencion));
+
+            await using var txB = await cnB.BeginTransactionAsync();
+            var nota = NotaAsync(cnB, txB);
+            await EsperarBloqueoAsync(cnB, nota);
+
+            await txA.CommitAsync();
+            Assert.Equal("51410", (await Assert.ThrowsAsync<PostgresException>(() => nota)).SqlState);
+        }
+
+        await using var cn2 = await AbrirAsync();
+        Assert.Equal(0L, await EscalarAsync<long>(cn2, null, "SELECT count(*) FROM cli.nota_aclaratoria WHERE atencion_id = @a", ("a", atencion)));
+    });
 }

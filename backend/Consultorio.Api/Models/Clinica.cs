@@ -97,3 +97,37 @@ public sealed class HistorialFila
     public string? Sucursal { get; init; }
     public long TotalFilas { get; init; }
 }
+
+/// <summary>Fila de cli.fn_atencion_acciones.</summary>
+public sealed class AtencionAccionesFila
+{
+    public int AtencionId { get; init; }
+    public bool PuedeNota { get; init; }
+    public bool PuedeConstancia { get; init; }
+    public bool PuedeIncapacidad { get; init; }
+    public DateTime InicioMinimo { get; init; }
+    public DateTime InicioMaximo { get; init; }
+}
+
+/// <summary>Fila de cli.fn_constancia_listar.</summary>
+public sealed class ConstanciaFila
+{
+    public int ConstanciaId { get; init; }
+    public long Numero { get; init; }
+    public string Tipo { get; init; } = "";
+    public int AtencionId { get; init; }
+    public DateTime AtencionFecha { get; init; }
+    public int PacienteId { get; init; }
+    public int MedicoId { get; init; }
+    public string MedicoNombre { get; init; } = "";
+    public DateTime Fecha { get; init; }
+    public string? Texto { get; init; }
+    public short? DiasReposo { get; init; }
+    public DateTime? FechaInicio { get; init; }
+    public DateTime? FechaFin { get; init; }
+    public string Estado { get; init; } = "";
+    public string? MotivoAnulacion { get; init; }
+    public DateTime? FechaAnulacion { get; init; }
+    public bool PuedeAnular { get; init; }
+    public long TotalFilas { get; init; }
+}
