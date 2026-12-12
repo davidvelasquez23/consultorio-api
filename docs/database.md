@@ -258,6 +258,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 53 | `V053__fase10_excepciones_de_pruebas_y_login.sql` | 10B | `717be740…` |
 | 54 | `V054__rol_consultorio_api.sql` | 10B | `57af9ec0…` |
 | 55 | `V055__quitar_firmas_obsoletas.sql` | 10B | `60e68f69…` |
+| 56 | `V056__rep_dashboard_graficas.sql` | Mejora del dashboard | `0f9d0fd8…` |
 
 ### `public`
 
@@ -719,7 +720,8 @@ Especificación §4.9. Solo funciones `STABLE` de lectura que devuelven `jsonb`,
 | `rep.fn_documentos(suc, desde, hasta, tipo) SETOF fac.documento` | Documentos del rango de cualquier estado |
 | `rep.fn_ingresos(p_sucursal_id, p_desde, p_hasta, p_tipo, p_agrupar)` | **REP-01.** 51804 tipo, 51805 agrupación. `resumen` (documentos, facturas, recibos, ingresos por tipo, exento, gravado 15 y 18, ISV de facturas y de recibos, cobrado), `anulados {cantidad, total}` y `grupos`: `DIA`, `TIPO` o `MEDICO` (ingresos, ISV y cobrado; "Sin médico" al final); `FORMA_PAGO` (lo cobrado); `SERVICIO` (clave `S#`/`A#`, cantidad, subtotal, descuento e ingresos, solo las líneas cobradas) |
 | `rep.fn_egresos_base(...)`, `rep.fn_egresos(p_sucursal_id, p_desde, p_hasta, p_origen, p_categoria_gasto_id, p_proveedor_id, p_agrupar, p_limite)` | **REP-02.** 51805, 51806. `resumen {cantidad, total, porOrigen[MANUAL, COMPRA, CONSUMO, DOCUMENTO]}`, `grupos` por `FECHA`, `CATEGORIA`, `PROVEEDOR` ("Sin proveedor" al final) u `ORIGEN` (etiqueta = código; el frontend la traduce) y `detalle {items, totalFilas, limite, truncado}` |
-| `rep.fn_utilidad_filas(desde, hasta)` | **La única consulta de REP-03:** una fila por mes y sucursal con ingresos, ISV, gastos manuales, compras, consumo interno e insumos no cobrados |
+| `rep.fn_utilidad_dias(desde, hasta, corte DEFAULT NULL)` | **La única consulta de REP-03** (V056): una fila por **día** y sucursal. Con `corte` (hora), solo los documentos emitidos hasta esa hora de cada día; los egresos no guardan hora y van completos |
+| `rep.fn_utilidad_filas(desde, hasta)` | La suma de `rep.fn_utilidad_dias` por mes (desde V056; mismo resultado que en V040): una fila por mes y sucursal con ingresos, ISV, gastos manuales, compras, consumo interno e insumos no cobrados |
 | `rep.fn_utilidad_cifras(...)` | Cifras de un mes o del total: `utilidad = ingresos − gastos manuales − compras`; `consumoInterno`, `insumosNoCobrados` y `consumoInsumos` informativos |
 | `rep.fn_utilidad(p_sucursal_id, p_desde_mes, p_hasta_mes)` | **REP-03:** `{meses[], total}`, con los meses vacíos en cero. 51807 si el rango no es válido o pasa de 60 meses |
 | `rep.fn_utilidad_mes_json(anio, mes)` | **Para la foto del cierre (Fase 9):** `{anio, mes, generado, consolidado, sucursales[]}`, de `rep.fn_utilidad_filas` |
@@ -764,6 +766,27 @@ API de la Fase 8B:
 - `GET opciones` acepta también REP-07 a REP-10 · `VER`.
 - En pantalla, las listas llevan un tope de 200; en la impresión, de 5000. Las impresiones de la 8B no quedan en la bitácora.
 - `GET api/dsh?soloMisCitas` (por omisión `true`): entra quien tenga DSH-01 · `VER` o el permiso de algún bloque (`PermisoEnAlguna`); sin ninguno, 403. `DashboardService` decide los bloques con los permisos del rol, y calcula el estado y las alertas del CAI con `EstadoCai`, la misma regla que CFG-02 y FAC-01: `{tieneCai, estado, proximoNumero, fechaLimite, numerosRestantes, diasRestantes, alertas[]}`. Sin CAI activo, `tieneCai = false` con un aviso.
+
+#### Indicadores y gráficas del dashboard (V056)
+
+**Decisiones del usuario (2026-12-12):** semana de lunes a domingo; se compara el **mismo tramo** del período anterior; los pacientes nuevos son de todo el consultorio (el paciente no tiene sucursal); los atendidos son personas distintas. **Hoy** se compara hasta la hora actual contra ayer hasta la misma hora, salvo los gastos (ayer completo).
+
+| Objeto | Descripción |
+|---|---|
+| `ix_atencion_sucursal_fecha`, `ix_paciente_fecha_creacion` | Índices por fecha para las series |
+| `rep.fn_dashboard_cifras(sucursal, desde, hasta, corte)` | `{documentos, ingresos, gastos, utilidad}` con `rep.fn_utilidad_dias` y `rep.fn_utilidad_cifras`; gastos = manuales + compras |
+| `rep.fn_dashboard_atendidos(sucursal, desde, hasta, corte)` | Personas distintas con atención en el rango |
+| `rep.fn_dashboard_periodos(periodo, hoy)` | Los 30 días, 12 semanas o 12 meses de la gráfica, con el actual hasta hoy. 51812 |
+| `rep.fn_dashboard_indicadores(sucursal, pacientes, ingresos, utilidad, ahora)` | `{hoy, hora, sucursal, periodos {dia, semana, mes}}`; cada período con sus fechas, las del anterior y `{actual, anterior}` de `pacientes`, `ingresos` (más `documentos`), `gastos` y `utilidad`. `NULL` lo que el rol no puede ver. Si el mes anterior no tiene ese día, llega a su último día |
+| `rep.fn_dashboard_pacientes(sucursal, periodo, ahora)` | Serie `{desde, hasta, atenciones, nuevos}` |
+| `rep.fn_dashboard_ingresos(sucursal, periodo, gastos, ahora)` | Serie `{desde, hasta, documentos, ingresos}`; con `gastos`, también `gastos` y `utilidad` |
+
+`ahora` es solo para las pruebas (por omisión `cfg.fn_ahora()`). Con `sucursal` en `NULL`, todas.
+
+API (filtro de sucursal de los reportes: `sucursalId` o `todas`):
+- `GET api/dsh/opciones` y `GET api/dsh/indicadores`: `VER` en PAC-01, CLI-05, REP-01 o REP-03.
+- `GET api/dsh/graficas/pacientes?periodo` (PAC-01 o CLI-05 · `VER`), `graficas/ingresos` (REP-01 · `VER`) y `graficas/utilidad` (REP-03 · `VER`). `periodo`: `DIA` (por omisión), `SEMANA` o `MES`.
+- `GET api/dsh` ya no trae el bloque de ingresos (lo reemplaza el indicador) ni se abre con REP-01: pide `p_ingresos = false` a `rep.fn_dashboard`.
 
 ### `seg`
 
@@ -1122,6 +1145,7 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51809 | — (422) | El tipo de movimiento no es válido. | `rep.fn_movimientos_inventario` |
 | 51810 | — (422) | El ranking debe ser de 10, 20 o 50 artículos. | `rep.fn_articulos_mas_movidos` |
 | 51811 | `NO_ENCONTRADO` (404) | El artículo no existe. | `rep.fn_movimientos_inventario` |
+| 51812 | — (422) | Elija ver la gráfica por día, semana o mes. | `rep.fn_dashboard_periodos` |
 
 REP-06 usa también 51301 (`NO_ENCONTRADO`, 404) si el paciente no existe.
 

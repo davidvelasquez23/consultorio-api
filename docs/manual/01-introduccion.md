@@ -73,7 +73,7 @@ Al cambiarla se cierran las sesiones que tenga abiertas en otros equipos.
 
 ### La página de inicio
 
-Al entrar verá un saludo, los bloques de resumen que le permite su puesto y accesos rápidos a sus pantallas. Si aparece "Su rol aún no tiene pantallas asignadas. Consulte al administrador.", todavía no le han dado permisos.
+Al entrar verá un saludo, los indicadores, las gráficas y los bloques de resumen que le permite su puesto y accesos rápidos a sus pantallas. Si aparece "Su rol aún no tiene pantallas asignadas. Consulte al administrador.", todavía no le han dado permisos.
 
 ### El menú lateral
 

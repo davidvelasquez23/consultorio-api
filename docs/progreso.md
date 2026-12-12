@@ -2044,3 +2044,36 @@ El usuario aprobó la división en partes A a E (`plan.md`). La parte A (planes,
 - Pruebas: backend compila sin advertencias, 132 en verde, 0 fallos y 464 omitidas (sin base de pruebas); MCP 14 de 14.
 - **Sigue sin comprobarse el ingreso real en Render:** la bitácora no tiene ningún `LOGIN` posterior a V053 (el último es de las 14:33, desde `::1`). Hay que cerrar sesión y volver a entrar; ahí se ve también si la IP ya es la pública.
 - **`dvelasquez` desactivado** (es de prueba, decisión del usuario) con `seg.fn_usuario_cambiar_estado`, por el MCP. En la bitácora queda SEG-02 `DESACTIVAR` sin autor, porque no se hizo desde la aplicación.
+
+---
+
+## Mejora del dashboard · 2026-12-12 · Indicadores y gráficas (DSH-01 e Inicio)
+
+Pedida por el usuario antes de seguir con la Fase 10. Las reglas quedaron en `especificacion.md` §4.9.
+
+### Base de datos
+
+- **V056** (`0f9d0fd8…`, commit `a0cad86`), aplicada directamente en `clinica_kw1m` con autorización del usuario, porque `consultorio_pruebas` aún no existe. La consulta de REP-03 pasa a ser por día (`rep.fn_utilidad_dias`); `rep.fn_utilidad_filas` la suma por mes. Detalle en `database.md`.
+- **Comprobado con el MCP:**
+  - **Antes y después, con los datos reales:** REP-03 (cada sucursal y todas) y la foto de los 36 meses de 2024 a 2026 dan exactamente lo mismo.
+  - **Ensayo revertido** con 400 documentos y 300 egresos: versión vieja contra nueva, 27 comparaciones sin diferencias; 195 puntos de las series contra REP-01 y REP-03 sin diferencias. Los documentos del ensayo eran recibos: no hay un CAI con que crear facturas.
+  - **Corte por hora**, también revertido: ayer después de la hora no cuenta; los gastos de ayer van completos.
+  - Aún no hay ningún mes cerrado, así que no había fotos guardadas que comparar: se comparó la función que las genera.
+
+### Backend y frontend
+
+- `api/dsh/opciones`, `indicadores` y `graficas/{pacientes, ingresos, utilidad}`, cada uno con su permiso. El bloque de ingresos se quitó de `GET api/dsh`.
+- `Tablero` (en Inicio y DSH-01) = `Panel` (indicadores y gráficas) + `Bloques`. **Recharts 3.11.3** como dependencia local, en su propio chunk (127 kB comprimido), que solo se descarga al ver las gráficas.
+- Colores nuevos en `tema.css`: `--color-grafica-principal` (el primario del consultorio), `--color-grafica-gastos` y `--color-grafica-linea`, elegidos para distinguirse también con daltonismo.
+- Revisado con capturas y una API simulada en 1200, 1366 y 2560 px.
+
+### Pruebas
+
+- **Backend: 609 en total, 136 en verde, 0 fallos y 473 omitidas** (sin base de pruebas). **`DashboardGraficasBaseTests` y la prueba HTTP nueva quedan sin ejecutar** hasta que exista `consultorio_pruebas`.
+- Frontend: lint, 228 de 228 y build en verde.
+
+### Para la revisión
+
+1. **Utilidad de hoy:** mezcla los ingresos hasta la hora con los gastos de ayer completo. La nota lo dice en la tarjeta.
+2. **Orden de publicación:** primero el backend. La base ya está lista y la versión publicada sigue funcionando con ella.
+3. Falta verlo con un usuario real en Render.
