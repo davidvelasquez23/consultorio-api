@@ -1968,3 +1968,14 @@ Reemplaza la decisión F4A-5 ("los pacientes no se desactivan").
 5. **Las pantallas no se probaron en el navegador** (filtros, desactivar y reactivar, avisos): solo el menú, fuera de la aplicación.
 
 **Siguiente:** Fase 10 (puesta en producción), cuando el usuario dé el OK.
+
+## Manual de uso (2026-12-12)
+
+Pedido del usuario antes de la Fase 10. Sin cambios en la base, la API ni el frontend.
+
+- **Fuente:** `docs/manual/00-indice.md` a `14-glosario.md`, un archivo por módulo. Cubre las 47 pantallas.
+- **Entrega:** `docs/manual/Manual_Consultorio.docx`. Se regenera con **`npm run manual`** (`scripts/manual/generar.mjs`, con `docx` y `marked` como dependencias locales de desarrollo). El `.docx` no se edita a mano: se cambia el Markdown y se vuelve a generar.
+- Si el equipo tiene Word, el script lo usa para poner los números de página del índice. Si no, Word pide actualizar los campos al abrir el documento.
+- Las imágenes están pendientes: cada lugar lleva su marca `[Captura: …]`.
+- El anexo "Permisos sugeridos por puesto" (capítulo 12) es una **sugerencia para que el administrador la revise**. No se cambió ningún permiso en la base.
+- Si cambia una pantalla, una regla o un mensaje, hay que actualizar su capítulo.
