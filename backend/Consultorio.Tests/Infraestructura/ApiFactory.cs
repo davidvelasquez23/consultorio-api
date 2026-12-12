@@ -29,6 +29,9 @@ public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000, IAlm
         builder.UseSetting("Jwt:Clave", ClaveJwtPrueba);
         builder.UseSetting("LimiteLogin:PeticionesPorMinuto", limiteLogin.ToString());
         builder.UseSetting("Almacen:Ruta", RutaAlmacen);
+        // La API de prueba (cuando no usa la conexión de la prueba) usa la misma base con el pool acotado de las pruebas
+        if (ConexionPrueba.Cadena is not null)
+            builder.UseSetting("ConnectionStrings:Consultorio", ConexionPrueba.Cadena);
         builder.ConfigureTestServices(services =>
         {
             if (db is not null)

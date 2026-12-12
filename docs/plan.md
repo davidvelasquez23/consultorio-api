@@ -416,6 +416,18 @@ Lo que sigue describe la Fase 7 completa.
 
 ## Fase 8 · Reportes (REP-01 a REP-10) y dashboard (DSH-01)
 
+**Dividida en dos sesiones:**
+- **8A (terminada, 2026-12-11):** REP-01 a REP-06, filtro de sucursal, impresión y Excel de REP-04. Migración V040. Detalle en `progreso.md`.
+- **8B (pendiente):** REP-07 a REP-10 y DSH-01.
+
+**Nombres reales (8A):** `rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_utilidad` (sobre `rep.fn_utilidad_filas`, la única consulta de REP-03; la foto del cierre usa `rep.fn_utilidad_mes_json`), `rep.fn_contador_sar`, `rep.fn_recibos` y `rep.fn_historial_financiero` (con `rep.fn_historial_financiero_imprimir` para la bitácora). Filtro de sucursal: `rep.fn_sucursal_resolver` y `rep.fn_opciones`.
+
+**Decisiones del usuario para la 8B (2026-12-11):**
+- REP-07: solo la existencia actual, sin los artículos en cero.
+- REP-09: solo los consumos de EGR-02.
+- REP-10: "consumidos" suma el consumo interno y las líneas no cobradas.
+- DSH-01, permisos por bloque: ingresos con REP-01 · `VER`, citas con PAC-02 · `VER`, existencias con INV-05 · `VER` y CAI con FAC-01 · `VER` o CFG-02 · `VER`. Los bloques van en Inicio y en su ruta.
+
 ### Base de datos
 - Funciones de consulta en `rep` (`rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_utilidad_mes` — reutilizada por la fotografía del cierre —, `rep.fn_contador_sar`, `rep.fn_recibos`, `rep.fn_historial_financiero_paciente`, `rep.fn_existencias_valorizadas`, `rep.fn_movimientos_inventario`, `rep.fn_consumo_interno`, `rep.fn_articulos_mas_movidos`) e índices de apoyo.
 
@@ -442,7 +454,7 @@ Lo que sigue describe la Fase 7 completa.
 ## Fase 9 · Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05)
 
 ### Base de datos
-- `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes`).
+- `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes_json`, de la Fase 8A).
 - `cli.nota_aclaratoria`, `cli.constancia` (constancia o incapacidad; número por secuencia; anulación con motivo).
 - **Requisito de la Fase 4B (eliminar historial clínico, V027):** las notas aclaratorias y constancias son clínicas: `cli.fn_historial_eliminar` debe borrarlas también (y contarlas en la bitácora), y su bitácora guarda solo ids, estado y motivo. Con su prueba.
 - **Requisitos de la Fase 4C (sucursales):**
@@ -487,6 +499,16 @@ Lo que sigue describe la Fase 7 completa.
 - **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
 - Revisión de logs sin datos clínicos (10.7).
 - **Hook que rechaza commits en `main`** (`.githooks/pre-commit`, Fase 4B): se desactiva al fusionar a `main`, con la autorización del usuario. En cada repo, `git config --unset core.hooksPath` antes de la fusión, y `git config core.hooksPath .githooks` al volver a `dav_cambios`. (Una fusión sin conflictos no ejecuta `pre-commit`; una con conflictos sí, al hacer el commit de la fusión.)
+- **Dónde corren las pruebas (Fase 8A, decisión del usuario):** hasta la Fase 10, todos los datos de `clinica_kw1m` son de prueba (incluida la compra de `annyg`), y las pruebas, también las de concurrencia, corren contra esa base. **Antes de operar con datos reales** hay que decidir dónde corren las pruebas (ya no podrán correr contra producción) y aplicar el candado propuesto:
+  - las pruebas leen solo `ConnectionStrings:Pruebas`;
+  - se omiten si la base es `clinica_kw1m` o si su nombre no termina en `_pruebas`;
+  - un MCP aparte, `postgres-pruebas`, para la base de pruebas.
+- **Plan de PostgreSQL en Render (decisión del usuario, antes de producción):** revisar memoria y conexiones del plan. Hoy (2026-12-11) la base tiene `shared_buffers` de 64 MB, `effective_cache_size` de 192 MB (alrededor de 256 MB de RAM) y `max_connections` = 100. Con todas las pruebas en paralelo la base entró en recuperación (Fase 8A), y las pruebas quedaron con 4 en paralelo y un pool de 20. Definir el plan con la carga real (usuarios simultáneos y la API con su pool) y fijar el `Max Pool Size` de la API acorde.
+- **Reseteo de datos (decisión del usuario; la lista exacta la confirma el usuario en esta fase):**
+  - **Se conservan:** usuarios, roles y permisos; artículos y los demás catálogos; médicos (con firma y sello); sucursales; la configuración (consultorio, logos, colores, parámetros).
+  - **Se borra todo lo operativo:** pacientes, citas, expediente, inventario, compras, facturas, recibos, egresos, consumos, cierres, bitácora y adjuntos (también en R2).
+  - **Se reinician** las secuencias y los correlativos.
+  - Va como script en `db/scripts/`, revisado y autorizado. Reemplaza la limpieza parcial descrita arriba.
 - **Secuencia de recetas** (`cli.receta_numero_seq`, Fase 4B): las pruebas consumen números (se revierten, pero la secuencia no), así que la numeración tiene huecos. **Se reinicia** para que la primera receta real sea la 1 (`ALTER SEQUENCE … RESTART`, como migración, después de la limpieza y solo si `cli.receta` está vacía).
 
 ---
