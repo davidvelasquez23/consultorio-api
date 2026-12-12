@@ -16,7 +16,7 @@
 | 5 | Inventario (INV-01 a INV-05): 5A y 5B | **Terminada (2026-12-07):** 5A y 5B, en revisión |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
-| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **8A terminada (2026-12-11)**, en revisión; 8B pendiente |
+| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **8A terminada (2026-12-11)** y revisada, con sus correcciones; 8B pendiente |
 | 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
 | 10 | Puesta en producción en Render | Pendiente |
 
@@ -1442,3 +1442,41 @@ Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 39 al empezar.
 - **Sin probar en el navegador.**
 
 **Siguiente:** Fase 8B (REP-07 a REP-10 y DSH-01), en otra sesión, cuando el usuario dé el OK.
+
+---
+
+## Fase 8A · Correcciones de la revisión (2026-12-11)
+
+El usuario revisó la 8A y aprobó los valores por omisión. Antes de la 8B pidió dos correcciones.
+
+### 1. NU1903: paquete JWT sin la vulnerabilidad
+
+- **Vulnerabilidad:** CVE-2026-128145 (GHSA-jhxf-6qff-p2jg), gravedad alta (CVSS 7.5): validar JSON o CBOR armado a propósito consume CPU en exceso, y un atacante sin autenticar puede provocar una denegación de servicio.
+  - Afecta a `Microsoft.Bcl.Cryptography`, `System.Text.Json`, `System.Formats.Cbor` y al runtime de .NET de 10.0.0 a 10.0.15; está corregida en 10.0.16.
+  - Llegaba por `Microsoft.IdentityModel.Tokens` 8.25.0 (la última), que depende de `Microsoft.Bcl.Cryptography` 10.0.2. Ninguna versión de IdentityModel trae todavía la corregida.
+- **Versiones que quedaron:**
+  - `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.15 → **10.0.16**.
+  - `Microsoft.Bcl.Cryptography` → **10.0.16**, como referencia directa con un comentario: se quita el pin cuando IdentityModel dependa de una versión corregida.
+  - Familia `Microsoft.IdentityModel.*` y `System.IdentityModel.Tokens.Jwt` alineada en **8.25.0**: antes, `Protocols` y `OpenIdConnect` iban en 8.19.2. Se agregó `Microsoft.IdentityModel.Protocols.OpenIdConnect` 8.25.0.
+  - En las pruebas, `Microsoft.AspNetCore.Mvc.Testing` → **10.0.16**.
+  - `dotnet list package --vulnerable --include-transitive`: ningún paquete vulnerable. El build ya no muestra NU1903.
+- **El runtime también cuenta:**
+  - En Render, la imagen `mcr.microsoft.com/dotnet/aspnet:10.0` toma el último parche (10.0.16 o posterior) en cada build.
+  - En la máquina de desarrollo está instalado el runtime 10.0.12 (SDK 10.0.401), que es vulnerable. Conviene instalar el SDK o runtime 10.0.16; no lo instalé.
+
+### 2. Las pruebas no tumban la base
+
+- **Paralelismo:** como mucho 4 pruebas a la vez (`[assembly: Xunit.v3.Parallelization(MaxThreads = 4)]` en `Infraestructura/ParalelismoPruebas.cs`). Antes era una por procesador. Las colecciones que ya desactivaban el paralelismo siguen igual.
+- **Pool de la conexión de pruebas** (`ConexionPrueba`):
+  - `Max Pool Size` = 20: con 4 pruebas en paralelo y hasta 4 conexiones por prueba de concurrencia, el pico es 16;
+  - `Timeout` = 60 s para esperar un lugar en el pool;
+  - `Connection Idle Lifetime` = 30 s;
+  - `Application Name` = `Consultorio.Tests`, para verlas en `pg_stat_activity`.
+- La API que levantan las pruebas sin `DbPrueba` usa la misma cadena, con el mismo tope (`ApiFactory`). Antes tomaba la de `conexion.local.json`, con el pool por omisión de 100.
+- No cambia lo que se prueba.
+- **Fase 10** (en `plan.md`): revisar el plan de PostgreSQL de Render (memoria y conexiones) antes de producción. Hoy: `shared_buffers` 64 MB, `effective_cache_size` 192 MB y `max_connections` 100.
+
+### Pruebas
+
+- **Backend: 474 en total, 473 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 4 s (antes, unos 4 min). Durante la corrida, `pg_stat_activity` mostró siempre 4 conexiones de `Consultorio.Tests`; al terminar, ninguna. La base quedó limpia.
+- **Frontend:** sin cambios.

@@ -503,6 +503,7 @@ Lo que sigue describe la Fase 7 completa.
   - las pruebas leen solo `ConnectionStrings:Pruebas`;
   - se omiten si la base es `clinica_kw1m` o si su nombre no termina en `_pruebas`;
   - un MCP aparte, `postgres-pruebas`, para la base de pruebas.
+- **Plan de PostgreSQL en Render (decisión del usuario, antes de producción):** revisar memoria y conexiones del plan. Hoy (2026-12-11) la base tiene `shared_buffers` de 64 MB, `effective_cache_size` de 192 MB (alrededor de 256 MB de RAM) y `max_connections` = 100. Con todas las pruebas en paralelo la base entró en recuperación (Fase 8A), y las pruebas quedaron con 4 en paralelo y un pool de 20. Definir el plan con la carga real (usuarios simultáneos y la API con su pool) y fijar el `Max Pool Size` de la API acorde.
 - **Reseteo de datos (decisión del usuario; la lista exacta la confirma el usuario en esta fase):**
   - **Se conservan:** usuarios, roles y permisos; artículos y los demás catálogos; médicos (con firma y sello); sucursales; la configuración (consultorio, logos, colores, parámetros).
   - **Se borra todo lo operativo:** pacientes, citas, expediente, inventario, compras, facturas, recibos, egresos, consumos, cierres, bitácora y adjuntos (también en R2).
