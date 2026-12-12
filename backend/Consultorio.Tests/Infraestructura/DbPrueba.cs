@@ -6,17 +6,21 @@ using Npgsql;
 namespace Consultorio.Tests.Infraestructura;
 
 /// <summary>
-/// Conexión de las pruebas: ConnectionStrings:Consultorio de conexion.local.json (raíz del repo
-/// backend, ignorado por Git). Si no existe, las pruebas con base se omiten y las demás corren.
+/// Conexión de las pruebas: ConnectionStrings:Pruebas de conexion.local.json (raíz del repo
+/// backend, ignorado por Git). Si no está o no pasa el candado (<see cref="CandadoPruebas"/>), las pruebas
+/// con base se omiten y las demás corren.
 /// </summary>
 public static class ConexionPrueba
 {
+    private static readonly Lazy<string?> _configurada = new(() =>
+        ConexionLocal.Buscar() is { } archivo
+            ? new ConfigurationBuilder().AddJsonFile(archivo).Build().GetConnectionString(CandadoPruebas.Cadena)
+            : null);
+
     private static readonly Lazy<string?> _cadena = new(() =>
     {
-        var archivo = ConexionLocal.Buscar();
-        if (archivo is null) return null;
-        var cadena = new ConfigurationBuilder().AddJsonFile(archivo).Build().GetConnectionString("Consultorio");
-        if (string.IsNullOrWhiteSpace(cadena)) return null;
+        var cadena = _configurada.Value;
+        if (CandadoPruebas.Motivo(cadena) is not null) return null;
         // Las pruebas corren en paralelo sobre la misma base y algunas esperan legítimamente a las transacciones de
         // otras (TRUNCATE de la bitácora, editar el impuesto Exento, desactivar las demás sucursales). Con el tope
         // por omisión (30 s) esas esperas rompían la conexión; los deadlocks reales los sigue detectando PostgreSQL.
@@ -24,7 +28,7 @@ public static class ConexionPrueba
         // la base entró en recuperación). Con 4 pruebas en paralelo (ParalelismoPruebas) y hasta 4 conexiones por prueba
         // de concurrencia (dos lados, el monitor y la limpieza), el pico es 16: 20 deja margen sin que una prueba se
         // quede esperando un lugar en el pool mientras otra tiene el bloqueo que necesita. Timeout: espera de un lugar.
-        return new NpgsqlConnectionStringBuilder(CadenaConexion.Normalizar(cadena))
+        return new NpgsqlConnectionStringBuilder(CadenaConexion.Normalizar(cadena!))
         {
             CommandTimeout = 120,
             MaxPoolSize = MaxPool,
@@ -40,7 +44,7 @@ public static class ConexionPrueba
     public static string? Cadena => _cadena.Value;
 
     public static void RequerirBase() =>
-        Assert.SkipWhen(Cadena is null, "Sin conexion.local.json: prueba con base omitida.");
+        Assert.SkipWhen(Cadena is null, $"Prueba con base omitida: {CandadoPruebas.Motivo(_configurada.Value)}.");
 }
 
 /// <summary>

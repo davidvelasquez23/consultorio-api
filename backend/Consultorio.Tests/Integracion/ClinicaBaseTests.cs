@@ -358,11 +358,11 @@ public sealed class ClinicaBaseTests
         var hoy = await HoyAsync(db);
 
         var tipos = await db.QueryAsync<string>(
-            "SELECT tipo FROM cli.fn_historial_listar(@paciente, @desde::date, @hasta::date, 200) ORDER BY tipo",
+            "SELECT tipo FROM cli.fn_historial_listar(@paciente, @desde::date, @hasta::date, 200, false, false) ORDER BY tipo",
             new { paciente, desde = hoy.AddYears(-1), hasta = hoy });
         Assert.Equal(["ATENCION", "RECETA"], tipos);
         Assert.Empty(await db.QueryAsync<string>(
-            "SELECT tipo FROM cli.fn_historial_listar(@paciente, @desde::date, @hasta::date, 200)",
+            "SELECT tipo FROM cli.fn_historial_listar(@paciente, @desde::date, @hasta::date, 200, false, false)",
             new { paciente, desde = hoy.AddYears(-2), hasta = hoy.AddDays(-1) }));
     }
 
