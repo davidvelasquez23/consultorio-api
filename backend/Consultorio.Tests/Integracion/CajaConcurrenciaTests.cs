@@ -68,15 +68,19 @@ public sealed class CajaConcurrenciaTests
                                     WHERE NOT EXISTS (SELECT 1 FROM cfg.sucursal s WHERE s.establecimiento = x.e) LIMIT 1)
                     RETURNING sucursal_id
                     """, ("c", "K" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()), ("m", marca));
-                // Administradores: emiten recibos (sin CAI)
+                // Administradores (emiten recibos sin CAI), con su sucursal en la misma sentencia: ninguna otra prueba
+                // ve un usuario sin sucursal (SucursalesBaseTests lo comprueba)
                 const string Usuario =
                     """
-                    INSERT INTO seg.usuario (nombre_usuario, nombre_completo, contrasena_hash, rol_id, debe_cambiar_contrasena)
-                    VALUES (@n, @m, 'x', (SELECT rol_id FROM seg.rol WHERE nombre = 'Administrador'), false)
-                    RETURNING usuario_id
+                    WITH u AS (
+                        INSERT INTO seg.usuario (nombre_usuario, nombre_completo, contrasena_hash, rol_id, debe_cambiar_contrasena)
+                        VALUES (@n, @m, 'x', (SELECT rol_id FROM seg.rol WHERE nombre = 'Administrador'), false)
+                        RETURNING usuario_id),
+                    us AS (INSERT INTO seg.usuario_sucursal (usuario_id, sucursal_id) SELECT usuario_id, @s FROM u)
+                    SELECT usuario_id FROM u
                     """;
-                var u = await EscalarAsync<int>(cn, null, Usuario, ("n", DbPrueba.NombreUnico("caj")), ("m", marca));
-                var otro = await EscalarAsync<int>(cn, null, Usuario, ("n", DbPrueba.NombreUnico("caj")), ("m", marca));
+                var u = await EscalarAsync<int>(cn, null, Usuario, ("n", DbPrueba.NombreUnico("caj")), ("m", marca), ("s", s));
+                var otro = await EscalarAsync<int>(cn, null, Usuario, ("n", DbPrueba.NombreUnico("caj")), ("m", marca), ("s", s));
                 var servicio = await EscalarAsync<int>(cn, null,
                     "INSERT INTO cat.servicio (nombre, precio, impuesto_id) VALUES (@m, 1, (SELECT impuesto_id FROM cat.impuesto WHERE codigo = 'EXENTO')) RETURNING servicio_id",
                     ("m", marca));
@@ -103,6 +107,9 @@ public sealed class CajaConcurrenciaTests
                 await tx.CommitAsync();
             }
 
+            await EjecutarAsync(cn, null,
+                "DELETE FROM seg.usuario_sucursal WHERE usuario_id IN (SELECT usuario_id FROM seg.usuario WHERE nombre_completo = @m)",
+                ("m", marca));
             await EjecutarAsync(cn, null, "DELETE FROM seg.usuario WHERE nombre_completo = @m", ("m", marca));
             await EjecutarAsync(cn, null, "DELETE FROM cat.servicio WHERE nombre = @m", ("m", marca));
             await EjecutarAsync(cn, null, "DELETE FROM cfg.sucursal WHERE nombre = @m", ("m", marca));
