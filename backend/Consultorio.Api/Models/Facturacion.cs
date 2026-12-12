@@ -86,3 +86,19 @@ public sealed class DocumentoListadoFila
     public string UsuarioNombre { get; init; } = "";
     public long TotalFilas { get; init; }
 }
+
+/// <summary>Fila de fac.fn_caja_listar (FAC-05, Fase 9B).</summary>
+public sealed class CajaListadoFila
+{
+    public int CajaSesionId { get; init; }
+    public int UsuarioId { get; init; }
+    public string UsuarioNombre { get; init; } = "";
+    public DateTime FechaApertura { get; init; }
+    public decimal MontoApertura { get; init; }
+    public string Estado { get; init; } = "";
+    public DateTime? FechaCierre { get; init; }
+    public string? UsuarioCierre { get; init; }
+    public decimal EfectivoEsperado { get; init; }
+    public decimal? Diferencia { get; init; }
+    public long TotalFilas { get; init; }
+}

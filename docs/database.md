@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9A y su revisión (migraciones V001 a V044).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9B (migraciones V001 a V046).
 
 ## 1. Esquemas
 
@@ -162,7 +162,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 |---|---|---|
 | 1 | Cierre de mes | `pg_advisory_xact_lock_shared(<clave CIERRE>, yyyymm)` en cada operación fechada; `pg_advisory_xact_lock` (exclusivo) al cerrar o reabrir. Así el cierre espera a las operaciones en curso y las posteriores ven el mes cerrado |
 | 2 | Sucursal (Fase 4C) | `cfg.fn_sucursal_verificar_activa(id)`: `FOR SHARE` sobre `cfg.sucursal` y 51139 si está inactiva. Toda operación de una sucursal la toma. Desactivar (`cfg.fn_sucursal_cambiar_estado`, V031) toma antes `pg_advisory_xact_lock(hashtext('cfg.fn_sucursal_cambiar_estado'))`, que solo ordena los cambios de estado entre sí, y luego **solo la sucursal que cambia** `FOR UPDATE`: espera a las operaciones en curso en ella y las que esperaban fallan con 51139 |
-| 3 | Sesión de caja | `SELECT … FROM fac.caja_sesion … FOR UPDATE` |
+| 3 | Sesión de caja | `fac.caja_sesion` `FOR UPDATE` (salida, anulación de salida, cierre, anulación de documento; varias cajas por id ascendente) o `FOR SHARE` (emisión). Antes de este nivel, abrir caja y anular un documento toman `pg_advisory_xact_lock(hashtext('fac.caja_sesion'), usuario)`: una sola apertura a la vez por usuario y la anulación ve la caja que el usuario acaba de abrir |
 | 4 | Tipo de documento | `FOR UPDATE` sobre `cfg.tipo_documento` (correlativo del recibo). La factura toma su tipo `FOR SHARE` (Fase 6A): registrar un CAI nuevo, que lo toma `FOR UPDATE`, espera a las emisiones en curso |
 | 5 | CAI | `FOR UPDATE` sobre `cfg.cai` (correlativo SAR) |
 | 6 | Documento | `FOR UPDATE` sobre `fac.documento` (anulación) |
@@ -174,8 +174,9 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 - La verificación de período abierto (`cfg.fn_periodo_verificar_abierto(fecha)`) toma el nivel 1 y comprueba el estado **dentro de la misma transacción** que modifica los datos.
 - Los correlativos se asignan con `UPDATE … RETURNING` sobre la fila bloqueada, no con secuencias (las secuencias dejan huecos). Las recetas y constancias sí usan secuencias porque pueden tener huecos (especificación §7).
 - Las pruebas de concurrencia de cada fase verifican este orden.
-- **Emisión (Fase 6A, `fac.fn_documento_emitir`):** 1 mes de hoy → 2 sucursal → atención, paciente, médico y formas de pago `FOR SHARE` → 4 tipo de documento → 5 CAI `FOR UPDATE` (solo la factura) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert). La sesión de caja (3) llega en la Fase 9.
-- **Anulación (Fase 6B, `fac.fn_documento_anular`):** 1 mes del documento y mes de hoy → 2 sucursal → [3 sesión de caja, Fase 9] → 6 documento `FOR UPDATE` (el estado se vuelve a leer con el bloqueo) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso `FOR UPDATE`. No toma tipo de documento ni CAI: `facturas_emitidas` no baja.
+- **Emisión (Fase 6A, `fac.fn_documento_emitir`):** 1 mes de hoy → 2 sucursal → atención, paciente, médico y formas de pago `FOR SHARE` → 4 tipo de documento → 5 CAI `FOR UPDATE` (solo la factura) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert). **Fase 9B:** después de la sucursal, 3 la caja abierta del usuario `FOR SHARE` (cerrar la caja espera a las emisiones en curso y una emisión que esperaba al cierre ve la caja cerrada).
+- **Anulación (Fase 6B, `fac.fn_documento_anular`):** 1 mes del documento y mes de hoy → 2 sucursal → **(Fase 9B)** candado del usuario y 3 la caja del documento y la caja abierta de quien anula en esta sucursal, `FOR UPDATE` por id → 6 documento `FOR UPDATE` (el estado se vuelve a leer con el bloqueo) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso `FOR UPDATE`. No toma tipo de documento ni CAI: `facturas_emitidas` no baja. La salida `DEVOLUCION` (7) se inserta al final, con la caja ya bloqueada.
+- **Caja (Fase 9B):** abrir: 1 mes de hoy → 2 sucursal → candado del usuario. Salida: 1 mes de hoy → 2 sucursal → 3 caja propia `FOR UPDATE` → categoría y proveedor `FOR SHARE` → 8 candado del par (si trae proveedor y número) → 10 egreso (insert). Anular salida: 1 mes de la salida → 2 sucursal → 3 caja → 7 salida `FOR UPDATE` → 10 egreso `FOR UPDATE`. Cerrar: 2 sucursal → 3 caja `FOR UPDATE` (el estado se vuelve a leer con el bloqueo). Desactivar una sucursal (CFG-06) la toma `FOR UPDATE` y luego busca cajas abiertas (51140): una apertura en curso termina antes o falla con 51139.
 - **Gasto manual (Fase 7, `egr.fn_gasto_registrar`/`fn_gasto_editar`/`fn_gasto_anular`):** 1 mes del gasto (y, al editar fecha, el de la fecha nueva) → 2 sucursal → categoría y proveedor `FOR SHARE` → 8 candado del par proveedor + número (si vienen los dos) → 10 egreso `FOR UPDATE` (el estado y los datos se vuelven a leer con el bloqueo: 51712, 51718). Cambiar solo la descripción o el comprobante no toma el mes (se permite con el mes cerrado).
 - **Consumo interno (Fase 7, `egr.fn_consumo_registrar`/`fn_consumo_anular`):** 1 mes de hoy (al anular, también el del consumo) → 2 sucursal → atención y paciente `FOR KEY SHARE` → 8 consumo `FOR UPDATE` (al anular) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert, o `FOR UPDATE` al anular).
 
@@ -241,6 +242,8 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 42 | `V042__inv_alerta_agotado_con_movimientos.sql` | 8B (revisión) | `8b1c39a7…` |
 | 43 | `V043__cli_notas_constancias.sql` | 9A | `9439d84d…` |
 | 44 | `V044__cli_encabezado_sucursal_emisora.sql` | 9A (revisión) | `ae7636f8…` |
+| 45 | `V045__fac_caja.sql` | 9B | `8430c6fd…` |
+| 46 | `V046__fac_caja_sin_caja.sql` | 9B | `d88291b0…` |
 
 ### `public`
 
@@ -446,7 +449,7 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 | `cfg.fn_sucursal_verificar_activa(p_id)` | Nivel 2 del orden de bloqueos: `FOR SHARE`; 51139 si no existe o está inactiva |
 | `cfg.fn_sucursal_json`, `cfg.fn_sucursal_listar(p_texto, p_activo, p_limite, p_id default null)` | Con `tiene_cai`, `usuarios` (asignados activos) y `total_filas` |
 | `cfg.fn_sucursal_validar`, `_crear`, `_editar` | Código en mayúsculas. 51130 a 51135; 51137 si cambia el establecimiento y la sucursal ya tiene CAI. Bitácora CFG-06 `CREAR` / `EDITAR` |
-| `cfg.fn_sucursal_cambiar_estado(...)` (V031) | Candado de transacción de los cambios de estado + la sucursal `FOR UPDATE`; 51136, 51138 (la última activa). Bitácora CFG-06 `ACTIVAR` / `DESACTIVAR`. Pendiente para la Fase 9: no desactivar con una caja abierta |
+| `cfg.fn_sucursal_cambiar_estado(...)` (V031) | Candado de transacción de los cambios de estado + la sucursal `FOR UPDATE`; 51136, 51138 (la última activa). Bitácora CFG-06 `ACTIVAR` / `DESACTIVAR`. V045 la reemplaza: no se desactiva con una caja abierta (51140) |
 | `cfg.cai.sucursal_id` (V028) | `NOT NULL`, FK. V029 cambia `uq_cai_activo` por `uq_cai_activo_sucursal (sucursal_id, tipo_documento_id) WHERE activo`: un CAI activo por tipo **en cada sucursal** |
 | `cfg.fn_cai_establecimiento_validar(p_sucursal_id, p_establecimiento)` (V029) | 51124 si el establecimiento del CAI no es el de la sucursal |
 | `cfg.fn_cai_crear(p_sucursal_id, …)`, `cfg.fn_cai_corregir(p_sucursal_id, p_cai_id, …)`, `cfg.fn_cai_listar(p_sucursal_id, p_limite)`, `cfg.fn_tipo_documento_listar(p_sucursal_id)` (V029) | Sobrecargas por sucursal: el CAI se registra, corrige y lista en la sucursal de la sesión; el próximo número de la factura sale del CAI activo de esa sucursal |
@@ -527,7 +530,7 @@ Especificación §4.7. **Decisiones del usuario (2026-12-07):** las líneas no c
 | Objeto | Descripción |
 |---|---|
 | `egr.egreso` (V034) | `ck_egreso_origen` admite también `DOCUMENTO` (el `DROP CONSTRAINT` fue autorizado por el usuario) |
-| `fac.documento` | `sucursal_id`, `tipo` (`FACTURA`/`RECIBO`), `tipo_documento_id`, `cai_id` (obligatorio solo en la factura, `CHECK`), `numero`, `numero_documento` (SAR `000-000-00-00000000` o el del recibo), `fecha` (`cfg.fn_ahora()`), `paciente_id` opcional, `cliente_nombre(150)`, `cliente_rtn char(14)`, `medico_id`, `atencion_id` (FK **`ON DELETE SET NULL`**: eliminar el historial conserva el documento sin el vínculo), `calcula_isv`, `porcentaje_isv_15/18` vigentes, `subtotal`, `descuento`, `exento`, `gravado_15/18`, `isv_15/18`, `total > 0` (`CHECK` de la suma), `sin_stock`, `caja_sesion_id` (nulo, sin FK hasta la Fase 9), `estado` `VIGENTE`/`ANULADO` con motivo, fecha y usuario de anulación, creación. `uq_documento_cai_numero (cai_id, numero)` y `uq_documento_recibo_numero (tipo_documento_id, numero) WHERE cai_id IS NULL` |
+| `fac.documento` | `sucursal_id`, `tipo` (`FACTURA`/`RECIBO`), `tipo_documento_id`, `cai_id` (obligatorio solo en la factura, `CHECK`), `numero`, `numero_documento` (SAR `000-000-00-00000000` o el del recibo), `fecha` (`cfg.fn_ahora()`), `paciente_id` opcional, `cliente_nombre(150)`, `cliente_rtn char(14)`, `medico_id`, `atencion_id` (FK **`ON DELETE SET NULL`**: eliminar el historial conserva el documento sin el vínculo), `calcula_isv`, `porcentaje_isv_15/18` vigentes, `subtotal`, `descuento`, `exento`, `gravado_15/18`, `isv_15/18`, `total > 0` (`CHECK` de la suma), `sin_stock`, `caja_sesion_id` (nulo; FK desde la Fase 9B), `estado` `VIGENTE`/`ANULADO` con motivo, fecha y usuario de anulación, creación. `uq_documento_cai_numero (cai_id, numero)` y `uq_documento_recibo_numero (tipo_documento_id, numero) WHERE cai_id IS NULL` |
 | `fac.documento_linea` | `orden`, `servicio_id` o `articulo_id` (uno, `CHECK`), `descripcion` del catálogo, `cantidad` 1..9999, `precio` sin ISV (del catálogo, no editable), `subtotal`, `descuento` ≤ subtotal, `importe` (0 si no cobrada), impuesto (`impuesto_id`, `impuesto_codigo`, `impuesto_porcentaje` vigentes), `no_cobrado` (solo artículos, sin descuento), `controla_inventario`, `costo_unitario` (costo promedio al emitir) |
 | `fac.documento_pago` | `forma_pago_id` (una vez por documento), `monto > 0`; suman el total |
 | `fac.fn_documento_proteger()` | Triggers de fila y de `TRUNCATE` en las tres tablas → 51629. Solo permite `VIGENTE` → `ANULADO` con sus datos (para la 6B) y poner `atencion_id` en `NULL` cuando la atención ya no existe |
@@ -559,6 +562,39 @@ Especificación §4.7. **Decisiones del usuario (2026-12-07):** las líneas no c
 | `seg.pantalla` | V037 habilita FAC-03 y FAC-04 |
 
 API de la Fase 6B: `GET /api/fac/documentos` y `GET /api/fac/documentos/{id}` (VER de FAC-03 o FAC-04), `POST /api/fac/documentos/{id}/reimpresion` (FAC-03 · `IMPRIMIR`, cuerpo `{formato}`; agrega el total en letras), `POST /api/fac/documentos/{id}/anular` (FAC-04 · `ANULAR`, sin caché, cuerpo `{motivo}`; devuelve el detalle).
+
+#### Fase 9B: caja (V045 y V046)
+
+Especificación §4.7 (FAC-05). **Decisiones del usuario (2026-12-12):** permisos FAC-05: `CREAR` abre la caja y registra salidas, `EDITAR` la cierra, `ANULAR` anula salidas, `IMPRIMIR` cuadre y corte parcial, `VER` consulta. Cada usuario ve sus cajas; el administrador, todas las de la sucursal. Una caja abierta por usuario en total, en la sucursal donde la abrió. Salidas: solo el dueño, en su caja abierta (el administrador no registra salidas en una caja ajena); concepto obligatorio hasta 500; con gasto, categoría no de sistema, proveedor y número opcionales; el comprobante se adjunta después en EGR-01. Anular una salida: el dueño o el administrador, con la caja abierta y motivo. Cierre: efectivo esperado = fondo + cobros en efectivo vigentes − salidas vigentes; las demás formas, la suma de sus cobros vigentes; lo contado va por el efectivo siempre y por cada forma con movimientos; con diferencia, observación obligatoria (su tratamiento queda pendiente con el contador). Devolución al anular: ver `fac.fn_documento_devolucion`. Con `CAJA_OBLIGATORIA = NO` se emite sin caja si la del usuario está en otra sucursal o no hay; con `SI`, se rechaza. El cambio de sucursal no se bloquea.
+
+| Objeto | Detalle |
+|---|---|
+| `fac.caja_sesion` | `sucursal_id`, `usuario_id`, `fecha_apertura`, `monto_apertura numeric(14,2) ≥ 0`, `estado` `ABIERTA`/`CERRADA`, `fecha_cierre`, `usuario_cierre_id`, `observacion_cierre(500)`. `ck_caja_sesion_cierre` (cerrada ⇔ datos de cierre), `ck_caja_sesion_observacion`. `uq_caja_sesion_abierta (usuario_id) WHERE estado = 'ABIERTA'` (una abierta por usuario en total); `ix_caja_sesion_sucursal_apertura` |
+| `fac.caja_salida` | `caja_sesion_id`, `tipo` `SALIDA`/`DEVOLUCION`, `fecha`, `monto > 0`, `concepto(500)`, `documento_id` (obligatorio solo en `DEVOLUCION`, `CHECK`), `estado` `VIGENTE`/`ANULADA` con motivo, fecha y usuario de anulación, `usuario_creacion_id`. `uq_caja_salida_devolucion (documento_id)`: una devolución por documento |
+| `fac.caja_cierre_detalle` | PK `(caja_sesion_id, forma_pago_id)`: `esperado`, `contado ≥ 0`, `diferencia` (`GENERATED`: contado − esperado). Es la foto del cuadre: no cambia después |
+| `fac.documento` | FK `fk_documento_caja_sesion_id`; índices `ix_documento_caja_sesion` y `ix_documento_sin_caja (usuario_creacion_id, sucursal_id, fecha) WHERE caja_sesion_id IS NULL` |
+| `egr.egreso` | `caja_salida_id` (FK, solo origen `MANUAL`: `ck_egreso_caja_salida`; `uq_egreso_caja_salida`). `egr.fn_egreso_proteger` reemplazada: en un gasto de caja, la fecha y el monto no cambian |
+| `fac.fn_caja_proteger()` | Triggers de fila y de `TRUNCATE` en las tres tablas → 51660. Solo `ABIERTA` → `CERRADA` con los datos de cierre y `VIGENTE` → `ANULADA` en salidas; el detalle no cambia; nada se borra |
+| `fac.fn_caja_esperado(id)` → tabla | Por forma de pago: `cobrado` (pagos de documentos vigentes de la caja), `salidas` (vigentes, solo efectivo) y `esperado` (el efectivo suma el fondo). El efectivo siempre aparece; las demás formas, si tienen cobros |
+| `fac.fn_caja_efectivo_esperado(id)`, `fac.fn_lempiras(n)`, `fac.fn_caja_json`, `fac.fn_caja_salida_json` | Esperado de efectivo; "L 1,234.50" para los mensajes; fotos para la bitácora |
+| `fac.fn_caja_obtener(suc, id, usuario)` | La caja de la sucursal (51651, 404) y del usuario o del administrador (51656, 403) |
+| `fac.fn_caja_abrir(p_sucursal_id, p_monto_apertura, p_usuario_accion_id, p_direccion_ip) → integer` | FAC-05 · `CREAR`. 51640 fondo; mes de hoy, sucursal, candado del usuario; 51641 si ya tiene una abierta (en cualquier sucursal). Bitácora `FAC-05`/`CREAR` |
+| `fac.fn_caja_salida_registrar(p_sucursal_id, p_monto, p_concepto, p_categoria_gasto_id, p_proveedor_id, p_numero_documento, p_usuario_accion_id, p_direccion_ip) → integer` | FAC-05 · `CREAR`. 51643 monto, 51644 concepto; con categoría, `egr.fn_gasto_validar` (517xx); proveedor o número sin categoría: 51701. Caja propia abierta en esta sucursal (51642); 51645 si deja el esperado en negativo. Con categoría (no de sistema, 51702), proveedor activo y par libre (51708/51709): egreso `MANUAL` ligado (`caja_salida_id`), fecha de hoy, descripción = concepto. Bitácora `FAC-05`/`CREAR` de la salida (y del egreso) |
+| `fac.fn_caja_salida_anular(p_sucursal_id, p_id, p_motivo, p_usuario_accion_id, p_direccion_ip)` | FAC-05 · `ANULAR`. 51646 (404), 51649 ni dueño ni administrador (403), 51661 una `DEVOLUCION` no se anula, 51648 motivo, 51647 ya anulada, 51650 caja cerrada (antes y después de los bloqueos). Anula también su gasto. Bitácora `FAC-05`/`ANULAR` |
+| `fac.fn_caja_cerrar(p_sucursal_id, p_id, p_contado jsonb, p_observacion, p_usuario_accion_id, p_direccion_ip)` | FAC-05 · `EDITAR`. `p_contado`: `[{"forma_pago_id", "monto"}]`. 51651, 51652 (403), 51653 ya cerrada, 51654 formato / forma faltante o sobrante / monto, 51655 observación (falta con diferencia, o > 500). Guarda el detalle con el esperado del momento y pasa a `CERRADA`. Bitácora `FAC-05`/`EDITAR` |
+| `fac.fn_caja_actual(p_sucursal_id, p_usuario_id) → jsonb` | `{cajaSesionId, sucursalId, sucursal, enEstaSucursal, fechaApertura}` o `NULL`. Lo usan FAC-01 (opciones) y FAC-05 |
+| `fac.fn_caja_detalle(p_sucursal_id, p_id, p_usuario_id) → jsonb` | Encabezado; `esPropia`, `puedeCerrar`, `puedeRegistrarSalidas`, `puedeAnularSalidas`; `efectivo{apertura, cobrado, salidas, esperado}` (en vivo si está abierta; el del cierre si está cerrada); `formas[]` con esperado, contado y diferencia; `documentos[]` (número, cliente, total, estado, efectivo); `salidas[]` (con el documento de la devolución y el gasto); `sinCaja[]`. **V046:** `sinCaja` son los documentos del dueño emitidos sin caja en **cualquier sucursal** entre la apertura y el cierre (o ahora), con el nombre de la sucursal. Con la regla de emisión, en la sucursal de la caja nunca hay documentos sin caja mientras está abierta: la versión de V045 (misma sucursal) siempre daba la lista vacía |
+| `fac.fn_caja_listar(p_sucursal_id, p_usuario_id, p_desde, p_hasta, p_estado, p_limite)` | Historial por fecha de apertura: las propias; el administrador, todas las de la sucursal. Esperado de efectivo y suma de diferencias, con `total_filas` |
+| `fac.fn_caja_imprimir(p_sucursal_id, p_id, p_usuario_accion_id, p_direccion_ip) → jsonb` | FAC-05 · `IMPRIMIR`: `{encabezado (de la sucursal de la caja), corteParcial (abierta), impreso, caja: detalle}`. Bitácora `FAC-05`/`IMPRIMIR` |
+| `fac.fn_documento_emitir(...)` | **Reemplazada** (misma firma): toma la caja abierta del usuario `FOR SHARE`; si es de esta sucursal, el documento queda en ella; si no hay o es de otra, con `CAJA_OBLIGATORIA = SI` → 51605 (el mensaje nombra la sucursal de su caja), con `NO` se emite sin caja |
+| `fac.fn_documento_devolucion(p_sucursal_id, p_id, p_usuario_id) → jsonb` | Qué pasa con el efectivo al anular: `{efectivo, modo, cajaSesionId, codigo, impedimento}`. `SIN_EFECTIVO`; `CAJA_ABIERTA` (la caja del documento sigue abierta: su esperado baja; 51659 si quedaría en negativo); `DEVOLUCION` (caja cerrada o sin caja y quien anula tiene su caja abierta en esta sucursal: salida `DEVOLUCION`; 51658 si no alcanza); `SIN_CAJA` (quien anula no tiene caja aquí: con `CAJA_OBLIGATORIA = SI`, 51657; con `NO`, se anula sin salida). FAC-04 la muestra antes de anular |
+| `fac.fn_documento_anular(...)` | **Reemplazada** (misma firma): bloqueos de caja (ver §7), aplica `fn_documento_devolucion` (su `codigo` se lanza como error), registra la salida `DEVOLUCION` y devuelve `{efectivo, cajaSesionId, devolucion{modo, cajaSesionId, cajaSalidaId, monto}}`; la bitácora lleva `devolucion` |
+| `egr.fn_egreso_listar(...)` | **Reemplazada** (mismas columnas): `origen_referencia` "Salida de caja N.º X" y `editable_fecha_monto` falso en un gasto de caja |
+| `egr.fn_gasto_editar`, `egr.fn_gasto_anular` | **Reemplazadas:** en un gasto de caja, 51731 si cambian la fecha o el monto; 51732 al anularlo (se anula la salida en FAC-05) |
+| `cfg.fn_sucursal_cambiar_estado(...)` | **Reemplazada:** 51140 al desactivar una sucursal con una caja abierta |
+| `seg.pantalla` | V045 habilita FAC-05 |
+
+API de la Fase 9B (`api/fac/caja`, FAC-05): `GET opciones` (categorías sin las de sistema, proveedores, `CAJA_OBLIGATORIA`), `GET actual`, `GET` (historial: `desde`, `hasta`, `estado`) y `GET {id}` con `VER`; `POST` (abrir) y `POST salidas` con `CREAR`; `POST salidas/{id}/anular` con `ANULAR`; `POST {id}/cerrar` con `EDITAR`; `POST {id}/impresion` con `IMPRIMIR`. `GET /api/fac/opciones` agrega `cajaActual`; `GET /api/fac/documentos/{id}` agrega `devolucion`; `POST /api/fac/documentos/{id}/anular` agrega `resultadoCaja` y el mensaje dice qué pasó con el efectivo.
 
 ### `egr` (Fase 7: V038 y V039)
 
@@ -797,6 +833,7 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51137 | — (422) | La sucursal ya tiene CAI registrados: su establecimiento no se puede cambiar. | `cfg.fn_sucursal_editar` |
 | 51138 | — (422) | Es la única sucursal activa: no se puede desactivar. | `cfg.fn_sucursal_cambiar_estado` |
 | 51139 | — (422) | La sucursal no existe o está inactiva. | `cfg.fn_sucursal_verificar_activa` |
+| 51140 | — (422) | La sucursal tiene una caja abierta: ciérrela antes de desactivar la sucursal. | `cfg.fn_sucursal_cambiar_estado` |
 
 | 51201 | `NO_ENCONTRADO` (404) | El impuesto no existe. | `cat.fn_impuesto_editar`, `cat.fn_impuesto_verificar` |
 | 51202 | — (422) | El nombre es obligatorio. | Funciones de crear y editar de `cat` |
@@ -924,7 +961,7 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51602 | `NO_AUTORIZADO` (403) | No tiene permiso para emitir recibos internos. | `fac.fn_documento_emitir` |
 | 51603 | — (422) | Escriba el nombre del cliente (por ejemplo, Consumidor final), hasta 150 caracteres. | `fac.fn_documento_emitir` |
 | 51604 | — (422) | El RTN del cliente debe tener 14 dígitos, sin guiones. | `fac.fn_documento_emitir` |
-| 51605 | — (422) | La caja es obligatoria (CAJA_OBLIGATORIA = SI) y todavía no está disponible… | `fac.fn_documento_emitir` |
+| 51605 | — (422) | La caja es obligatoria: abra su caja para emitir documentos. / … y su caja está abierta en la sucursal X: … (V045) | `fac.fn_documento_emitir` |
 | 51606 | — (422) | Agregue al menos un servicio o artículo. / Un documento admite hasta 100 líneas. / Línea N: formato no válido. | `fac.fn_documento_emitir` |
 | 51607 | — (422) | Línea N: elija un servicio o un artículo. | `fac.fn_documento_emitir` |
 | 51608 | — (422) | Línea N: la cantidad debe ser un número entero de 1 a 9999. | `fac.fn_documento_emitir` |
@@ -956,6 +993,28 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51634 | — (422) | El documento ya está anulado. | `fac.fn_documento_anular` |
 | 51635 | — (422) | La factura N es de MM/AAAA: una factura SAR solo se anula en su mes de emisión. | `fac.fn_documento_anular` |
 | 51636 | — (422) | Elija el formato de la impresión: matricial o carta. | `fac.fn_documento_reimprimir` |
+| 51640 | — (422) | El fondo de apertura debe ser 0 o más, con hasta 2 decimales. | `fac.fn_caja_abrir` |
+| 51641 | — (422) | Ya tiene una caja abierta en la sucursal X: ciérrela antes de abrir otra. | `fac.fn_caja_abrir` |
+| 51642 | — (422) | No tiene una caja abierta: ábrala para registrar salidas. / Su caja abierta es de la sucursal X… | `fac.fn_caja_salida_registrar` |
+| 51643 | — (422) | El monto de la salida debe ser mayor que 0, con hasta 2 decimales. | `fac.fn_caja_salida_registrar` |
+| 51644 | — (422) | Escriba el concepto de la salida (hasta 500 caracteres). | `fac.fn_caja_salida_registrar` |
+| 51645 | — (422) | La salida deja el efectivo esperado en negativo: en la caja hay L N. | `fac.fn_caja_salida_registrar` |
+| 51646 | `NO_ENCONTRADO` (404) | La salida no existe en esta sucursal. | `fac.fn_caja_salida_anular` |
+| 51647 | — (422) | La salida ya está anulada. | `fac.fn_caja_salida_anular` |
+| 51648 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `fac.fn_caja_salida_anular` |
+| 51649 | `NO_AUTORIZADO` (403) | Solo el dueño de la caja o el administrador anulan sus salidas. | `fac.fn_caja_salida_anular` |
+| 51650 | — (422) | La caja ya está cerrada: sus salidas no se anulan. | `fac.fn_caja_salida_anular` |
+| 51651 | `NO_ENCONTRADO` (404) | La caja no existe en esta sucursal. | `fac.fn_caja_obtener`, `fac.fn_caja_cerrar` |
+| 51652 | `NO_AUTORIZADO` (403) | Solo el dueño de la caja o el administrador la cierran. | `fac.fn_caja_cerrar` |
+| 51653 | — (422) | La caja ya está cerrada. | `fac.fn_caja_cerrar` |
+| 51654 | — (422) | Lo contado no tiene el formato esperado. / Indique lo contado en X. / … incluye una forma de pago sin cobros en esta caja. / … debe ser 0 o más. | `fac.fn_caja_cerrar` |
+| 51655 | — (422) | Lo contado no coincide con lo esperado: escriba una observación… / La observación admite hasta 500 caracteres. | `fac.fn_caja_cerrar` |
+| 51656 | `NO_AUTORIZADO` (403) | Solo el dueño de la caja o el administrador la consultan. | `fac.fn_caja_obtener` |
+| 51657 | — (422) | La caja es obligatoria: abra su caja en esta sucursal para devolver el efectivo (L N). | `fac.fn_documento_devolucion`, `fac.fn_documento_anular` |
+| 51658 | — (422) | Hay que devolver L N en efectivo y su caja solo tiene L M. | `fac.fn_documento_devolucion`, `fac.fn_documento_anular` |
+| 51659 | — (422) | El documento cobró L N en efectivo y su caja (N.º X) solo tiene L M: anularlo dejaría el efectivo esperado en negativo. | `fac.fn_documento_devolucion`, `fac.fn_documento_anular` |
+| 51660 | — (422) | Las cajas, sus salidas y sus cuadres no se modifican ni se borran… | `fac.fn_caja_proteger` |
+| 51661 | — (422) | La devolución de un documento anulado no se anula: el efectivo ya se entregó. | `fac.fn_caja_salida_anular` |
 | 51701 | — (422) | Elija la categoría del gasto. / La categoría de gasto no existe o está inactiva. | `egr.fn_gasto_validar`, `egr.fn_gasto_categoria_verificar` |
 | 51702 | — (422) | La categoría "X" es del sistema: no se usa en gastos manuales. | `egr.fn_gasto_categoria_verificar` |
 | 51703 | — (422) | Indique la fecha del gasto. / La fecha del gasto no puede ser futura. | `egr.fn_gasto_validar` |
@@ -986,6 +1045,8 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51728 | — (422) | El consumo ya está anulado. | `egr.fn_consumo_anular` |
 | 51729 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `egr.fn_consumo_anular` |
 | 51730 | — (422) | Los consumos internos no se modifican ni se borran; solo se anulan. | `egr.fn_consumo_proteger` |
+| 51731 | — (422) | Este gasto es de la salida de caja N.º X: la fecha y el monto no cambian. | `egr.fn_gasto_editar` |
+| 51732 | — (422) | Este gasto es de la salida de caja N.º X: se anula anulando la salida en Caja. | `egr.fn_gasto_anular` |
 | 51801 | `NO_AUTORIZADO` (403) | Solo quien tiene todas las sucursales puede ver los reportes de todas. | `rep.fn_sucursal_resolver` |
 | 51802 | `NO_AUTORIZADO` (403) | No tiene acceso a esa sucursal o está inactiva. | `rep.fn_sucursal_resolver` |
 | 51803 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `rep.fn_rango_validar` |
@@ -1020,7 +1081,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04. En la Fase 7: EGR-01 (V038) y EGR-02 (V039). En la Fase 8A (V040): REP-01 a REP-06. CLI-05 muestra los insumos del paciente con EGR-02 · `VER`.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04. En la Fase 7: EGR-01 (V038) y EGR-02 (V039). En la Fase 8A (V040): REP-01 a REP-06. En la Fase 9B (V045): FAC-05. CLI-05 muestra los insumos del paciente con EGR-02 · `VER`.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|

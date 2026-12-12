@@ -11,7 +11,7 @@ namespace Consultorio.Api.Services;
 
 public interface IFacturacionService
 {
-    Task<OpcionesFacturacionDto> OpcionesAsync(int rolId);
+    Task<OpcionesFacturacionDto> OpcionesAsync(int rolId, int usuarioId);
     Task<ListadoConTope<ItemFacturableDto>> BuscarItemsAsync(string? texto);
     Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto);
     Task<AtencionFacDto> AtencionAsync(int atencionId);
@@ -20,9 +20,10 @@ public interface IFacturacionService
     Task<JsonElement> HojaEmisionAsync(int documentoId, int usuarioId);
 }
 
-public sealed class FacturacionService(IFacturacionRepository repositorio, IPermisoService permisos) : IFacturacionService
+public sealed class FacturacionService(IFacturacionRepository repositorio, ICajaRepository caja, IPermisoService permisos)
+    : IFacturacionService
 {
-    public async Task<OpcionesFacturacionDto> OpcionesAsync(int rolId)
+    public async Task<OpcionesFacturacionDto> OpcionesAsync(int rolId, int usuarioId)
     {
         var p = await repositorio.ParametrosAsync();
         var hoy = DateOnly.FromDateTime(p.Hoy);
@@ -51,6 +52,7 @@ public sealed class FacturacionService(IFacturacionRepository repositorio, IPerm
             FacturarSinStock = p.FacturarSinStock,
             ReciboCalculaIsv = p.ReciboCalculaIsv == "SI",
             CajaObligatoria = p.CajaObligatoria == "SI",
+            CajaActual = await caja.ActualAsync(usuarioId) is { } actual ? Clinica.Documento(actual) : null,
             PuedeRecibo = await permisos.TieneAsync(rolId, "FAC-01", Acciones.Recibo),
             PuedeSinStock = await permisos.TieneAsync(rolId, "FAC-01", Acciones.SinStock),
             FormasPago = await repositorio.FormasPagoAsync(),
@@ -144,15 +146,17 @@ public interface IDocumentosService
 {
     Task<ListadoConTope<DocumentoListadoDto>> ListarAsync(string? numero, DateOnly? desde, DateOnly? hasta, string? cliente,
         string? estado, string? tipo);
-    /// <summary>Detalle del documento de la sucursal: líneas, pagos, egreso, efectivo cobrado y, si no se puede anular, por qué.</summary>
-    Task<JsonElement> DetalleAsync(int documentoId);
+    /// <summary>Detalle del documento de la sucursal: líneas, pagos, egreso, efectivo cobrado, si no se puede anular por
+    /// qué, y qué pasaría con el efectivo si lo anula este usuario (devolucion, Fase 9B).</summary>
+    Task<JsonElement> DetalleAsync(int documentoId, int usuarioId);
     /// <summary>Hoja del documento (siempre COPIA) en MATRICIAL o CARTA, con el total en letras. Queda en la bitácora.</summary>
     Task<JsonElement> ReimprimirAsync(int documentoId, string formato, int usuarioAccionId, string? ip);
-    /// <summary>Anula el documento y devuelve su detalle actualizado.</summary>
+    /// <summary>Anula el documento y devuelve su detalle actualizado, con resultadoCaja: lo que pasó con el efectivo
+    /// ({modo, cajaSesionId, cajaSalidaId, monto}).</summary>
     Task<JsonElement> AnularAsync(int documentoId, string motivo, int usuarioAccionId, string? ip);
 }
 
-public sealed class DocumentosService(IFacturacionRepository repositorio) : IDocumentosService
+public sealed class DocumentosService(IFacturacionRepository repositorio, ICajaRepository caja) : IDocumentosService
 {
     public static readonly string[] Estados = ["VIGENTE", "ANULADO"];
     public static readonly string[] Tipos = ["FACTURA", "RECIBO"];
@@ -188,16 +192,22 @@ public sealed class DocumentosService(IFacturacionRepository repositorio) : IDoc
         }, limite);
     }
 
-    public async Task<JsonElement> DetalleAsync(int documentoId) =>
-        Clinica.Documento(await repositorio.DetalleAsync(documentoId));
+    public async Task<JsonElement> DetalleAsync(int documentoId, int usuarioId)
+    {
+        var nodo = JsonNode.Parse(await repositorio.DetalleAsync(documentoId))!.AsObject();
+        nodo["devolucion"] = JsonNode.Parse(await caja.DevolucionAsync(documentoId, usuarioId));
+        return JsonSerializer.SerializeToElement(nodo);
+    }
 
     public async Task<JsonElement> ReimprimirAsync(int documentoId, string formato, int usuarioAccionId, string? ip) =>
         FacturacionService.ConTotalEnLetras(await repositorio.ReimprimirAsync(documentoId, formato, usuarioAccionId, ip));
 
     public async Task<JsonElement> AnularAsync(int documentoId, string motivo, int usuarioAccionId, string? ip)
     {
-        await repositorio.AnularAsync(documentoId, motivo, usuarioAccionId, ip);
-        return await DetalleAsync(documentoId);
+        var resultado = JsonNode.Parse(await repositorio.AnularAsync(documentoId, motivo, usuarioAccionId, ip))!;
+        var nodo = JsonNode.Parse(await repositorio.DetalleAsync(documentoId))!.AsObject();
+        nodo["resultadoCaja"] = resultado["devolucion"]?.DeepClone();
+        return JsonSerializer.SerializeToElement(nodo);
     }
 
     private static string? Filtro(string? valor, string[] admitidos, string mensaje)
@@ -207,4 +217,90 @@ public sealed class DocumentosService(IFacturacionRepository repositorio) : IDoc
             throw new ReglaNegocioException(mensaje, StatusCodes.Status400BadRequest);
         return v;
     }
+}
+
+// ---------- FAC-05 Caja (Fase 9B) ----------
+
+public interface ICajaService
+{
+    Task<OpcionesCajaDto> OpcionesAsync();
+    /// <summary>La caja abierta del usuario (en cualquier sucursal) o null.</summary>
+    Task<JsonElement?> ActualAsync(int usuarioId);
+    /// <summary>Sesiones de la sucursal: las del usuario o, si es administrador, todas.</summary>
+    Task<ListadoConTope<CajaListadoDto>> ListarAsync(int usuarioId, DateOnly? desde, DateOnly? hasta, string? estado);
+    Task<JsonElement> DetalleAsync(int cajaSesionId, int usuarioId);
+    Task<JsonElement> AbrirAsync(CajaAbrirRequest r, int usuarioAccionId, string? ip);
+    Task<JsonElement> RegistrarSalidaAsync(CajaSalidaRequest r, int usuarioAccionId, string? ip);
+    Task<JsonElement> AnularSalidaAsync(int cajaSalidaId, string motivo, int usuarioAccionId, string? ip);
+    Task<JsonElement> CerrarAsync(int cajaSesionId, CajaCerrarRequest r, int usuarioAccionId, string? ip);
+    /// <summary>Cuadre (cerrada) o corte parcial (abierta), con el encabezado de la sucursal. Queda en la bitácora.</summary>
+    Task<JsonElement> ImprimirAsync(int cajaSesionId, int usuarioAccionId, string? ip);
+}
+
+public sealed class CajaService(ICajaRepository repositorio, IFacturacionRepository facturacion, ICatalogosRepository catalogos)
+    : ICajaService
+{
+    public static readonly string[] Estados = ["ABIERTA", "CERRADA"];
+
+    public async Task<OpcionesCajaDto> OpcionesAsync() => new()
+    {
+        Categorias = (await catalogos.ListarCategoriasGastoAsync(null, true, Catalogo.Limite)).Where(c => !c.EsSistema).ToList(),
+        Proveedores = await catalogos.ListarProveedoresAsync(null, true, Catalogo.Limite),
+        CajaObligatoria = (await facturacion.ParametrosAsync()).CajaObligatoria == "SI"
+    };
+
+    public async Task<JsonElement?> ActualAsync(int usuarioId) =>
+        await repositorio.ActualAsync(usuarioId) is { } actual ? Clinica.Documento(actual) : null;
+
+    public async Task<ListadoConTope<CajaListadoDto>> ListarAsync(int usuarioId, DateOnly? desde, DateOnly? hasta, string? estado)
+    {
+        if (desde is not null && hasta is not null && hasta < desde)
+            throw new ReglaNegocioException("La fecha final no puede ser anterior a la inicial.", StatusCodes.Status400BadRequest);
+        var e = Catalogo.Vacio(estado)?.ToUpperInvariant();
+        if (e is not null && !Estados.Contains(e))
+            throw new ReglaNegocioException("El estado debe ser ABIERTA o CERRADA.", StatusCodes.Status400BadRequest);
+        const int limite = ListadoConTope<object>.LimitePorDefecto;
+        var filas = await repositorio.ListarAsync(usuarioId, desde?.ToDateTime(TimeOnly.MinValue),
+            hasta?.ToDateTime(TimeOnly.MinValue), e, limite);
+        return ListadoConTope<CajaListadoDto>.Crear(filas, f => f.TotalFilas, f => new CajaListadoDto
+        {
+            CajaSesionId = f.CajaSesionId,
+            UsuarioId = f.UsuarioId,
+            Usuario = f.UsuarioNombre,
+            FechaApertura = f.FechaApertura,
+            MontoApertura = f.MontoApertura,
+            Estado = f.Estado,
+            FechaCierre = f.FechaCierre,
+            UsuarioCierre = f.UsuarioCierre,
+            EfectivoEsperado = f.EfectivoEsperado,
+            Diferencia = f.Diferencia
+        }, limite);
+    }
+
+    public async Task<JsonElement> DetalleAsync(int cajaSesionId, int usuarioId) =>
+        Clinica.Documento(await repositorio.DetalleAsync(cajaSesionId, usuarioId));
+
+    public async Task<JsonElement> AbrirAsync(CajaAbrirRequest r, int usuarioAccionId, string? ip) =>
+        await DetalleAsync(await repositorio.AbrirAsync(r.MontoApertura, usuarioAccionId, ip), usuarioAccionId);
+
+    public async Task<JsonElement> RegistrarSalidaAsync(CajaSalidaRequest r, int usuarioAccionId, string? ip)
+    {
+        var salida = await repositorio.RegistrarSalidaAsync(r, usuarioAccionId, ip);
+        return await DetalleAsync(await repositorio.CajaDeSalidaAsync(salida), usuarioAccionId);
+    }
+
+    public async Task<JsonElement> AnularSalidaAsync(int cajaSalidaId, string motivo, int usuarioAccionId, string? ip)
+    {
+        await repositorio.AnularSalidaAsync(cajaSalidaId, motivo, usuarioAccionId, ip);
+        return await DetalleAsync(await repositorio.CajaDeSalidaAsync(cajaSalidaId), usuarioAccionId);
+    }
+
+    public async Task<JsonElement> CerrarAsync(int cajaSesionId, CajaCerrarRequest r, int usuarioAccionId, string? ip)
+    {
+        await repositorio.CerrarAsync(cajaSesionId, r, usuarioAccionId, ip);
+        return await DetalleAsync(cajaSesionId, usuarioAccionId);
+    }
+
+    public async Task<JsonElement> ImprimirAsync(int cajaSesionId, int usuarioAccionId, string? ip) =>
+        Clinica.Documento(await repositorio.ImprimirAsync(cajaSesionId, usuarioAccionId, ip));
 }

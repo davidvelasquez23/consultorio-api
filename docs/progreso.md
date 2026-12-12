@@ -17,7 +17,7 @@
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **Terminada:** 8A (2026-12-11) y 8B (2026-12-12), revisadas |
-| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **9A terminada (2026-12-12)** y revisada, con su ajuste (V044); 9B (caja) y 9C (cierre de mes) pendientes |
+| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **9A terminada (2026-12-12)** y revisada, con su ajuste (V044); **9B (caja) terminada (2026-12-12)**, en revisión; 9C (cierre de mes) pendiente |
 | 10 | Puesta en producción en Render | Pendiente |
 
 ---
@@ -1690,3 +1690,106 @@ El usuario aprobó los puntos 1 (nota sin exigir médico activo) y 2 (redacción
 - **Base limpia** al terminar.
 
 **Siguiente:** Fase 9B (caja, FAC-05), cuando el usuario dé el OK.
+
+---
+
+## Fase 9B · Caja (FAC-05) (2026-12-12)
+
+### Decisiones del usuario
+
+- **Permisos FAC-05:**
+  - `CREAR`: abrir la caja y registrar salidas;
+  - `EDITAR`: cerrarla;
+  - `ANULAR`: anular salidas;
+  - `IMPRIMIR`: cuadre y corte parcial;
+  - `VER`: consultar.
+- **Historial:** cada usuario ve sus cajas; el administrador, todas las de la sucursal.
+- **Salidas:**
+  - solo el dueño, en su caja abierta; el administrador no registra salidas en una caja ajena;
+  - concepto obligatorio, hasta 500 caracteres;
+  - con gasto: categoría que no sea de sistema; proveedor y número opcionales;
+  - el comprobante se adjunta después en EGR-01.
+- **Anular una salida:** el dueño o el administrador, con la caja abierta y con motivo.
+- **Cierre:**
+  - efectivo esperado = fondo + cobros en efectivo vigentes − salidas vigentes;
+  - en las demás formas, la suma de sus cobros vigentes;
+  - lo contado va por el efectivo siempre y por cada forma con movimientos;
+  - con diferencia, la observación es obligatoria. El tratamiento de la diferencia queda pendiente con el contador.
+- **Devolución al anular un documento:**
+  - de una caja cerrada o sin caja, si quien anula tiene su caja abierta en esta sucursal: salida `DEVOLUCION` automática; si la caja no alcanza, se rechaza;
+  - si quien anula no tiene caja abierta: con `CAJA_OBLIGATORIA = SI` se rechaza; con `NO` se anula sin salida y el mensaje lo dice;
+  - si el documento es de una caja todavía abierta: su esperado baja; si quedaría en negativo, se rechaza.
+- **Documentos sin caja:** se advierten en el cuadre.
+- **Caja abierta en otra sucursal:** con `NO` se emite sin caja; con `SI` se rechaza. El cambio de sucursal no se bloquea.
+- **Cuadre impreso:** cada documento (número, cliente, total, estado) y cada salida, con los totales al final.
+
+### Base de datos
+
+- **V045** (`8430c6fd…`, commit `b367677`): tablas `fac.caja_sesion`, `fac.caja_salida` y `fac.caja_cierre_detalle`, protegidas con triggers (51660). Aplicada con `aplicar_migracion` y verificada: 3 tablas, 14 funciones `fn_caja*`, 6 triggers, 7 índices, 3 restricciones y FAC-05 habilitada.
+  - Funciones de abrir, salida, anular salida, cerrar, actual, detalle, historial e impresión.
+  - `fac.fn_documento_devolucion`: dice qué pasa con el efectivo al anular.
+  - Reemplazadas: `fn_documento_emitir` (toma la caja) y `fn_documento_anular` (devolución).
+  - EGR-01: `egr.egreso.caja_salida_id`. Un gasto de caja no cambia fecha ni monto (51731) ni se anula en EGR-01 (51732).
+  - CFG-06: no se desactiva una sucursal con una caja abierta (51140).
+  - Detalle en `database.md` (§9 `fac`, Fase 9B), orden de bloqueos en §7 y códigos en §10.
+- **V046** (`d88291b0…`, commit `32aaf3e`): corrige `fac.fn_caja_detalle`. Detalle en "Para la revisión".
+
+### Backend
+
+- `api/fac/caja`, con un permiso por acción:
+  - `VER`: `GET opciones`, `GET actual`, `GET` (historial) y `GET {id}`;
+  - `CREAR`: `POST` (abrir) y `POST salidas`;
+  - `ANULAR`: `POST salidas/{id}/anular`;
+  - `EDITAR`: `POST {id}/cerrar`;
+  - `IMPRIMIR`: `POST {id}/impresion`.
+- `GET /api/fac/opciones` agrega `cajaActual`.
+- `GET /api/fac/documentos/{id}` agrega `devolucion`.
+- La anulación agrega `resultadoCaja`, y su mensaje dice qué pasó con el efectivo.
+
+### Frontend
+
+- **FAC-05:**
+  - abrir con fondo;
+  - resumen del efectivo (fondo, cobrado, salidas, esperado);
+  - formas de pago, documentos y salidas de la caja;
+  - registrar salida con gasto opcional, anular salida, cerrar con lo contado por forma (la diferencia se ve al escribir) y observación;
+  - historial filtrado por fechas y estado;
+  - aviso de los documentos emitidos sin caja en otra sucursal.
+- **Impresión** (`/imprimir/fac/caja/:id`): cuadre, o corte parcial marcado "CORTE PARCIAL — NO ES CIERRE".
+- **FAC-01:** avisa si no hay caja o si está en otra sucursal, y bloquea la emisión con `CAJA_OBLIGATORIA = SI`.
+- **FAC-04:** antes de anular muestra qué pasará con el efectivo, y lo bloquea si la base da un impedimento. Después, el mensaje del resultado.
+- **EGR-01:** el gasto de una salida de caja explica que no cambia fecha ni monto, y no ofrece anularlo.
+- `cli/Anular.jsx` pasa a `alAnulado` lo que devolvió la anulación (las demás pantallas lo ignoran).
+
+### Pruebas
+
+- **Backend: 541 en total, 540 en verde y 1 omitida** (R2 real), con concurrencia activada, en 7 min 15 s.
+  - `CajaBaseTests` (17):
+    - abrir, esperado y salidas (dueño, esperado no negativo, gasto ligado y sus reglas en EGR-01);
+    - anular salida y cierre (lo contado, observación, el administrador cierra una caja ajena, cuadre congelado);
+    - emisión con `CAJA_OBLIGATORIA` y documentos sin caja en otra sucursal;
+    - devolución: 51657, 51658, 51659, `SIN_CAJA`, `SIN_EFECTIVO`, y 51661 para la devolución;
+    - visibilidad, impresión, protecciones y 51140.
+  - `CajaHttpTests` (3): flujo completo, permiso por acción (403, 404, 422) y el mensaje de FAC-04.
+  - `CajaConcurrenciaTests` (2):
+    - dos aperturas simultáneas del mismo usuario se esperan y queda una sola caja;
+    - desactivar la sucursal y abrir una caja en ella se esperan entre sí.
+  - `FacturacionConsultaHttpTests`: el mensaje de anular ahora dice que el efectivo no salió de ninguna caja.
+- **Frontend: 202 de 202** (`caja.test.js` nueva, con 12). `lint` y `build` limpios.
+- **Base limpia** al terminar, verificada con el MCP: sin cajas, salidas, cierres ni usuarios o sucursales de prueba. `schema_migrations` en la versión 46.
+
+### Para la revisión
+
+1. **Corrección de `sinCaja` (V046):**
+   - V045 listaba los documentos sin caja de la misma sucursal, como se acordó, pero esa lista siempre salía vacía: mientras la caja está abierta, todo lo que el dueño emite en esa sucursal entra en ella.
+   - V046 lista los del dueño emitidos sin caja en **cualquier sucursal** mientras la caja estuvo abierta, con el nombre de la sucursal. Eso es lo que la caja no cuenta.
+2. **Agregado propio (51661):** una salida `DEVOLUCION` no se anula. El efectivo ya se entregó al cliente y el documento sigue anulado. ¿De acuerdo?
+3. **EGR-01** reconoce el gasto de caja por su referencia ("Salida de caja N.º X"). No hizo falta cambiar las columnas de `egr.fn_egreso_listar`.
+4. **Pruebas de concurrencia más fuertes, pendientes de una decisión:**
+   - Las filas de caja no se pueden borrar (51660), así que una prueba no puede confirmar cajas y limpiarlas después. Solo hay pruebas que esperan y revierten.
+   - Quedan sin prueba de concurrencia: dos salidas simultáneas, emisión contra cierre y anulación contra salida.
+   - El orden de bloqueos sí está aplicado en esas funciones.
+   - Una opción: autorizar que la limpieza de esas pruebas desactive el trigger de protección dentro de su transacción (`/* autorizado */`).
+5. **Sin probar en el navegador.**
+
+**Siguiente:** Fase 9C (cierre de mes, CFG-05), cuando el usuario dé el OK.
