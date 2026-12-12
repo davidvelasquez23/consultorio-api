@@ -109,14 +109,15 @@ public sealed class BaseTests
         Assert.Equal(esperado, quinto.Hasta);
 
         // Mientras está bloqueado, el éxito se rechaza con 51002 (BLOQUEADO)
+        var principal = await db.SucursalPrincipalAsync();
         var bloqueado = await Assert.ThrowsAsync<PostgresException>(() =>
-            db.ExecuteAsync("SELECT seg.fn_login_registrar_exito(@usuarioId, NULL)", new { usuarioId }));
+            db.ExecuteAsync("SELECT seg.fn_login_registrar_exito(@usuarioId, @principal, NULL)", new { usuarioId, principal }));
         Assert.Equal("51002", bloqueado.SqlState);
         Assert.Equal("BLOQUEADO", bloqueado.Hint);
 
         // Vencido el bloqueo, el éxito pone el contador en 0
         await db.ExecuteAsync("UPDATE seg.usuario SET bloqueado_hasta = cfg.fn_ahora() - interval '1 minute' WHERE usuario_id = @usuarioId", new { usuarioId });
-        await db.ExecuteAsync("SELECT seg.fn_login_registrar_exito(@usuarioId, NULL)", new { usuarioId });
+        await db.ExecuteAsync("SELECT seg.fn_login_registrar_exito(@usuarioId, @principal, NULL)", new { usuarioId, principal });
         var estado = await db.QueryFirstOrDefaultAsync<(int Intentos, DateTime? Hasta)>(
             "SELECT intentos_fallidos, bloqueado_hasta FROM seg.usuario WHERE usuario_id = @usuarioId", new { usuarioId });
         Assert.Equal(0, estado.Intentos);

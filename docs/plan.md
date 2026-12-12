@@ -493,32 +493,87 @@ División acordada con el usuario (2026-12-12): **9A** clínica (notas aclarator
 
 ## Fase 10 · Puesta en producción en Render
 
-- **Variables de entorno:** `DATABASE_URL` (interna), `Jwt__Clave`, CORS con el dominio real, configuración de almacenamiento de adjuntos; nada en Git.
-- **Usuario de base con permisos mínimos** para la API (el dueño solo para migraciones).
-- **Migraciones:** el despliegue no ejecuta migraciones. Se aplican con el MCP (y quedan en `schema_migrations`) antes del merge a `main`, nunca destructivas sin autorización.
-- **Health check** `GET /health` configurado en Render; `ForwardedHeaders`, HTTPS/HSTS, límite de peticiones en el login.
-- **Static Site:** build `npm ci && npm run build`, publicación `dist`, rewrite SPA.
-- **Adjuntos persistentes** (D3) con su respaldo; pruebas de lectura, descarga, sustitución lógica y conservación tras reinicio y redeploy.
-- **Respaldos:** plan de pago de la base con backups/PITR, retención confirmada, prueba real de restauración en un entorno separado, procedimiento documentado (responsable y frecuencia).
-- **Sucursales reales** (Fase 4C): cargar sus datos y CAI en CFG-06 y CFG-02, y asignar los usuarios en SEG-02.
-- **Limpieza de la bitácora y de los datos generados durante la construcción**, con la autorización del usuario: un script en `db/scripts/`, revisado, autorizado y ejecutado con el MCP. Comprende las entradas de `seg.bitacora` de la construcción (inmutable: el script desactiva su protección solo en esa transacción), los datos de prueba (por ejemplo, los pacientes "(Datos de prueba)" del script 002 y su historial) y los adjuntos de prueba con sus archivos en R2. Después rige "nada se borra".
-- **Carga de datos reales** (especificación 10.6) y pruebas de punta a punta, incluida la factura en la impresora matricial real y la concurrencia en meses cerrados.
-- Revisión de logs sin datos clínicos (10.7).
-- **Hook que rechaza commits en `main`** (`.githooks/pre-commit`, Fase 4B): se desactiva al fusionar a `main`, con la autorización del usuario. En cada repo, `git config --unset core.hooksPath` antes de la fusión, y `git config core.hooksPath .githooks` al volver a `dav_cambios`. (Una fusión sin conflictos no ejecuta `pre-commit`; una con conflictos sí, al hacer el commit de la fusión.)
-- **Dónde corren las pruebas (Fase 8A, decisión del usuario):** hasta la Fase 10, todos los datos de `clinica_kw1m` son de prueba (incluida la compra de `annyg`), y las pruebas, también las de concurrencia, corren contra esa base. **Antes de operar con datos reales** hay que decidir dónde corren las pruebas (ya no podrán correr contra producción) y aplicar el candado propuesto:
-  - las pruebas leen solo `ConnectionStrings:Pruebas`;
-  - se omiten si la base es `clinica_kw1m` o si su nombre no termina en `_pruebas`;
-  - un MCP aparte, `postgres-pruebas`, para la base de pruebas.
-- **Plan de PostgreSQL en Render (decisión del usuario, antes de producción):** revisar memoria y conexiones del plan. Hoy (2026-12-11) la base tiene `shared_buffers` de 64 MB, `effective_cache_size` de 192 MB (alrededor de 256 MB de RAM) y `max_connections` = 100. Con todas las pruebas en paralelo la base entró en recuperación (Fase 8A), y las pruebas quedaron con 4 en paralelo y un pool de 20. Definir el plan con la carga real (usuarios simultáneos y la API con su pool) y fijar el `Max Pool Size` de la API acorde.
-- **Reseteo de datos (decisión del usuario; la lista exacta la confirma el usuario en esta fase):**
-  - **Se conservan:** usuarios, roles y permisos; artículos y los demás catálogos; médicos (con firma y sello); sucursales; la configuración (consultorio, logos, colores, parámetros).
-  - **Se borra todo lo operativo:** pacientes, citas, expediente, inventario, compras, facturas, recibos, egresos, consumos, cierres, bitácora y adjuntos (también en R2).
-  - **Se reinician** las secuencias y los correlativos.
-  - Va como script en `db/scripts/`, revisado y autorizado. Reemplaza la limpieza parcial descrita arriba.
-- **Limpieza de las pruebas de concurrencia de caja (V047, Fase 9B, autorizada por el usuario): revisar antes de producción.** `fac.fn_caja_proteger` deja borrar cajas, salidas y cuadres solo con `fac.limpiando_pruebas_concurrencia = 'si'` en la propia transacción y solo de sucursales cuyo nombre empieza con "[CONCURRENCIA] ". Decidir si se quita (migración que restablece la protección sin excepción) o se mantiene para la base de pruebas, y comprobar que en producción no hay sucursales con esa marca.
-- **Limpieza de las pruebas de concurrencia del cierre de mes (V048, Fase 9C, autorizada por el usuario): revisar antes de producción.** `cfg.fn_cierre_mes_proteger` deja borrar filas de `cfg.cierre_mes` y `cfg.cierre_mes_historial` solo con `cfg.limpiando_pruebas_concurrencia = 'si'` en la propia transacción y solo del año 2000. Decidir si se quita (migración que restablece la protección sin excepción) o se mantiene para la base de pruebas, y comprobar que en producción no hay cierres del año 2000.
-- **Primer cierre de mes en producción (Fase 9C):** el primer mes que se puede cerrar es el más antiguo con operaciones. Después del reseteo de datos, ese será el primer mes de operación real; los meses anteriores al primer cierre quedan cerrados.
-- **Secuencia de recetas** (`cli.receta_numero_seq`, Fase 4B): las pruebas consumen números (se revierten, pero la secuencia no), así que la numeración tiene huecos. **Se reinicia** para que la primera receta real sea la 1 (`ALTER SEQUENCE … RESTART`, como migración, después de la limpieza y solo si `cli.receta` está vacía).
+División aprobada por el usuario (2026-12-12). Los procedimientos paso a paso están en `docs/produccion.md`.
+
+| Parte | Contenido | Quién | Termina cuando |
+|---|---|---|---|
+| **A. Urgente** | Planes de Render, IP permitidas, repos privados y respaldos | Usuario | La base está en plan de pago |
+| **B. Técnica** | Código, migraciones y preparación de la base de pruebas | Agente | Publicado |
+| **C. Ensayo** | Credenciales, permisos de los roles, médicos, recorrido de punta a punta e impresora matricial | Los dos | El usuario aprueba el recorrido |
+| **D. Reseteo** | Respaldo, prueba de restauración, lista, autorización y borrado | Los dos | Conteos verificados |
+| **E. Arranque** | Contraseña de `admin`, CAI real, proveedores e inventario inicial | Usuario | Primera factura real correcta |
+
+El recorrido de punta a punta va **antes** del reseteo: después rige "nada se borra" y lo que genere quedaría para siempre.
+
+### A. Urgente (usuario)
+
+- Confirmar el plan de la base y pasarla a uno de pago (los gratis expiran a los 30 días y no tienen respaldos). Pasar la API a un plan que no se duerma.
+- Limitar las IP externas de la base; confirmar que la API usa la URL interna y que los repos son privados.
+- Respaldos de la base (recuperación a un momento y exportaciones descargadas) y de R2: destino, frecuencia y responsable.
+
+### B. Técnica (agente)
+
+- V053 y V054, IP real del cliente, CORS, aviso de `libgssapi`, tope de conexiones, candado de las pruebas y MCP `postgres-pruebas` (ver `docs/progreso.md`).
+- **Pendiente de autorización:** quitar las 12 firmas obsoletas (`database.md` §9), con una migración que se aplica después de publicar; borrar las carpetas de compilación ignoradas (`backend/obj`, `obj`).
+- **Pendiente de la parte A:** crear `consultorio_pruebas` en la misma instancia de Render (decisión del usuario) y correr ahí todas las pruebas. **Hasta que exista no se corren pruebas con base.**
+
+### C. Ensayo
+
+- Rotar la credencial de la base (está en el historial de `main`) y el token de R2; pasar la API al rol `consultorio_api`.
+- Permisos de los roles: Recepción y Cajero no tienen ninguno; Médico tiene 10, solo de configuración y bitácora. El agente propone una matriz a partir del manual y el usuario la aprueba.
+- Médicos con firma, sello y usuario ligado (hoy ninguno los tiene).
+- Sucursal PRI: el establecimiento es `000`; va el real **antes** de registrar un CAI, porque después no cambia.
+- Recorrido completo con cada rol, factura en la impresora matricial real (con un CAI de prueba, que se borra en el reseteo), caja, anulación, cierre y reapertura de mes. En Render: subir, ver, descargar y anular un adjunto, y comprobar que sigue ahí tras un redespliegue.
+- Pendientes con el contador: especificación §9.
+
+### D. Reseteo de datos (definitivo, decidido por el usuario el 2026-12-12)
+
+**Se conserva**
+
+- Usuarios, roles, permisos y la asignación a la sucursal PRI.
+- Configuración: consultorio, logos, colores, leyendas, parámetros y tipos de documento.
+- Sucursal PRI.
+- Médicos, con su firma, sello y usuario ligado, **menos el 106**.
+- Servicios, impuestos, formas de pago y las 8 categorías de gasto.
+- **73 artículos, con su costo promedio:** los 67 que creó `annyg` (según la bitácora) y los 6 que corrigió: DICLO75, DEXA4, GASA, VENDA4, JER3 y GUANTE. También sus 4 categorías.
+- El catálogo de signos vitales (`cli.signo_vital`) y los módulos, pantallas y acciones: son parte del sistema, no datos de pacientes.
+
+**Se borra**
+
+- Pacientes, citas, antecedentes, atenciones, recetas, notas, constancias y adjuntos.
+- Facturas, recibos, pagos, cajas, salidas y cuadres.
+- Existencias, movimientos, compras y ajustes.
+- Egresos, consumos y comprobantes.
+- Cierres de mes y su historial; historial de cambios de tipos de documento; los CAI.
+- Todos los proveedores.
+- **6 artículos:** ACET500, AMOX500, COMPB, IBU400, LORA10 y VITC. Con ellos, la categoría "Medicamentos orales", que queda sin uso.
+- El **médico 106** ("usuario prueba").
+- La **sucursal SEC** (150) y sus asignaciones.
+- La bitácora, que queda con **una sola entrada**: la que registra el reseteo.
+- Los archivos de R2 y de la carpeta local `almacen/`.
+
+**Se reinicia a 1:** correlativo de recibos, recetas, constancias, ajustes, y los id de las tablas que quedan vacías (compras y consumos se numeran con su id). Los id de lo que se conserva no se tocan.
+
+**Pendiente del usuario:** `dvelasquez` solo tiene activa la sucursal SEC. Hay que reactivarle PRI o desactivarlo **antes** del reseteo; si no, quedaría sin sucursal.
+
+**Orden**
+
+1. Respaldo de la base y de R2, y restauración probada en otra instancia.
+2. Script en `db/scripts/`, en una sola transacción: desactiva las protecciones de "nada se borra", borra, reactiva y comprueba los conteos; si alguno no coincide, se cancela todo.
+3. Lista exacta, con nombres y conteos del momento.
+4. **Autorización explícita del usuario para ese archivo.**
+5. API suspendida, ejecución con el MCP y verificación.
+6. Vaciar el bucket de R2 (usuario) y `almacen/`.
+
+### E. Arranque
+
+- Contraseña de `admin`, CAI real (CFG-02), proveedores e inventario inicial (INV-03).
+- **Primer cierre de mes:** el primero que se puede cerrar es el más antiguo con operaciones; después del reseteo será el primer mes de operación real.
+
+### Reglas que siguen
+
+- **Hook que rechaza commits en `main`** (`.githooks/pre-commit`): se mantiene. Solo lo desactiva el usuario al fusionar (`git config --unset core.hooksPath`, y `git config core.hooksPath .githooks` al volver a `dav_cambios`).
+- **Migraciones:** siempre con el MCP, nunca al desplegar.
 
 ---
 

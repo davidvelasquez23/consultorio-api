@@ -1,5 +1,6 @@
-// Servidor MCP propio para PostgreSQL (base clinica_kw1m). Único camino a la base.
-// Toma DATABASE_URL del .env del backend (o del entorno del proceso que lanza el MCP).
+// Servidor MCP propio para PostgreSQL. Único camino a la base.
+// Base clinica_kw1m con DATABASE_URL o, con el argumento --pruebas, la base de pruebas con DATABASE_URL_PRUEBAS
+// (mcp/destino.mjs). Las toma del .env del backend o del entorno del proceso que lanza el MCP.
 // Nunca escribe la URL ni sus partes en la salida.
 //
 // Herramientas:
@@ -16,6 +17,7 @@ import path from "node:path";
 import pg from "pg";
 import { z } from "zod";
 import { revisarSql, tieneControlDeTransaccion } from "./candado.mjs";
+import { destino, motivoDeRechazo } from "./destino.mjs";
 
 // timestamp (sin zona) y date se devuelven como texto, tal cual los da PostgreSQL.
 // Si no, pg los interpreta con la zona de Windows y los muestra corridos (hora de Honduras con "Z").
@@ -26,24 +28,30 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_FILAS = 500;
 
 // ---------- Conexión ----------
-if (!process.env.DATABASE_URL) {
+const DESTINO = destino(process.argv.slice(2));
+if (!process.env[DESTINO.variable]) {
   try {
     process.loadEnvFile(path.join(RAIZ, ".env"));
   } catch (err) {
     if (err.code !== "ENOENT") throw err;
   }
 }
-const URL_BASE = process.env.DATABASE_URL;
-if (!URL_BASE) {
-  console.error("DATABASE_URL no está definida (ni en el .env del backend ni en el entorno).");
+const URL_BASE = process.env[DESTINO.variable] ?? "";
+const RECHAZO = motivoDeRechazo(URL_BASE, DESTINO);
+if (RECHAZO && !DESTINO.pruebas) {
+  console.error(RECHAZO);
   process.exit(1);
+}
+// El de pruebas arranca aunque falte su URL (la base puede no existir todavía): cada herramienta responde el motivo.
+function verificarDestino() {
+  if (RECHAZO) throw new Error(RECHAZO);
 }
 
 const pool = new pg.Pool({
-  connectionString: URL_BASE,
+  connectionString: RECHAZO ? undefined : URL_BASE,
   max: 2,
   idleTimeoutMillis: 30_000,
-  application_name: "mcp-consultorio",
+  application_name: DESTINO.pruebas ? "mcp-consultorio-pruebas" : "mcp-consultorio",
 });
 pool.on("error", () => {}); // un cliente inactivo que se cae no debe tumbar el servidor
 
@@ -142,13 +150,13 @@ async function ejecutarEnTransaccion(cuerpo) {
 }
 
 // ---------- Servidor ----------
-const server = new McpServer({ name: "postgres-consultorio", version: "1.0.0" });
+const server = new McpServer({ name: DESTINO.servidor, version: "1.0.0" });
 
 server.registerTool(
   "query",
   {
     description:
-      "Ejecuta SQL en la base clinica_kw1m (lectura y escritura). Varias sentencias sin parámetros " +
+      `Ejecuta SQL en la base ${DESTINO.base} (lectura y escritura). Varias sentencias sin parámetros ` +
       "corren en una sola transacción implícita. Bloquea DROP, TRUNCATE, ALTER ... DROP y DELETE/UPDATE " +
       "sin WHERE salvo que lleven /* autorizado */ (solo con autorización explícita del usuario). " +
       `Devuelve como máximo ${MAX_FILAS} filas por resultado.`,
@@ -163,6 +171,7 @@ server.registerTool(
   },
   async ({ sql, params }) => {
     try {
+      verificarDestino();
       verificarCandado(sql);
       const resultado = await pool.query(sql, params);
       return ok(Array.isArray(resultado) ? resultado.map(resumir) : resumir(resultado));
@@ -176,6 +185,7 @@ server.registerTool(
   "aplicar_migracion",
   {
     description:
+      `Base ${DESTINO.base}. ` +
       "Aplica un archivo de db/migrations/ (por ejemplo V001__control_y_esquemas.sql) tal como está " +
       "confirmado en Git, en una sola transacción (todo o nada), y lo registra en public.schema_migrations " +
       "(version, nombre, checksum SHA-256, fecha) en la misma transacción. Rechaza versiones ya aplicadas, " +
@@ -187,6 +197,7 @@ server.registerTool(
   },
   async ({ archivo }) => {
     try {
+      verificarDestino();
       const version = Number(archivo.slice(1, 4));
       const bytes = leerArchivoConfirmado(`db/migrations/${archivo}`);
       const sql = bytes.toString("utf8");
@@ -239,6 +250,7 @@ server.registerTool(
   "ejecutar_script",
   {
     description:
+      `Base ${DESTINO.base}. ` +
       "Ejecuta un archivo de db/scripts/ (por ejemplo 001__limpieza_objetos_previos.sql) tal como está " +
       "confirmado en Git, en una sola transacción (todo o nada). No se registra en schema_migrations. " +
       "Pasa por el candado: un script con DROP necesita /* autorizado */ en el archivo.",
@@ -249,6 +261,7 @@ server.registerTool(
   },
   async ({ archivo }) => {
     try {
+      verificarDestino();
       const sql = leerArchivoConfirmado(`db/scripts/${archivo}`).toString("utf8");
       verificarCandado(sql);
       if (tieneControlDeTransaccion(sql)) {

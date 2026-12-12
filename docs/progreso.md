@@ -18,7 +18,7 @@
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **Terminada:** 8A (2026-12-11) y 8B (2026-12-12), revisadas |
 | 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04), caja (FAC-05) y ajustes de pantallas: 9A, 9B, 9C y 9D | **Terminada (2026-12-12):** 9A y 9B revisadas; 9C (cierre de mes) y **9D (ajustes de pantallas) terminadas**, en revisión |
-| 10 | Puesta en producción en Render | Pendiente |
+| 10 | Puesta en producción en Render: partes A a E | **En curso:** 10B (técnica) hecha el 2026-12-12; 10A, del usuario |
 
 ---
 
@@ -1979,3 +1979,60 @@ Pedido del usuario antes de la Fase 10. Sin cambios en la base, la API ni el fro
 - Las imágenes están pendientes: cada lugar lleva su marca `[Captura: …]`.
 - El anexo "Permisos sugeridos por puesto" (capítulo 12) es una **sugerencia para que el administrador la revise**. No se cambió ningún permiso en la base.
 - Si cambia una pantalla, una regla o un mensaje, hay que actualizar su capítulo.
+
+---
+
+## Fase 10B · Preparación técnica (2026-12-12)
+
+El usuario aprobó la división en partes A a E (`plan.md`). La parte A (planes, repos privados y respaldos) la hace el usuario. No se borró ningún dato.
+
+### Decisiones del usuario
+
+1. Los 6 artículos que corrigió `annyg` (DICLO75, DEXA4, GASA, VENDA4, JER3 y GUANTE) se conservan.
+2. `dvelasquez`: **sin definir** (la respuesta llegó con las dos opciones: reactivarle PRI o desactivarlo).
+3. El médico 106 se borra en el reseteo.
+4. Se conserva el costo promedio de los artículos.
+5. Base de pruebas: `consultorio_pruebas` en la misma instancia de Render, cuando la base esté en plan de pago. Hasta entonces no se corren pruebas con base.
+6. La bitácora queda con una sola entrada, la del reseteo.
+
+### Correcciones a la lista de verificación
+
+- Los **signos vitales** (`cli.signo_vital`, 9 filas) son un catálogo del sistema: **no** se borran.
+- El rol **Médico tiene 10 permisos, no 118**: se contaron las filas sin mirar `permitido`. Los 10 son de configuración y bitácora; no tiene ninguno clínico.
+
+### Base de datos (`1064462`)
+
+- **V053** (`717be740…`): las excepciones de limpieza de V047 y V048 exigen `cfg.fn_es_base_de_pruebas()`; `seg.fn_login_registrar_exito` con sucursal ya no llama a la firma obsoleta.
+- **V054** (`57af9ec0…`): rol `consultorio_api`, sin ingreso ni contraseña.
+- Aplicadas con `aplicar_migracion` y verificadas en el catálogo: versión 54, `fn_es_base_de_pruebas()` falso en `clinica_kw1m`, y los 83 permisos de escritura del rol coinciden exactamente con lo que escriben las funciones (0 de más, 0 de menos).
+
+### Backend
+
+- **IP real del cliente** (`IpCliente`): toda la bitácora de Render tenía IP internas (10.x), así que el límite de ingresos se compartía entre clientes. Ahora la toma de `CF-Connecting-IP`, solo si está configurado `Proxy:EncabezadoIp` (lo pone el Dockerfile). `X-Forwarded-For` no sirve: su primer valor lo puede mandar el cliente.
+- **CORS:** `localhost` solo en `appsettings.Development.json`.
+- **Conexión:** sin Kerberos (quita el aviso de `libgssapi`) y pool de 20 (`BaseDatos:MaximoConexiones`) cuando viene de `DATABASE_URL`.
+- **`render.yaml`:** sin `plan` (Render conserva el del Dashboard) y con `healthCheckPath: /health`.
+- **Candado de las pruebas** (`CandadoPruebas`): solo `ConnectionStrings:Pruebas`, y solo una base terminada en `_pruebas`. La API de las pruebas ya no puede tomar la conexión real de `conexion.local.json`.
+- Las pruebas dejan de usar las firmas obsoletas.
+
+### MCP
+
+- `mcp/destino.mjs` y servidor `postgres-pruebas` en los dos repos. Hay que recargar VS Code. Hasta que exista la base, sus herramientas responden que falta `DATABASE_URL_PRUEBAS`.
+
+### Frontend
+
+- Menú lateral con los nombres completos (`d03c1d5`) y `postgres-pruebas` en `.mcp.json`.
+
+### Pruebas
+
+- **Backend: 596 en total, 132 en verde, 0 fallos y 464 omitidas** (todas las que usan la base o R2 real). **Quedan sin ejecutar** `RolApiBaseTests` y las pruebas de V053 hasta que exista `consultorio_pruebas`.
+- MCP: 14 de 14. Frontend: lint, 220 de 220 y build en verde.
+
+### Para la revisión
+
+1. **Riesgo de la misma instancia:** en la 8A una corrida completa hizo que el servidor entrara en recuperación. Si se repite con la clínica operando, también se corta producción. Mitigación: 4 en paralelo, rol con tope de conexiones y correrlas fuera de horario.
+2. **Sin probar en Render:** que `CF-Connecting-IP` llegue a la API y que desaparezca el aviso de `libgssapi`. Las comprobaciones están en `produccion.md` §5.
+3. **El ingreso con V053** no se ha probado con un usuario real: basta entrar una vez a la aplicación.
+4. **PostgreSQL registra los parámetros** de las consultas de más de 2 s; solo lo puede cambiar soporte de Render (`produccion.md` §6).
+
+**Pendiente de autorización:** quitar las 12 firmas obsoletas y borrar las carpetas de compilación.

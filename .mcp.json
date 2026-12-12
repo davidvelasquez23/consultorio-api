@@ -3,6 +3,10 @@
     "postgres": {
       "command": "node",
       "args": ["mcp/postgres.mjs"]
+    },
+    "postgres-pruebas": {
+      "command": "node",
+      "args": ["mcp/postgres.mjs", "--pruebas"]
     }
   }
 }

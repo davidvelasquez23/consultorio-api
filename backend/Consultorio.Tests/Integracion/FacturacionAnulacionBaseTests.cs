@@ -383,7 +383,7 @@ public sealed class FacturacionAnulacionBaseTests
         const string sql =
             """
             SELECT tipo, referencia_id, titulo, detalle, estado, monto, sucursal
-            FROM cli.fn_historial_listar(@paciente, DATE '2000-01-01', DATE '2100-01-01', 200, @documentos)
+            FROM cli.fn_historial_listar(@paciente, DATE '2000-01-01', DATE '2100-01-01', 200, @documentos, false)
             """;
         var con = await db.QueryAsync<(string Tipo, int Id, string Titulo, string Detalle, string Estado, decimal Monto, string Sucursal)>(
             sql, new { paciente, documentos = true });

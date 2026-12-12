@@ -4,6 +4,7 @@ using Consultorio.Api.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -29,11 +30,13 @@ public sealed class ApiFactory(DbPrueba? db = null, int limiteLogin = 1000, IAlm
         builder.UseSetting("Jwt:Clave", ClaveJwtPrueba);
         builder.UseSetting("LimiteLogin:PeticionesPorMinuto", limiteLogin.ToString());
         builder.UseSetting("Almacen:Ruta", RutaAlmacen);
-        // La API de prueba (cuando no usa la conexión de la prueba) usa la misma base con el pool acotado de las pruebas
-        if (ConexionPrueba.Cadena is not null)
-            builder.UseSetting("ConnectionStrings:Consultorio", ConexionPrueba.Cadena);
         builder.ConfigureTestServices(services =>
         {
+            // La API de prueba (cuando no usa la conexión de la prueba) usa la base de pruebas con su pool acotado. Se
+            // reemplaza el servicio y no la configuración, porque Program carga después conexion.local.json, con la
+            // conexión real. Sin base de pruebas queda sin conexión y falla: nunca cae en la real.
+            services.Replace(ServiceDescriptor.Singleton(new ConexionDb(new ConfigurationBuilder()
+                .AddInMemoryCollection([new("ConnectionStrings:Consultorio", ConexionPrueba.Cadena)]).Build())));
             if (db is not null)
                 services.Replace(ServiceDescriptor.Singleton<IDb>(db)); // instancia: la API no la desecha
             // Siempre un almacén de prueba: nunca el R2 real que pueda tener conexion.local.json.

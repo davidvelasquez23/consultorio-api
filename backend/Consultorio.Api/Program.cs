@@ -144,8 +144,9 @@ var app = builder.Build();
 // El almacén se crea al arrancar: con la configuración de R2 incompleta, la API no inicia.
 app.Services.GetRequiredService<IAlmacenArchivos>();
 
-// Encabezados reenviados (IP real y https detrás del proxy de Render): los activa
-// ASPNETCORE_FORWARDEDHEADERS_ENABLED=true en el Dockerfile, antes de este pipeline.
+// Detrás del proxy de Render: el esquema https lo toma ASPNETCORE_FORWARDEDHEADERS_ENABLED=true (Dockerfile), antes
+// de este pipeline; la IP real del cliente, UseIpCliente. Va primero: la usan el límite del login y la bitácora.
+app.UseIpCliente(app.Configuration);
 app.UseMiddleware<ErrorHandlingMiddleware>();
 if (!app.Environment.IsDevelopment())
 {

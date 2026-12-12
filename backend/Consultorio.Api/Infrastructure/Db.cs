@@ -81,7 +81,9 @@ public sealed class ConexionDb(IConfiguration configuration) : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(cadena)) return CadenaConexion.Normalizar(cadena);
 
         var url = configuration["DATABASE_URL"];
-        if (!string.IsNullOrWhiteSpace(url)) return CadenaConexion.Normalizar(url);
+        if (!string.IsNullOrWhiteSpace(url))
+            return CadenaConexion.ConMaximo(CadenaConexion.Normalizar(url),
+                configuration.GetValue("BaseDatos:MaximoConexiones", CadenaConexion.MaximoPorOmision));
 
         throw new InvalidOperationException(
             "No hay conexión a la base configurada: en local, cree conexion.local.json a partir de " +
@@ -102,6 +104,13 @@ public sealed class ConexionDb(IConfiguration configuration) : IAsyncDisposable
 /// </summary>
 public static class CadenaConexion
 {
+    /// <summary>Tope del pool de la API en Render, si no está BaseDatos:MaximoConexiones (el de Npgsql es 100,
+    /// que es el total del servidor: sin tope, la API podría dejar sin conexiones a las migraciones).</summary>
+    public const int MaximoPorOmision = 20;
+
+    public static string ConMaximo(string cadena, int maximo) =>
+        new NpgsqlConnectionStringBuilder(cadena) { MaxPoolSize = maximo }.ConnectionString;
+
     public static bool EsUrl(string cadena) =>
         cadena.TrimStart().StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) ||
         cadena.TrimStart().StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase);
@@ -124,6 +133,9 @@ public static class CadenaConexion
             Username = Uri.UnescapeDataString(credenciales[0]),
             Password = credenciales.Length > 1 ? Uri.UnescapeDataString(credenciales[1]) : null,
             SslMode = SslMode.Require,
+            // Sin Kerberos: Npgsql 10 lo intenta por omisión y la imagen de Render no trae libgssapi (aviso al
+            // arrancar). La conexión va cifrada por SSL.
+            GssEncryptionMode = GssEncryptionMode.Disable,
             ApplicationName = "Consultorio.Api"
         };
 

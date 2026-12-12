@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "api": "dotnet run --project backend/Consultorio.Api",
-    "test:mcp": "node --test mcp/candado.test.mjs",
+    "test:mcp": "node --test mcp/candado.test.mjs mcp/destino.test.mjs",
     "manual": "node scripts/manual/generar.mjs"
   },
   "dependencies": {
