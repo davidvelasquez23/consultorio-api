@@ -187,7 +187,10 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 - **Nada se borra:** sin `DELETE` en la aplicación; los registros cambian de estado. Los movimientos de inventario, el historial del cierre y la bitácora son inmutables.
 - Consultas siempre parametrizadas (Dapper). Nada de SQL concatenado.
 - Las operaciones críticas (correlativos, inventario, costo promedio, caja, bloqueo de meses cerrados) viven en funciones PL/pgSQL que la API llama dentro de una transacción.
-- La API se conecta en producción con un rol de permisos mínimos (Fase 10); las migraciones se aplican por el MCP con el rol dueño.
+- **Rol de la API (Fase 10, V054):** `consultorio_api`, de permisos mínimos; las migraciones se aplican por el MCP con el rol dueño. Nace sin ingreso ni contraseña (los pone el usuario, `docs/produccion.md`).
+  - Lee todas las tablas, ejecuta las funciones y usa las secuencias de los 9 esquemas. `INSERT` y `UPDATE` solo donde escriben las funciones (son `SECURITY INVOKER`). `DELETE` solo en las 7 tablas de `cli.fn_historial_eliminar`.
+  - No puede crear ni alterar objetos, vaciar tablas, modificar la bitácora ni los movimientos, ni leer `public.schema_migrations`.
+  - **Toda migración que cree una tabla, una secuencia o una escritura nueva lleva su `GRANT`** (también `USAGE` si crea un esquema). Lo comprueba `RolApiBaseTests`.
 - "Administrador" en las reglas de negocio = usuario cuyo rol tiene `es_sistema = true` (decidido en la Fase 0).
 
 ## 9. Esquema real
@@ -252,6 +255,8 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 50 | `V050__pac_paciente_estado.sql` | 9D | `04d1c681…` |
 | 51 | `V051__cli_receta_paciente_inactivo.sql` | 9D | `05e542f6…` |
 | 52 | `V052__cli_incapacidad_antecedente_paciente_inactivo.sql` | 9D | `90d80d67…` |
+| 53 | `V053__fase10_excepciones_de_pruebas_y_login.sql` | 10B | `717be740…` |
+| 54 | `V054__rol_consultorio_api.sql` | 10B | `57af9ec0…` |
 
 ### `public`
 
@@ -517,7 +522,9 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 | `seg.fn_sesion_cambiar_sucursal(usuario, sucursal, ip)` | 51015; guarda la última y registra SEG-01 `CAMBIAR_SUCURSAL`. La API emite un token nuevo con la misma versión de sesión (no cierra sesión) |
 | `seg.pantalla` | CFG-06 Sucursales (orden 6, habilitada) con `VER`, `CREAR`, `EDITAR` |
 
-**Sobrecargas obsoletas (se conservan, decisión del usuario).** Quedan en la base y se quitan en la limpieza de la Fase 10 con autorización: `seg.fn_sesion_obtener(int,int)`, `seg.fn_login_registrar_exito(int,varchar)` (la nueva la llama por dentro), `cfg.fn_cai_crear` (9 args), `cfg.fn_cai_corregir` (11 args), `cfg.fn_cai_listar(int)`, `cfg.fn_tipo_documento_listar()`, `pac.fn_cita_crear` (7 args), `pac.fn_cita_listar` (7 args), `cli.fn_atencion_crear` (10 args), `cli.fn_adjunto_crear` (9 args) y, desde la Fase 6B (V037), `cli.fn_historial_listar` (4 args; la nueva lleva `p_documentos`). Las de creación ya fallan por el `NOT NULL` de `sucursal_id`; la API no usa ninguna.
+**Base de pruebas (V053).** `cfg.fn_es_base_de_pruebas()`: verdadero solo si el nombre de la base termina en `_pruebas`. Las excepciones de limpieza de V047 (`fac.fn_caja_proteger`) y V048 (`cfg.fn_cierre_mes_proteger`) la exigen: en producción no hay excepción.
+
+**Sobrecargas obsoletas (se conservan, decisión del usuario).** *Fase 10B: son 12, contando `cli.fn_historial_listar` de 5 argumentos. Desde V053 el login ya no llama a la firma vieja y las pruebas tampoco usan ninguna: se pueden quitar, con autorización, después de publicar.* Quedan en la base y se quitan en la limpieza de la Fase 10 con autorización: `seg.fn_sesion_obtener(int,int)`, `seg.fn_login_registrar_exito(int,varchar)` (la nueva la llama por dentro), `cfg.fn_cai_crear` (9 args), `cfg.fn_cai_corregir` (11 args), `cfg.fn_cai_listar(int)`, `cfg.fn_tipo_documento_listar()`, `pac.fn_cita_crear` (7 args), `pac.fn_cita_listar` (7 args), `cli.fn_atencion_crear` (10 args), `cli.fn_adjunto_crear` (9 args) y, desde la Fase 6B (V037), `cli.fn_historial_listar` (4 args; la nueva lleva `p_documentos`). Las de creación ya fallan por el `NOT NULL` de `sucursal_id`; la API no usa ninguna.
 
 ### `inv` (Fase 5A, V032)
 

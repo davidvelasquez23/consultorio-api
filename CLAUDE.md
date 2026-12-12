@@ -10,6 +10,7 @@ existió una versión en SQL Server en este repo.
   - La sección 1 tiene las fases de construcción y la sección 12 cómo se trabaja.
 - `docs/plan.md`: plan de construcción por fases (lo crea la Fase 0).
 - `docs/database.md`: esquema real de la base, funciones y códigos de error. Se mantiene al día en cada fase.
+- `docs/produccion.md`: procedimientos de producción (credenciales, rol de la API, base de pruebas, migraciones y comprobaciones).
 - `docs/progreso.md`: bitácora de avance. Leerla al iniciar cada sesión y actualizarla al cerrar cada fase.
 
 ## Repositorios
@@ -60,6 +61,7 @@ existió una versión en SQL Server en este repo.
   - `aplicar_migracion`: ejecuta un archivo de `db/migrations/` **tal como está en el commit** (HEAD), todo o nada, y lo registra en `public.schema_migrations` en la misma transacción. Rechaza archivos sin commit o con cambios pendientes, versiones ya aplicadas, saltos de versión y archivos con `BEGIN`/`COMMIT` propios.
   - `ejecutar_script`: igual para `db/scripts/`, sin registro en `schema_migrations`.
 - **Candado** (`mcp/candado.mjs`): las tres herramientas rechazan `DROP` (incluido `ALTER … DROP`), `TRUNCATE`, y `DELETE` o `UPDATE` sin `WHERE`, salvo que el texto lleve el comentario `/* autorizado */`. **El agente solo agrega `/* autorizado */` cuando el usuario lo autoriza explícitamente para esa sentencia o ese archivo.**
+- **Dos servidores, el mismo archivo** (`mcp/destino.mjs`): `postgres` (`DATABASE_URL`, base `clinica_kw1m`) y `postgres-pruebas` (`--pruebas`, `DATABASE_URL_PRUEBAS`, base `consultorio_pruebas`). Cada uno rechaza la base del otro.
 - Si se cambia `mcp/`, hay que recargar VS Code para que el MCP se reinicie.
 
 ### Flujo de migraciones (sin migrador)
@@ -83,6 +85,12 @@ existió una versión en SQL Server en este repo.
   - Nada de lo que la prueba confirma pasa por funciones que escriben en `seg.bitacora` (no se puede borrar): las funciones reales corren en transacciones que se revierten, y el lado que confirma usa SQL directo que toma los mismos bloqueos.
   - Solo corren con `CONSULTORIO_PRUEBAS_CONCURRENCIA=1`, como variable del proceso de pruebas o en `pruebas.local.runsettings` (raíz del backend, ignorado por Git; plantilla `pruebas.local.example.runsettings`). Sin eso se omiten.
 - Nunca imprimir credenciales ni cadenas de conexión.
+
+### Dónde corren las pruebas (Fase 10)
+
+- **Nunca contra `clinica_kw1m`.** Las pruebas leen solo `ConnectionStrings:Pruebas` y se omiten si falta, si apunta a `clinica_kw1m` o si la base no termina en `_pruebas` (`CandadoPruebas`).
+- La base `consultorio_pruebas` va en la misma instancia de Render: con la clínica operando, se corren fuera del horario de atención.
+- Una migración se aplica y se prueba primero en `consultorio_pruebas` (cuando exista) y después en `clinica_kw1m`. Si crea una tabla o una escritura nueva, lleva su `GRANT` a `consultorio_api`.
 
 ### Conexión de la API y de las pruebas (excepción acotada a la regla fija)
 
