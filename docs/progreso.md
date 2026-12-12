@@ -16,7 +16,7 @@
 | 5 | Inventario (INV-01 a INV-05): 5A y 5B | **Terminada (2026-12-07):** 5A y 5B, en revisión |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
-| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01) | Pendiente |
+| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **8A terminada (2026-12-11)**, en revisión; 8B pendiente |
 | 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
 | 10 | Puesta en producción en Render | Pendiente |
 
@@ -1344,3 +1344,101 @@ Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 37 al empezar.
 
 **Siguiente:** Fase 8 (reportes y dashboard), en otra sesión, cuando el usuario dé el OK.
 
+---
+
+## Fase 8A · 2026-12-11 · Reportes REP-01 a REP-06, filtro de sucursal, impresión y Excel
+
+Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 39 al empezar.
+
+### Cambio de plan del usuario (pruebas)
+
+- Al empezar, el usuario pidió no correr las pruebas de concurrencia contra `clinica_kw1m` y proponer una base de pruebas aparte. Las desactivé y propuse el candado. Luego cambió el plan: **no se crea una base de pruebas**. Todos los datos actuales son de prueba (incluida la compra de `annyg`, el egreso 243) y en la Fase 10 se resetea todo. Las pruebas siguen corriendo contra `clinica_kw1m` y las de concurrencia **volvieron a activarse** en `pruebas.local.runsettings`.
+- Notas para la Fase 10 (en `plan.md`): decidir dónde corren las pruebas antes de operar con datos reales, con el candado propuesto (`ConnectionStrings:Pruebas`; omitirlas si la base es `clinica_kw1m` o si su nombre no termina en `_pruebas`; un MCP aparte, `postgres-pruebas`), y el reseteo de datos (qué se conserva y qué se borra; la lista exacta la confirma el usuario).
+
+### Decisiones del usuario (8A y 8B)
+
+1. **"Todas":** el administrador o un usuario asignado a todas las sucursales activas; incluye el historial de las inactivas.
+2. **REP-01 por forma de pago:** lo cobrado con ISV, en la columna **"Cobrado (ISV incluido)"**.
+3. **REP-03:** el egreso `DOCUMENTO` (insumos no cobrados) va con el consumo interno, como dato informativo, sin restarse.
+4. **REP-05:** los saltos se calculan sobre la serie completa (todas las sucursales).
+5. **REP-04 y REP-05** sin tope.
+6. **REP-06** sigue la regla general de sucursal.
+7. **Bitácora:** solo la impresión de REP-06. El Excel exige REP-04 · `IMPRIMIR`.
+8. **Para la 8B:**
+   - REP-07: solo la existencia actual, sin los artículos en cero.
+   - REP-09: solo EGR-02.
+   - REP-10: "consumidos" suma el consumo interno y las líneas no cobradas.
+   - DSH-01 por bloque: ingresos con REP-01 · `VER`, citas con PAC-02 · `VER`, existencias con INV-05 · `VER`, CAI con FAC-01 · `VER` o CFG-02 · `VER`. Los bloques van en Inicio y en su ruta.
+
+### Base de datos (`acd1b4d`)
+
+- **V040** (`9e892ad7…`): esquema `rep` con el filtro de sucursal, el encabezado de la impresión y los reportes REP-01 a REP-06. REP-03 tiene **una sola consulta** (`rep.fn_utilidad_filas`), que usan la pantalla y la foto del cierre (`rep.fn_utilidad_mes_json`, para la Fase 9). También: índices por fecha, códigos 51801–51808 y REP-01 a REP-06 habilitadas. Detalle en `database.md`.
+- Aplicada con `aplicar_migracion` y verificada en el catálogo (funciones, índices, pantallas, `schema_migrations` en la versión 40). Consultas de humo sobre los datos actuales:
+  - recibos de diciembre: 1,807.50, cuadrados por forma de pago y por servicio;
+  - egresos: compra 200.00 y no cobrado 3.50;
+  - utilidad: 1,607.50.
+
+### Backend
+
+- `ReportesController` (`api/rep`), `ReportesService` y `ReportesRepository`. Las funciones devuelven el JSON y la API lo pasa tal cual (`JsonElement`). Las impresiones agregan el encabezado de la sucursal del filtro. Rutas en `database.md` §9 (`rep`).
+- **Excel de REP-04:** con ClosedXML 0.105.1, en tres hojas (Resumen por CAI, Facturas con las anuladas en cero, Saltos), con formato `#,##0.00` y anchos fijos.
+
+### Frontend
+
+- **Módulo `rep`** (carga diferida):
+  - rutas `/rep/REP-01` a `/rep/REP-06` y `services/rep.js`;
+  - la misma presentación de cada reporte en pantalla y en la impresión (`Cuerpos.jsx`); tablas con `Tabla` (encabezados fijos) y aviso "Mostrando N de M" en los detalles con tope.
+- **Filtro de sucursal:** "La de la sesión" por omisión. Las sucursales del usuario, y "Todas" si las tiene todas, solo cuando `mostrarFiltro`. Con "Todas", las tablas muestran la sucursal de cada fila.
+- **Pantallas:**
+  - REP-01: agrupado por día, tipo, forma de pago ("Cobrado (ISV incluido)"), médico o servicio; el ISV de los recibos y los anulados aparte.
+  - REP-02: los cuatro orígenes con nombres legibles; resumen y detalle.
+  - REP-03: meses en columnas, con las filas informativas separadas.
+  - REP-04: CAI, saltos, facturas y botón **Excel**.
+  - REP-05: tipos, saltos con o sin cambio de correlativo, y recibos.
+  - REP-06: búsqueda del paciente, documentos con pagos e insumos.
+- **Impresión** (`/imprimir/rep/:codigo`, carta, pestaña propia): encabezado del consultorio (logo y colores) y los filtros aplicados. REP-06 se pide por POST y queda en la bitácora.
+
+### Pruebas
+
+- **Backend: 474 en total, 473 en verde y 1 omitida** (R2 real), con concurrencia activada. Nuevas:
+  - `ReportesBaseTests` (11):
+    - ingresos sin anulados y el ISV de recibos aparte;
+    - forma de pago, servicio y médico cuadran con el resumen (sin las líneas no cobradas);
+    - aislamiento por sucursal y "Todas";
+    - egresos de los cuatro orígenes, grupos y tope;
+    - utilidad con el consumo informativo, y la foto del cierre con la misma consulta;
+    - REP-04 con dos CAI, anulada en cero y salto 3–5;
+    - REP-05: un salto con y sin cambio de correlativo, y saltos sobre la serie completa;
+    - REP-06: totales, pagos, insumos, tope y bitácora; 51301;
+    - filtro de sucursal (51801, 51802, opciones);
+    - validaciones 51803–51808.
+  - `ReportesHttpTests` (6):
+    - permisos VER e IMPRIMIR;
+    - filtro de sucursal: 403 por otra sucursal y por "Todas" sin tenerlas, y 422 con el rango invertido;
+    - el administrador con "Todas";
+    - el Excel se abre con ClosedXML: 3 hojas, totales y saltos; sin `IMPRIMIR`, 403;
+    - REP-06: la consulta no deja bitácora y la impresión sí, con 404 y 403;
+    - tope del detalle de REP-02.
+- **Frontend: 174 de 174** (15 nuevas en `rep.test.js`). `lint` y `build` limpios.
+- **Base limpia** al terminar: sin datos `[PRUEBA]`/`[CONCURRENCIA]`. Solo quedan los 3 recibos y los 2 egresos que ya existían.
+
+### Criterios que tomé, para revisión
+
+- **Rango por omisión:**
+  - REP-01 y REP-02: el mes en curso hasta hoy;
+  - REP-03: de enero al mes en curso;
+  - REP-04 y REP-05: el mes en curso;
+  - REP-06: del 1 de enero a hoy.
+  - En todos, las fechas salen de `GET /api/sistema/fecha`.
+- **Agrupación por omisión:** REP-01 por día; REP-02 por categoría.
+- **REP-06 en pantalla** muestra hasta 200 documentos y 200 consumos (con aviso); la impresión, hasta 5000.
+- **Fechas y meses obligatorios** en todos los reportes (51803, 51808); el frontend los valida antes.
+- **Encabezado de la impresión:** dirección y teléfono de la sucursal del filtro; con "Todas", los del consultorio.
+
+### Pendientes y notas
+
+- **Caída de la base durante la primera corrida completa:** 17 pruebas fallaron por conexión. El servidor entró en recuperación (`57P03 the database system is in recovery mode`) a mitad de la corrida. El postmaster no se reinició (sigue con su arranque del 2026-12-05), así que fue la caída de un proceso, probablemente por memoria, con muchas conexiones en paralelo. Ningún fallo fue de una aserción. La segunda corrida completa pasó entera. Conviene vigilarlo; para la Fase 10 refuerza la decisión de no correr pruebas contra la base de producción.
+- **NU1903** (`Microsoft.Bcl.Cryptography` 10.0.2): llega por `Microsoft.AspNetCore.Authentication.JwtBearer` → `Microsoft.IdentityModel.Tokens`. No viene de ClosedXML y es anterior a esta fase. Se resuelve al actualizar esos paquetes, en la Fase 10 o cuando haya versión corregida.
+- **Sin probar en el navegador.**
+
+**Siguiente:** Fase 8B (REP-07 a REP-10 y DSH-01), en otra sesión, cuando el usuario dé el OK.

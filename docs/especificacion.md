@@ -670,6 +670,28 @@ aviso "Mostrando N de M".
                                                   permisos del rol
   -----------------------------------------------------------------------
 
+**Decisiones del usuario (Fase 8, 2026-12-11):**
+- **"Todas las sucursales"** es para el administrador o para un usuario
+  asignado a todas las sucursales activas, e incluye el historial de
+  las inactivas.
+- **REP-01** por forma de pago muestra lo cobrado con ISV, en la columna
+  "Cobrado (ISV incluido)".
+- **REP-03:** los insumos entregados sin cobrar en una factura o recibo
+  van con el consumo interno, como dato informativo, sin restarse.
+- **REP-04 y REP-05** no tienen tope. Los saltos de REP-05 se calculan
+  sobre la serie completa del tipo de recibo (todas las sucursales).
+- **REP-06** sigue la regla general de sucursal.
+- **Bitácora:** solo queda la impresión de REP-06. El Excel de REP-04
+  exige REP-04 · IMPRIMIR.
+- **REP-07** muestra solo la existencia actual, sin los artículos en
+  cero.
+- **REP-09** muestra solo los consumos de EGR-02.
+- **REP-10:** "consumidos" suma el consumo interno y las líneas no
+  cobradas.
+- **DSH-01**, permisos por bloque: ingresos con REP-01 · VER, citas con
+  PAC-02 · VER, existencias con INV-05 · VER y CAI con FAC-01 · VER o
+  CFG-02 · VER. Los bloques van en Inicio y en su ruta.
+
 Los reportes de ingresos excluyen los documentos anulados. El ISV
 cobrado en recibos internos se informa aparte y no se suma a los
 ingresos. Cada reporte se imprime con el encabezado del consultorio y

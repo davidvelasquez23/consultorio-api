@@ -236,6 +236,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 37 | `V037__fac_consulta_anulacion_carta.sql` | 6B | `5737ea32…` |
 | 38 | `V038__egr_gastos_comprobantes.sql` | 7 | `36fdca59…` |
 | 39 | `V039__egr_consumo_interno.sql` | 7 | `0484fc25…` |
+| 40 | `V040__rep_ingresos_contador.sql` | 8A | `9e892ad7…` |
 
 ### `public`
 
@@ -585,6 +586,52 @@ API de la Fase 7:
 - `api/egr/consumos`: `GET` y `GET {id}` (VER), `GET articulos` (CREAR), `GET pacientes` (VER), `GET atenciones/{id}` (CREAR), `POST` (CREAR; "Consumo N.º N registrado."), `POST {id}/anular` (ANULAR, sin caché).
 - El almacén admite dos carpetas: `adjuntos/` y `comprobantes/` (`ClaveAlmacen`). Si guardar el comprobante en la base falla, el archivo recién subido se borra del almacén; si el archivo de un comprobante falta en el almacén → 404.
 
+### `rep` (Fase 8A: V040)
+
+Especificación §4.9. Solo funciones `STABLE` de lectura que devuelven `jsonb`, sin tablas ni bloqueos. Los ingresos son los documentos **vigentes** sin ISV; los anulados se informan aparte. El ISV de los recibos se informa aparte y **no** suma a los ingresos. Los egresos son los vigentes. **Decisiones del usuario (2026-12-11):**
+- "Todas" = el administrador o un usuario asignado a todas las sucursales activas; incluye el historial de las inactivas.
+- REP-01 por forma de pago muestra lo cobrado con ISV, en la columna "Cobrado (ISV incluido)".
+- REP-03: el egreso `DOCUMENTO` (insumos no cobrados) va con el consumo interno, como dato informativo, sin restarse.
+- REP-05: los saltos se calculan sobre la serie completa del tipo de recibo (todas las sucursales).
+- REP-04 y REP-05 sin tope.
+- REP-06 sigue la regla general de sucursal.
+- En la bitácora solo queda la impresión de REP-06.
+- El Excel de REP-04 exige REP-04 · `IMPRIMIR`.
+
+| Objeto | Descripción |
+|---|---|
+| `ix_documento_fecha`, `ix_egreso_fecha` | Índices por fecha sin sucursal (filtro "Todas") |
+| `rep.fn_usuario_tiene_todas(usuario) → boolean` | Administrador, o asignado a todas las sucursales activas |
+| `rep.fn_sucursal_resolver(usuario, sesion, sucursal, todas) → integer` | Sucursal del reporte: `NULL` con "Todas" (51801 si no las tiene); la pedida si es del usuario y está activa (51802); si no se pide, la de la sesión |
+| `rep.fn_opciones(usuario, sesion)` | `{sucursalActivaId, sucursales[], todas, mostrarFiltro}`. `mostrarFiltro`: más de una sucursal activa y (más de una sucursal del usuario o "todas") |
+| `rep.fn_sucursal_filtro(id)` | `{sucursalId, codigo, nombre}`; con `NULL`, "Todas las sucursales" |
+| `rep.fn_encabezado(sucursal)` | Encabezado de la impresión: nombre, RTN, correo, logo del login y colores del consultorio; dirección y teléfono de la sucursal (con "Todas", los del consultorio) |
+| `rep.fn_rango_validar(desde, hasta)` (51803), `rep.fn_periodo_validar(anio, mes) → date` (51808) | Validaciones comunes |
+| `rep.fn_documentos(suc, desde, hasta, tipo) SETOF fac.documento` | Documentos del rango de cualquier estado |
+| `rep.fn_ingresos(p_sucursal_id, p_desde, p_hasta, p_tipo, p_agrupar)` | **REP-01.** 51804 tipo, 51805 agrupación. `resumen` (documentos, facturas, recibos, ingresos por tipo, exento, gravado 15 y 18, ISV de facturas y de recibos, cobrado), `anulados {cantidad, total}` y `grupos`: `DIA`, `TIPO` o `MEDICO` (ingresos, ISV y cobrado; "Sin médico" al final); `FORMA_PAGO` (lo cobrado); `SERVICIO` (clave `S#`/`A#`, cantidad, subtotal, descuento e ingresos, solo las líneas cobradas) |
+| `rep.fn_egresos_base(...)`, `rep.fn_egresos(p_sucursal_id, p_desde, p_hasta, p_origen, p_categoria_gasto_id, p_proveedor_id, p_agrupar, p_limite)` | **REP-02.** 51805, 51806. `resumen {cantidad, total, porOrigen[MANUAL, COMPRA, CONSUMO, DOCUMENTO]}`, `grupos` por `FECHA`, `CATEGORIA`, `PROVEEDOR` ("Sin proveedor" al final) u `ORIGEN` (etiqueta = código; el frontend la traduce) y `detalle {items, totalFilas, limite, truncado}` |
+| `rep.fn_utilidad_filas(desde, hasta)` | **La única consulta de REP-03:** una fila por mes y sucursal con ingresos, ISV, gastos manuales, compras, consumo interno e insumos no cobrados |
+| `rep.fn_utilidad_cifras(...)` | Cifras de un mes o del total: `utilidad = ingresos − gastos manuales − compras`; `consumoInterno`, `insumosNoCobrados` y `consumoInsumos` informativos |
+| `rep.fn_utilidad(p_sucursal_id, p_desde_mes, p_hasta_mes)` | **REP-03:** `{meses[], total}`, con los meses vacíos en cero. 51807 si el rango no es válido o pasa de 60 meses |
+| `rep.fn_utilidad_mes_json(anio, mes)` | **Para la foto del cierre (Fase 9):** `{anio, mes, generado, consolidado, sucursales[]}`, de `rep.fn_utilidad_filas` |
+| `rep.fn_cai_saltos(cai, desde, hasta)` | Números del rango del CAI no emitidos entre el primero y el último del mes |
+| `rep.fn_contador_sar(p_sucursal_id, p_anio, p_mes)` | **REP-04:** `cais[]` (CAI, rango, fecha límite, primer y último número, emitidas, vigentes, anuladas, montos y `saltos[{desde, hasta, cantidad}]` con números SAR), `facturas[]` (las anuladas en cero) y `totales`. Sin tope |
+| `rep.fn_recibo_saltos(tipo, desde, hasta)` | Saltos de la serie completa del tipo de recibo; `cambio {fecha, usuario, valorAnterior, valorNuevo}` cuando un cambio del correlativo en CFG-03 lo cubre (anterior ≤ desde y nuevo > hasta) |
+| `rep.fn_recibos(p_sucursal_id, p_anio, p_mes)` | **REP-05:** `tipos[]` (primer y último número, emitidos, vigentes, anulados, ingresos, ISV, total y `saltos[{desde, hasta, cantidad, coincideCambio, cambio}]`), `recibos[]` y `totales`. Sin tope |
+| `rep.fn_historial_financiero(p_sucursal_id, p_paciente_id, p_desde, p_hasta, p_limite)` | **REP-06:** paciente (51301 si no existe), `documentos` con sus pagos y `consumos` con sus líneas (cada uno con tope) y `totales` (documentos, anulados, facturas, recibos, total, pagos por forma e insumos al costo) |
+| `rep.fn_historial_financiero_imprimir(suc, paciente, desde, hasta, usuario, ip)` | Tope de 5000 y bitácora REP-06 · `IMPRIMIR` sobre `pac.paciente`, con detalle `{desde, hasta, sucursalId}` (sin montos) |
+| `seg.pantalla` | V040 habilita REP-01 a REP-06 |
+
+API de la Fase 8A (`api/rep`; filtros comunes `sucursalId` y `todas`; sin ellos, la sucursal de la sesión):
+- `GET opciones`: VER en cualquiera de REP-01 a REP-06 (`PermisoEnAlguna`).
+- `GET ingresos` (REP-01 · `VER`; desde, hasta, tipo, agrupar) e `ingresos/impresion` (`IMPRIMIR`).
+- `GET egresos/opciones` (categorías y proveedores), `egresos` (desde, hasta, origen, categoriaGastoId, proveedorId, agrupar; detalle con tope de 200) y `egresos/impresion` (tope de 5000). REP-02.
+- `GET utilidad` y `utilidad/impresion` (desde y hasta: primer día de cada mes). REP-03.
+- `GET contador`, `contador/impresion` y `contador/excel` (anio, mes). REP-04. El Excel exige `IMPRIMIR`: ClosedXML, hojas "Resumen", "Facturas" y "Saltos", nombre `REP-04_yyyy-MM.xlsx` y `Cache-Control: no-store`.
+- `GET recibos` y `recibos/impresion` (anio, mes). REP-05.
+- `GET pacientes?texto` (REP-06 · `VER`), `GET historial/{pacienteId}` (`VER`; desde, hasta; tope de 200, sin bitácora) y `POST historial/{pacienteId}/impresion` (`IMPRIMIR`; queda en la bitácora).
+- Las impresiones devuelven `{encabezado, reporte}`.
+
 ### `seg`
 
 | Objeto | Descripción |
@@ -878,6 +925,16 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51728 | — (422) | El consumo ya está anulado. | `egr.fn_consumo_anular` |
 | 51729 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `egr.fn_consumo_anular` |
 | 51730 | — (422) | Los consumos internos no se modifican ni se borran; solo se anulan. | `egr.fn_consumo_proteger` |
+| 51801 | `NO_AUTORIZADO` (403) | Solo quien tiene todas las sucursales puede ver los reportes de todas. | `rep.fn_sucursal_resolver` |
+| 51802 | `NO_AUTORIZADO` (403) | No tiene acceso a esa sucursal o está inactiva. | `rep.fn_sucursal_resolver` |
+| 51803 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `rep.fn_rango_validar` |
+| 51804 | — (422) | El tipo de documento debe ser factura o recibo. | `rep.fn_ingresos` |
+| 51805 | — (422) | Elija cómo agrupar el reporte. | `rep.fn_ingresos`, `rep.fn_egresos` |
+| 51806 | — (422) | El origen debe ser manual, compra, consumo o documento. | `rep.fn_egresos` |
+| 51807 | — (422) | Indique un rango de meses válido, de hasta 60 meses. | `rep.fn_utilidad` |
+| 51808 | — (422) | Indique un mes válido (mes de 1 a 12 y año de cuatro dígitos). | `rep.fn_periodo_validar` |
+
+REP-06 usa también 51301 (`NO_ENCONTRADO`, 404) si el paciente no existe.
 
 El consumo usa también 51512 (existencia insuficiente) y 51123 (mes cerrado). API sin código (Fase 7): `uq_egreso_documento` → "Ya hay un gasto vigente de ese proveedor con ese número de documento." y `uq_egreso_comprobante_vigente` → "El comprobante cambió mientras se guardaba. Intente de nuevo." (23505); el archivo del comprobante se valida en la API por su contenido (vacío, tipo, más de 10 MB) → 422 antes de guardarlo; filtros de origen o estado no válidos y rango de fechas invertido → 400; formatos del cuerpo (DTO) → 400.
 
@@ -899,7 +956,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04. En la Fase 7: EGR-01 (V038) y EGR-02 (V039). CLI-05 muestra los insumos del paciente con EGR-02 · `VER`.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04. En la Fase 7: EGR-01 (V038) y EGR-02 (V039). En la Fase 8A (V040): REP-01 a REP-06. CLI-05 muestra los insumos del paciente con EGR-02 · `VER`.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|
