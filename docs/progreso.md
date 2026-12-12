@@ -2077,3 +2077,19 @@ Pedida por el usuario antes de seguir con la Fase 10. Las reglas quedaron en `es
 1. **Utilidad de hoy:** mezcla los ingresos hasta la hora con los gastos de ayer completo. La nota lo dice en la tarjeta.
 2. **Orden de publicación:** primero el backend. La base ya está lista y la versión publicada sigue funcionando con ella.
 3. Falta verlo con un usuario real en Render.
+
+---
+
+## Fase 10, parte C · 2026-12-12 · Preparación del ensayo (sin aplicar)
+
+- **Sin cambios en permisos, datos ni Render.** Solo lectura con el MCP y documentación: `ensayo.md` (matriz y guion) y `produccion.md` §1 (rotación).
+- **Orden de la rotación corregido:** primero la API pasa a `consultorio_api` y después se rota la credencial principal. La actual administra ese rol; con la nueva hay que comprobarlo antes de borrar la anterior.
+- **`/health` no consulta la base ni R2:** una variable mal escrita pasa la comprobación de Render. Cada credencial se prueba antes de ponerla.
+- **En el recorrido solo se usan artículos que el reseteo borra** (ACET500, IBU400, VITC): una compra de prueba cambiaría el costo promedio de los que se conservan.
+- **Cierre de mes:** hoy no hay ningún mes que se pueda cerrar; el guion registra un gasto de prueba en noviembre para poder cerrarlo y reabrirlo.
+
+### Pendiente de que lo decida el usuario
+
+1. Si Recepción también cobra (las dos variantes están en `ensayo.md` §1).
+2. El OK a la matriz, al guion y a los pasos de rotación.
+3. El establecimiento SAR real de PRI y los usuarios reales de cada puesto.

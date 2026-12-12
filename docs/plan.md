@@ -519,6 +519,8 @@ El recorrido de punta a punta va **antes** del reseteo: después rige "nada se b
 
 ### C. Ensayo
 
+> Propuesta del 2026-12-12, pendiente del OK del usuario: matriz de permisos y guion en `ensayo.md`; rotación en `produccion.md` §1.
+
 - Rotar la credencial de la base (está en el historial de `main`) y el token de R2; pasar la API al rol `consultorio_api`.
 - Permisos de los roles: Recepción y Cajero no tienen ninguno; Médico tiene 10, solo de configuración y bitácora. El agente propone una matriz a partir del manual y el usuario la aprueba.
 - Médicos con firma, sello y usuario ligado (hoy ninguno los tiene).
