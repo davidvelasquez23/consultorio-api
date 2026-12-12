@@ -740,7 +740,7 @@ filtros); solo existe la pantalla CFG-06 para quien tenga su permiso.
 | Usuarios, roles, permisos | Compartidos. El usuario se asigna a una o varias sucursales; el administrador (rol de sistema) las tiene todas de forma implícita |
 | Bitácora | Compartida; cada entrada guarda la sucursal en que se hizo |
 | Datos del consultorio (nombre, RTN, logos, colores, leyendas) y parámetros (CFG-04, también horario y días de la agenda) | Compartidos |
-| Impresiones | Encabezado con la dirección y el teléfono **de la sucursal**; la factura SAR queda pendiente con el contador (sección 9) |
+| Impresiones | Encabezado con la dirección y el teléfono **de la sucursal**; la factura SAR queda pendiente con el contador (sección 9). Impresiones clínicas (decisión de la revisión de la 9A): la sucursal donde se **emitió** el documento: IMP-04, la de la constancia; IMP-01 e IMP-02, la de la atención; IMP-03, la de quien imprime (abarca varias atenciones). Facturas y reportes, la de la sesión |
 | CAI y correlativo SAR | **Por sucursal:** el establecimiento del CAI es el de la sucursal; un CAI activo por sucursal y tipo |
 | Recibo interno | Una sola serie para todas |
 | Catálogos (médicos, servicios, artículos, impuestos, formas de pago, categorías, proveedores) | Compartidos, con los mismos precios |

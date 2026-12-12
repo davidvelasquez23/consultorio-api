@@ -17,7 +17,7 @@
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **Terminada:** 8A (2026-12-11) y 8B (2026-12-12), revisadas |
-| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **9A terminada (2026-12-12)**, en revisión; 9B (caja) y 9C (cierre de mes) pendientes |
+| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **9A terminada (2026-12-12)** y revisada, con su ajuste (V044); 9B (caja) y 9C (cierre de mes) pendientes |
 | 10 | Puesta en producción en Render | Pendiente |
 
 ---
@@ -1666,3 +1666,27 @@ La Fase 9 se divide en tres partes, aprobadas por el usuario: **9A** clínica, *
 - **Sin probar en el navegador.**
 
 **Siguiente:** Fase 9B (caja, FAC-05), en otra sesión, cuando el usuario dé el OK.
+
+---
+
+## Fase 9A · Revisión del usuario (2026-12-12)
+
+El usuario aprobó los puntos 1 (nota sin exigir médico activo) y 2 (redacción de las plantillas). Pidió un cambio en el punto 3.
+
+### Encabezado con la sucursal que emitió el documento
+
+- **Regla:** las impresiones clínicas muestran la dirección y el teléfono de la sucursal donde se emitió el documento, no la de quien imprime:
+  - IMP-04 (constancia e incapacidad): la sucursal guardada en la constancia;
+  - IMP-01 (receta) e IMP-02 (atención): la sucursal de la atención;
+  - IMP-03 (expediente): la de quien imprime, porque abarca varias atenciones.
+  - Facturas y reportes no cambian.
+- **V044** (`ae7636f8…`, commit `10be68a`): nueva `cli.fn_encabezado_impresion(p_sucursal_id)`; la versión sin parámetro la llama con la sucursal de la sesión, así que las demás impresiones no cambian. `fn_receta_imprimir`, `fn_atencion_imprimir` y `fn_constancia_imprimir` pasan la sucursal que emitió, con la misma firma. Aplicada con `aplicar_migracion` y verificada: `schema_migrations` en la versión 44.
+- **Frontend:** sin cambios; pinta el encabezado que recibe.
+
+### Pruebas
+
+- **Backend: 519 en total, 518 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 59 s.
+  - Nueva `Las_impresiones_clinicas_llevan_la_sucursal_donde_se_emitio_el_documento`: atención en una sucursal, constancia emitida desde otra e impresión desde una tercera. IMP-01 e IMP-02 salen con la de la atención, IMP-04 con la de la constancia, IMP-03 con la de la sesión, y una sucursal sin dirección toma la del consultorio.
+- **Base limpia** al terminar.
+
+**Siguiente:** Fase 9B (caja, FAC-05), cuando el usuario dé el OK.

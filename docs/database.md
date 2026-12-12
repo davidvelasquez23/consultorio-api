@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9A (migraciones V001 a V043).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9A y su revisión (migraciones V001 a V044).
 
 ## 1. Esquemas
 
@@ -240,6 +240,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 41 | `V041__rep_inventario_dashboard.sql` | 8B | `7d5ec311…` |
 | 42 | `V042__inv_alerta_agotado_con_movimientos.sql` | 8B (revisión) | `8b1c39a7…` |
 | 43 | `V043__cli_notas_constancias.sql` | 9A | `9439d84d…` |
+| 44 | `V044__cli_encabezado_sucursal_emisora.sql` | 9A (revisión) | `ae7636f8…` |
 
 ### `public`
 
@@ -429,7 +430,7 @@ Sin bloqueo por mes cerrado (F4B-10). Bitácora sin texto clínico: notas `CLI-0
 | `cli.fn_constancia_listar(p_paciente_id, p_atencion_id, p_limite, p_id, p_usuario_id)` | Más reciente primero, con `puede_anular` (emisor o administrador, y vigente) y `total_filas` |
 | `cli.fn_constancia_crear(p_sucursal_id, p_atencion_id, p_tipo, p_texto, p_dias_reposo, p_fecha_inicio, ...)` | 51139 sucursal, 51410, 51455 `NO_AUTORIZADO` sin médico ligado y activo (`FOR SHARE` del médico), 51457 tipo, 51458 texto. Incapacidad: 51456 `NO_AUTORIZADO` (otro médico), 51459 atención de hace más de 7 días, 51460 días, 51461 inicio fuera de [fecha de la atención, + 7 días] (por omisión, la fecha de la atención). La constancia común no tiene límite de fecha |
 | `cli.fn_constancia_anular(p_id, p_motivo, ...)` | `FOR UPDATE`; 51462, 51465 `NO_AUTORIZADO` (ni el emisor ni el administrador), 51463 ya anulada, 51464 motivo (≤ 500) |
-| `cli.fn_constancia_imprimir(p_id, ...)` | IMP-04: 51462, 51466 (anulada no se imprime). Encabezado, paciente, constancia y médico con firma y sello |
+| `cli.fn_constancia_imprimir(p_id, ...)` | IMP-04: 51462, 51466 (anulada no se imprime). Encabezado (desde V044, de la sucursal de la constancia), paciente, constancia y médico con firma y sello |
 
 ### Sucursales (Fase 4C: V028 a V031)
 
@@ -453,7 +454,8 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 | `cli.adjunto.sucursal_id` (V030) | Opcional (los anteriores quedan `NULL`) |
 | `pac.fn_cita_crear(p_sucursal_id, …)`, `pac.fn_cita_listar(p_sucursal_id, …, p_id default null)` (V030) | Crear verifica la sucursal (nivel 2). Listar filtra por sucursal (`NULL` = todas) y trae `sucursal_id` y `sucursal_nombre`. `pac.fn_cita_json` incluye `sucursalId` |
 | `cli.fn_atencion_crear(p_sucursal_id, …)`, `cli.fn_adjunto_crear(p_sucursal_id, …)` (V030) | La atención de una cita toma la sucursal de la cita; verifica la sucursal antes de bloquear la cita |
-| `cli.fn_encabezado_impresion()` (V030) | Dirección y teléfono de la sucursal de la sesión, o los del consultorio si no tiene. La factura SAR queda pendiente con el contador (especificación §9) |
+| `cli.fn_encabezado_impresion()` (V030) | Dirección y teléfono de la sucursal de la sesión, o los del consultorio si no tiene. La factura SAR queda pendiente con el contador (especificación §9). Desde V044 llama a `cli.fn_encabezado_impresion(p_sucursal_id)` con `cfg.fn_sucursal_sesion()` |
+| `cli.fn_encabezado_impresion(p_sucursal_id)` (V044) | El mismo encabezado con una sucursal dada. Las impresiones clínicas usan la sucursal que **emitió** el documento: IMP-01 (`fn_receta_imprimir`) e IMP-02 (`fn_atencion_imprimir`), la de la atención; IMP-04 (`fn_constancia_imprimir`), la de la constancia. IMP-03, facturas, reportes y demás impresiones siguen con la de la sesión |
 | `seg.usuario_sucursal` (V028) | `(usuario_id, sucursal_id)` PK, `activo`, auditoría. Quitar una sucursal pone `activo = false`. Seed: los usuarios existentes en `PRI` |
 | `seg.usuario.sucursal_ultima_id`, `seg.bitacora.sucursal_id` (V028) | Última usada (preseleccionada en el login) y sucursal de la sesión en cada entrada de la bitácora |
 | `seg.fn_bitacora_registrar(...)` (V028) | Reemplazada: guarda `cfg.fn_sucursal_sesion()` |
