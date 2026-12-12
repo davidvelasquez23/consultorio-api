@@ -17,7 +17,7 @@
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **Terminada:** 8A (2026-12-11) y 8B (2026-12-12), revisadas |
-| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **9A terminada (2026-12-12)** y revisada, con su ajuste (V044); **9B (caja) terminada (2026-12-12)**, en revisión; 9C (cierre de mes) pendiente |
+| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **Terminada (2026-12-12):** 9A y 9B revisadas; **9C (cierre de mes) terminada**, en revisión |
 | 10 | Puesta en producción en Render | Pendiente |
 
 ---
@@ -1830,3 +1830,88 @@ El usuario aprobó los puntos 1 (nota sin exigir médico activo) y 2 (redacción
 - El frontend no cambió.
 
 **Siguiente:** Fase 9C (cierre de mes, CFG-05), cuando el usuario dé el OK.
+
+---
+
+## Fase 9C · Cierre de mes (CFG-05) (2026-12-12)
+
+### Decisiones del usuario
+
+1. **Primer mes:** el más antiguo con operaciones (documentos, cajas, salidas de caja, movimientos de inventario, ajustes, compras, egresos o consumos); sin operaciones, el mes anterior. Después, siempre el siguiente al último cerrado.
+2. Los meses anteriores al primer cierre quedan cerrados.
+3. **REP-03** se calcula en vivo y avisa que el mes está cerrado y que la foto oficial está en CFG-05.
+4. Una caja abierta no impide cerrar. La vista previa y la confirmación **advierten** (sin bloquear) las cajas abiertas (usuario, sucursal y fecha de apertura) y las existencias negativas (artículo, sucursal y cantidad).
+5. **Limpieza de las pruebas de concurrencia:** autorizada como en la caja: variable de la propia transacción, solo meses del año 2000, colección sin paralelismo y nota en la Fase 10.
+6. **Ayuda visual:** INV-02 (fecha de la factura y anular compras), EGR-02 (anular consumos), EGR-01 (fechas de gastos) y FAC-05 (anular salidas). **No en INV-03:** los ajustes no se anulan (§4.6). FAC-04 ya lo cubre el impedimento de la base.
+7. La confirmación muestra el mes, sus totales y los avisos; no se escribe nada.
+
+### Base de datos
+
+- **V048** (`47f71002…`, commit `464d43a`): `cfg.cierre_mes_historial`, protección de `cfg.cierre_mes` y del historial (51145, con la excepción de limpieza del año 2000), funciones del mes (primera operación, siguiente, último cerrado), avisos, estado, cerrar, reabrir, historial y foto. Reemplaza `cfg.fn_periodo_verificar_abierto` (los meses anteriores al primer cierre dan 51123) y habilita CFG-05. Detalle en `database.md`.
+- **V049** (`8edae6ea…`, commit `2a72cec`): `egr.fn_mes_cerrado` (la ayuda "mes cerrado" de EGR-01) sigue la misma regla.
+- Las dos se aplicaron con `aplicar_migracion` y se verificaron con el MCP:
+  - V048: los 4 triggers, CFG-05 habilitada y `cfg.fn_cierre_estado()` (hoy el siguiente es 12/2026 y todavía no se puede cerrar);
+  - V049: sin filas de cierre devuelve `false`, y el comentario está puesto.
+- Códigos nuevos: 51141 a 51147.
+
+### Backend
+
+- `GET /api/cfg/cierre-mes` (estado), `GET …/historial`, `GET …/historial/{id}` (foto): CFG-05 · `VER`.
+- `POST …/cerrar` (`{anio, mes}`): `EDITAR`. Devuelve la foto guardada, con el mensaje "Mes MM/YYYY cerrado.".
+- `POST …/reabrir` (`{anio, mes, motivo}`): `ANULAR`. Devuelve el estado nuevo.
+- `GET /api/sistema/fecha` devuelve `ultimoMesCerrado` (`yyyy-MM` o null) desde la base.
+
+### Frontend (`2ecab03`)
+
+- **CFG-05** (`cfg/CierreMes.jsx`):
+  - estado (último cerrado y siguiente; el motivo si todavía no se puede cerrar);
+  - vista previa de REP-03 del mes, consolidada y por sucursal, con los avisos;
+  - "Cerrar MM/YYYY" con una confirmación que muestra el mes, sus totales y los avisos;
+  - "Reabrir MM/YYYY" con motivo;
+  - historial en `<Tabla>` con "Ver foto".
+- **REP-03:** aviso cuando el rango empieza en un mes cerrado.
+- **Ayuda visual** con `mesCerrado(fecha, ultimoMesCerrado)` (`cfg/cierre.js`):
+  - INV-02: la fecha de la factura en un mes cerrado no pasa la validación, y una compra de un mes cerrado no ofrece "Anular" y muestra el aviso;
+  - EGR-01: la fecha del gasto en un mes cerrado no pasa la validación;
+  - EGR-02: un consumo de un mes cerrado no ofrece "Anular" y muestra el aviso;
+  - FAC-05: una salida de un mes cerrado muestra "Mes cerrado" en lugar de "Anular".
+- `cli/Anular` acepta otra etiqueta, otro botón y otro ícono (lo usa la reapertura).
+
+### Pruebas
+
+- **`CierreMesBaseTests`** (7, todo se revierte):
+  - cierra en orden desde el mes más antiguo con operaciones (51141, 51147);
+  - los meses anteriores al primer cierre quedan cerrados, también en `egr.fn_mes_cerrado`;
+  - el mes en curso no se cierra (51142);
+  - la foto es REP-03 del mes; al reabrir no cambia; al volver a cerrar hay versión 2 y foto nueva; el historial va del más reciente al más antiguo; 51146;
+  - solo se reabre el último mes cerrado, y con motivo (51144, 51143);
+  - en un mes cerrado:
+    - registrar un gasto da 51123, también antes del primer cierre;
+    - la descripción del gasto se puede cambiar; la categoría y anular dan 51123;
+    - una compra del mes da 51123;
+  - avisos de cajas abiertas y existencias negativas, sin bloquear; la salida de caja de ese mes ya no se anula (51123);
+  - protección (51145), y la excepción no aplica fuera del año 2000.
+- **`CierreMesHttpTests`** (2):
+  - el flujo completo, con 400 y 422;
+  - `ultimoMesCerrado` en `/api/sistema/fecha`, historial, foto, y 404 para una reapertura;
+  - permisos por acción (403).
+- **`CierreMesConcurrenciaTests`** (3, en el año 2000):
+  - un gasto espera al cierre en curso y, al confirmarse el cierre, falla con 51123;
+  - el cierre real espera al gasto en curso y luego cierra (versión 2);
+  - cerrar espera a una reapertura en curso y luego falla con 51141.
+- **Cambios en pruebas existentes:**
+  - `SistemaTests` compara `ultimoMesCerrado` con la base y corre en la colección sin paralelismo;
+  - `SeguridadBaseTests` (menú): desde la 9C ya no hay pantallas deshabilitadas, así que la prueba deshabilita CFG-05 dentro de su transacción.
+- `CajaBaseTests` (limpieza): la prueba que comprueba que ninguna función pone la variable de limpieza excluye también `cfg.fn_cierre_mes_proteger`, que tiene la suya.
+- **Backend: 557 en total, 556 en verde y 1 omitida** (R2 real), con concurrencia activada. La suite completa dio un solo fallo, el de esa prueba de caja; después de corregirla, se volvieron a correr las 54 pruebas de las clases afectadas, todas en verde.
+- **Base limpia**, verificada con el MCP: sin filas de cierre ni de historial, y sin datos [CONCURRENCIA].
+- Frontend: lint, 211 pruebas unitarias (vitest) y build en verde.
+
+### Para la revisión
+
+1. **Límite conocido:** el primer cierre solo toma el candado de su propio mes. Una operación en curso con fecha anterior a ese mes podría confirmarse mientras se cierra. Ocurre una sola vez (en el primer cierre) y solo con operaciones fechadas en meses pasados.
+2. **V049** no estaba en el plan. Sin ella, EGR-01 mostraba como abierto un gasto de un mes anterior al primer cierre, aunque la base lo rechaza.
+3. **Ayuda visual** en INV-02 y EGR-01: la fecha en un mes cerrado se marca como error del formulario y no se envía.
+4. **Sin probar en el navegador.**
+
+**Siguiente:** Fase 10 (puesta en producción), cuando el usuario dé el OK.
