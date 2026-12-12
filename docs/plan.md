@@ -519,12 +519,13 @@ El recorrido de punta a punta va **antes** del reseteo: después rige "nada se b
 
 ### C. Ensayo
 
-> Propuesta del 2026-12-12, pendiente del OK del usuario: matriz de permisos y guion en `ensayo.md`; rotación en `produccion.md` §1.
+> Aprobados el 2026-12-12: matriz (ya aplicada) y guion en `ensayo.md`; orden de la rotación en `produccion.md` §1.
 
 - Rotar la credencial de la base (está en el historial de `main`) y el token de R2; pasar la API al rol `consultorio_api`.
-- Permisos de los roles: Recepción y Cajero no tienen ninguno; Médico tiene 10, solo de configuración y bitácora. El agente propone una matriz a partir del manual y el usuario la aprueba.
+- **Hecho:** permisos de los roles (`ensayo.md` §1), con el rol nuevo Médico responsable para `annyg`.
+- **Hecho (agregado por el usuario):** `/health` comprueba la base y R2 al arrancar, para que Render no publique una versión mal configurada. Se publica **antes** de rotar.
 - Médicos con firma, sello y usuario ligado (hoy ninguno los tiene).
-- Sucursal PRI: el establecimiento es `000`; va el real **antes** de registrar un CAI, porque después no cambia.
+- Sucursal PRI: el establecimiento es `000`; va el real **antes** de registrar un CAI, porque después no cambia. El usuario lo dará cuando tenga el CAI, antes de la parte E; el ensayo usa `000`, y el reseteo borra el CAI de prueba, así que después se puede cambiar.
 - Recorrido completo con cada rol, factura en la impresora matricial real (con un CAI de prueba, que se borra en el reseteo), caja, anulación, cierre y reapertura de mes. En Render: subir, ver, descargar y anular un adjunto, y comprobar que sigue ahí tras un redespliegue.
 - Pendientes con el contador: especificación §9.
 

@@ -2088,8 +2088,16 @@ Pedida por el usuario antes de seguir con la Fase 10. Las reglas quedaron en `es
 - **En el recorrido solo se usan artículos que el reseteo borra** (ACET500, IBU400, VITC): una compra de prueba cambiaría el costo promedio de los que se conservan.
 - **Cierre de mes:** hoy no hay ningún mes que se pueda cerrar; el guion registra un gasto de prueba en noviembre para poder cerrarlo y reabrirlo.
 
-### Pendiente de que lo decida el usuario
+### Permisos y `/health` (2026-12-12, con el OK del usuario)
 
-1. Si Recepción también cobra (las dos variantes están en `ensayo.md` §1).
-2. El OK a la matriz, al guion y a los pasos de rotación.
-3. El establecimiento SAR real de PRI y los usuarios reales de cada puesto.
+- **Decisiones del usuario:** hoy no hay recepción (en el futuro habrá y cobrará); `annyg` es la única usuaria y hace todo; el usuario administra; `dvelasquez` sigue desactivado; guion y orden de la rotación aprobados. El establecimiento SAR real lo dará cuando tenga el CAI, antes de la parte E.
+- **Matriz aplicada** con el MCP en una transacción, con `seg.fn_rol_crear`, `fn_permisos_guardar` y `fn_usuario_editar`: rol nuevo **Médico responsable** (74 permisos, asignado a `annyg`, que deja de ser Administrador), Médico 27, Recepción 17 y Cajero 12. Verificada; tabla en `ensayo.md` §1. Son datos, no una migración.
+- **`/health`** (`Infrastructure/Salud.cs`) responde 503 hasta que la base y R2 contestan bien una vez. Después no vuelve a consultarlos, para que una falla pasajera de R2 no saque de servicio al sistema. Comprobado en local con la base y el R2 reales: 200.
+- **Pruebas:** 620 en total, 147 en verde, 0 fallos y 473 omitidas (sin base de pruebas).
+
+### Pendiente
+
+1. **`annyg` no tiene médico ligado.** Sin él y sin ser administradora, no edita atenciones, no agrega notas aclaratorias ni emite constancias o incapacidades. Parece ser la médico 2896; falta que el usuario lo confirme.
+2. **Mantenimientos no está en su rol:** artículos, servicios, precios y proveedores nuevos los crea `admin`.
+3. Publicar lo pendiente (incluye el `/health` nuevo) **antes** de la rotación.
+4. Firma y sello de los médicos, y establecimiento SAR real de PRI.

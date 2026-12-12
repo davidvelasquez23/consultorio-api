@@ -11,8 +11,9 @@ atención. El orden A → B → C importa:
 - **Primero la API pasa a su propio rol** (A) y después se rota la credencial principal (B). Así B ya no toca a la API.
   Además, hoy la credencial principal actual es la que puede ponerle contraseña a `consultorio_api` (comprobado el 2026-12-12); con la nueva
   hay que comprobarlo.
-- **`/health` no consulta la base ni R2.** Una conexión mal escrita pasa la comprobación de Render y reemplaza a la versión
-  buena. Por eso cada credencial se prueba antes, y se entra a la aplicación justo después de cada despliegue.
+- **`/health` comprueba la base y R2 al arrancar** (`Infrastructure/Salud.cs`): una versión con una conexión mal configurada no
+  pasa y Render deja atendiendo a la anterior. **Vale solo si esa versión ya está publicada:** publicarla antes de rotar. En R2 comprueba la
+  lectura, no la escritura. Igual se prueba cada credencial antes y se entra a la aplicación después de cada despliegue.
 
 Las contraseñas las genera y guarda el usuario en un gestor: largas, **solo letras y números**.
 
@@ -82,7 +83,7 @@ No usar **Roll** sobre el token actual: la documentación consultada no aclara s
 3. Guardar el Access Key ID y el Secret Access Key en el gestor: el secreto se muestra **una sola vez**.
 4. Render → Environment: cambiar **juntas** `Almacen__R2__AccessKeyId` y `Almacen__R2__SecretAccessKey`. `CuentaId` y `Bucket`
    no cambian. **Save and deploy**.
-5. En verde, el log dice `Adjuntos en Cloudflare R2 (bucket …)`. Eso no prueba el token: en la aplicación, abrir el PDF del paso 1
+5. En verde, `/health` ya comprobó que el token lee. Falta la escritura: en la aplicación, abrir el PDF del paso 1
    (lectura), subir otro (escritura), descargarlo y anularlo.
 6. Cambiar los mismos dos valores en `conexion.local.json`.
 7. Cloudflare → API Tokens: borrar el token **anterior**.
@@ -138,6 +139,7 @@ Una migración nueva se aplica y se prueba primero en `consultorio_pruebas`, y d
 
 - El despliegue no ejecuta migraciones. Las que agregan objetos se aplican **antes** de publicar; las que quitan, **después**, cuando la API publicada ya no los usa.
 - `render.yaml` no fija el plan (Render conserva el del Dashboard) y usa `/health` como comprobación de salud.
+- **`/health`** responde 503 hasta que la base (`cfg.fn_ahora()`) y R2 (leer una clave que no existe) contestan bien una vez; después responde 200 sin volver a consultarlos, para que una falla pasajera de R2 no saque de servicio al sistema. Si un despliegue no pasa, el log dice cuál falló (`La API no está lista: falla …`), sin datos de la conexión. **Costo:** si la API se reinicia justo durante una caída de R2, no atiende hasta que R2 vuelva.
 
 ## 5. Comprobaciones en Render después de publicar
 

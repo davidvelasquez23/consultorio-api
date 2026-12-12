@@ -1,49 +1,41 @@
 # Ensayo general (Fase 10, parte C)
 
-> **Propuesta del 2026-12-12, sin aplicar.** Nada de esto se ha cambiado en la base ni en Render. Primero se hace la
-> rotación (`produccion.md` §1), después los permisos y al final el recorrido: así el recorrido prueba también las
-> credenciales nuevas y los permisos del rol `consultorio_api`.
+> **Aprobado por el usuario el 2026-12-12.** Orden: publicar lo pendiente, rotación (`produccion.md` §1) y recorrido. Así el recorrido
+> prueba también las credenciales nuevas y los permisos del rol `consultorio_api`.
 
-## 1. Matriz de permisos propuesta
+## 1. Matriz de permisos aplicada
 
-Parte del anexo del capítulo 12 del manual. **Única diferencia con el anexo:** el Cajero no lleva Existencias (INV-01),
-porque esa pantalla muestra el costo promedio y Facturación ya le enseña la existencia de cada artículo.
+Aplicada con el MCP el 2026-12-12 y verificada. Hoy no hay recepción: `annyg` es la única usuaria del consultorio y hace todo;
+`admin` es el administrador. En el futuro habrá recepción, y cobrará.
 
-| Pantalla | Recepción **no cobra** | Recepción **también cobra** | Médico | Cajero |
+| Pantalla | Médico responsable (`annyg`) | Médico | Recepción | Cajero |
 |---|---|---|---|---|
 | DSH-01 Dashboard | Ver | Ver | Ver | Ver |
 | PAC-01 Pacientes | Ver, Crear, Editar | Ver, Crear, Editar | Ver, Crear, Editar | Ver |
 | PAC-02 Agenda | Ver, Crear, Editar | Ver, Crear, Editar | Ver, Crear, Editar | — |
-| CLI-01 Antecedentes | — | — | Ver, Crear, Editar | — |
-| CLI-02 Atención | — | — | Ver, Crear, Editar, Anular, Imprimir | — |
-| CLI-03 Recetas | — | — | Ver, Crear, Anular, Imprimir | — |
-| CLI-04 Adjuntos | — | — | Ver, Crear, Anular | — |
-| CLI-05 Historial | — | — | Ver, Imprimir | — |
-| FAC-01 Facturación | — | **Ver, Crear, Recibo** | — | Ver, Crear, Recibo |
-| FAC-03 Consulta y reimpresión | — | **Ver, Imprimir** | — | Ver, Imprimir |
-| FAC-05 Caja | — | **Ver, Crear, Editar, Anular, Imprimir** | — | Ver, Crear, Editar, Anular, Imprimir |
-| INV-01 Existencias | — | — | Ver | — |
-| EGR-02 Consumo interno | — | — | Ver, Crear | — |
+| CLI-01 Antecedentes | Ver, Crear, Editar | Ver, Crear, Editar | — | — |
+| CLI-02 Atención | Ver, Crear, Editar, Anular, Imprimir | Ver, Crear, Editar, Anular, Imprimir | — | — |
+| CLI-03 Recetas | Ver, Crear, Anular, Imprimir | Ver, Crear, Anular, Imprimir | — | — |
+| CLI-04 Adjuntos | Ver, Crear, Anular | Ver, Crear, Anular | — | — |
+| CLI-05 Historial | Ver, Imprimir | Ver, Imprimir | — | — |
+| FAC-01 Facturación | Ver, Crear, Recibo, Sin stock | — | Ver, Crear, Recibo | Ver, Crear, Recibo |
+| FAC-03 Consulta y reimpresión | Ver, Imprimir | — | Ver, Imprimir | Ver, Imprimir |
+| FAC-04 Anulación | Ver, Anular | — | — | — |
+| FAC-05 Caja | Ver, Crear, Editar, Anular, Imprimir | — | Ver, Crear, Editar, Anular, Imprimir | Ver, Crear, Editar, Anular, Imprimir |
+| INV-01 Existencias | Ver | Ver | — | — |
+| INV-02 Compras | Ver, Crear, Anular | — | — | — |
+| INV-03 Ajustes | Ver, Crear, Imprimir | — | — | — |
+| INV-04 Kárdex | Ver, Imprimir | — | — | — |
+| INV-05 Alertas | Ver | — | — | — |
+| EGR-01 Gastos | Ver, Crear, Editar, Anular | — | — | — |
+| EGR-02 Consumo interno | Ver, Crear, Anular | Ver, Crear | — | — |
+| REP-01 a REP-10 | Ver, Imprimir | — | — | — |
+| **Permisos en total** | **74** | **27** | **17** | **12** |
 
-**Solo el administrador:** FAC-04 (anular documentos), `SIN_STOCK` en FAC-01, `ELIMINAR` en CLI-05, EGR-01, INV-02 a
-INV-05, reportes, mantenimientos, Configuración y Seguridad.
+**Solo el administrador:** eliminar historial clínico (CLI-05), cerrar y reabrir mes (CFG-05), Mantenimientos (MNT-01 a MNT-08),
+Configuración y Seguridad.
 
-**Lo que cambia respecto de hoy**
-
-- **Médico pierde** lo que tiene ahora y no le toca: Ver y Editar en CFG-01, CFG-02, CFG-03 y CFG-04, y Ver en SEG-06.
-- Recepción y Cajero no tienen hoy ningún permiso.
-
-**Efectos que conviene conocer antes de aprobar**
-
-- Con Ver en Pacientes, Recepción y Cajero ven en el encabezado del expediente las **alergias** del paciente.
-- Con Ver en Pacientes aparecen en Inicio el indicador y la gráfica de pacientes. No muestran dinero.
-- El Médico ve el **costo** de los artículos en Existencias.
-- Sin Ver en CLI-02, quien cobra no usa el botón **Facturar** de la atención: factura buscando al paciente, y el
-  documento no queda ligado a la consulta.
-- Al médico que se equivoca en un consumo interno se lo anula el administrador.
-
-**Cómo se aplica:** el administrador los marca en Permisos (SEG-04), para que la bitácora guarde quién lo hizo. El agente
-compara después el resultado con esta tabla, por el MCP y sin escribir.
+En la bitácora: SEG-03 `CREAR`, cuatro SEG-04 `EDITAR` y un SEG-02 `EDITAR`, **sin autor**, porque se hicieron con el MCP y no desde la aplicación.
 
 ## 2. Guion del recorrido
 
@@ -54,7 +46,10 @@ compara después el resultado con esta tabla, por el MCP y sin escribir.
 - **Artículos: solo ACET500, IBU400 y VITC.** El reseteo los borra. Los demás se conservan **con su costo promedio**, y una
   compra de prueba lo cambiaría para siempre.
 - Las hojas con el CAI de prueba **no tienen valor fiscal**: en el cliente va "PRUEBA SIN VALOR" y al terminar se destruyen.
-- Cada rol entra en su propia ventana: otro navegador, otro perfil o una ventana privada.
+- **Quién hace cada parte:** `admin` hace A, los pasos de CFG, SEG y MNT, y F3. `annyg` hace B, C, D y E1 a E13 con su rol Médico
+  responsable. Como ella tiene más permisos que cada puesto, los pasos B2, B9, B10, C1 y D9 (lo que un puesto **no** puede) se prueban con
+  usuarios temporales de Recepción, Médico y Cajero, que se desactivan al terminar.
+- Cada usuario entra en su propia ventana: otro navegador, otro perfil o una ventana privada.
 - Si algo no coincide con **Se debe ver**, se anota el paso, el usuario, la hora y una captura, y se sigue si se puede.
 - Los montos suponen que el recorrido se hace completo, en orden y en un solo día (salvo la sección F).
 
@@ -64,35 +59,35 @@ compara después el resultado con esta tabla, por el MCP y sin escribir.
 |---|---|---|
 | A1 | Publicar primero el backend y después el frontend, si el dashboard nuevo aún no está en `main` | En Inicio, indicadores con comparación y tres gráficas |
 | A2 | Rotación completa (`produccion.md` §1) | Todas sus comprobaciones en verde |
-| A3 | SEG-04: aplicar la matriz aprobada | El agente confirma que coincide |
+| A3 | Permisos: ya aplicados (§1). Revisarlos en SEG-04 | Coinciden con la tabla |
 | A4 | Mantenimientos → Médicos: cargar firma y sello de cada médico real | La imagen se ve en su ficha |
-| A5 | SEG-02: crear un usuario por persona real, con su rol y la sucursal PRI; al médico, su **Médico ligado** | Contraseña temporal, una sola vez. Estos usuarios **se conservan** en el reseteo |
-| A6 | CFG-06: poner el **establecimiento real** de PRI (hoy `000`) | Guardado. Va antes del CAI: con un CAI registrado ya no cambia |
+| A5 | SEG-02: en `annyg`, elegir su **Médico ligado**. Crear los tres usuarios temporales en PRI; al de Médico, ligarle el médico 106 (de prueba, se borra en el reseteo) | `annyg` aparece con su médico. Contraseñas temporales, una sola vez |
+| A6 | Establecimiento de PRI: se deja en `000`. El real se pone después del reseteo, antes del CAI real | — |
 | A7 | CFG-04: anotar el **Formato de la factura** (hoy carta) y cambiarlo a **matricial** | Guardado |
 | A8 | MNT-03: cambiar el impuesto de **IBU400** a ISV 15 % | Guardado. Es el único artículo gravado del recorrido; los 18 servicios son exentos |
 | A9 | MNT-08: crear el proveedor "PROVEEDOR PRUEBA". INV-02, nueva compra de hoy, factura PRUEBA-1: 50 de ACET500 por L 50.00 y 20 de IBU400 por L 20.00 | Total L 70.00. En INV-01, ACET500 queda en 100 (hoy hay 50) con costo 0.50, e IBU400 en 20. En EGR-01 aparece sola la compra |
 | A10 | CFG-02, **Registrar CAI nuevo**: CAI `ABCDEF-123456-ABCDEF-123456-ABCDEF-12`, punto de emisión `001`, tipo `01`, rango **1 a 3**, fecha límite 31/12/2026 | Estado de alerta (vence pronto y quedan 3 números): es lo esperado. El aviso sale también en Inicio |
 
-### B. Recepción
+### B. Agenda y pacientes
 
 | # | Paso | Se debe ver |
 |---|---|---|
 | B1 | Entrar con la contraseña temporal | Pide cambiarla antes de seguir |
-| B2 | Revisar el menú | Solo Dashboard, Pacientes y Agenda (y, si cobra, Facturación, Consulta y Caja). En Inicio, pacientes y citas; nada de utilidad |
+| B2 | Con el usuario temporal de Recepción, revisar el menú | Solo Dashboard, Pacientes, Agenda, Facturación, Consulta y Caja. En Inicio, nada de utilidad |
 | B3 | Pacientes → **Nuevo paciente**: "Ana PRUEBA", con fecha de nacimiento y sexo | Se guarda y aparece al buscarla |
 | B4 | Registrar otra vez a "Ana PRUEBA" con la misma fecha | Aviso de posible duplicado. Pulsar **Revisar**, sin guardar |
 | B5 | Registrar a "Luis PRUEBA" con una identidad de 12 dígitos; después, de 13 | Primero "La identidad debe tener 13 dígitos…"; después guarda |
 | B6 | Agenda: pulsar un espacio libre de hoy, buscar a Ana y pulsar **Agendar** | La cita aparece en la columna del médico |
 | B7 | Agendar a Luis con el mismo médico a la misma hora | "El médico ya tiene una cita de…" |
 | B8 | Agendar a Luis en otra hora, **Reprogramar** y después **Cancelar cita** con motivo | Cambia de hora; luego queda Cancelada y el espacio, libre |
-| B9 | En Pacientes, **Expediente** de Ana | Se ve el encabezado, pero ninguna atención, receta ni antecedente |
-| B10 | Escribir en el navegador la dirección de una pantalla ajena (por ejemplo, la de Usuarios) | No deja entrar |
+| B9 | Con Recepción, en Pacientes, **Expediente** de Ana | Se ve el encabezado, pero ninguna atención, receta ni antecedente |
+| B10 | Con Recepción, escribir en el navegador la dirección de una pantalla ajena (por ejemplo, la de Usuarios) | No deja entrar |
 
-### C. Médico
+### C. Consulta
 
 | # | Paso | Se debe ver |
 |---|---|---|
-| C1 | Entrar y revisar el menú | Pacientes, Agenda, Expediente, Existencias y Consumo interno. **Nada** de Configuración, Bitácora ni Facturación |
+| C1 | Con el usuario temporal de Médico, revisar el menú | Pacientes, Agenda, Expediente, Existencias y Consumo interno. **Nada** de Configuración, Bitácora ni Facturación |
 | C2 | Antecedentes de Ana: agregar la alergia "Penicilina" | Aviso rojo en el encabezado |
 | C3 | Agenda → cita de Ana → **Atender** | Se abre la atención con Ana y el médico ya puestos |
 | C4 | Escribir solo la presión sistólica y guardar | "La presión arterial lleva los dos valores…" |
@@ -107,7 +102,7 @@ compara después el resultado con esta tabla, por el MCP y sin escribir.
 | C13 | Desde la atención, **Insumos usados**: 2 de ACET500 | Consumo registrado |
 | C14 | Historial → **Consultar** → **Imprimir expediente** | Todo lo anterior en la línea de tiempo, sin facturas |
 
-### D. Caja (o Recepción, si también cobra)
+### D. Caja
 
 Lo cobrado se paga "de mentira": no se mueve dinero real.
 
@@ -118,15 +113,15 @@ Lo cobrado se paga "de mentira": no se mueve dinero real.
 | D3 | **Recibo interno** para Ana: Consulta de control (200.00) y 1 de ACET500 como **No cobrado**. Pago: efectivo 200.00. **Emitir recibo** | Total L 200.00. La hoja matricial se abre en otra pestaña, con ACET500 "(sin cargo)" |
 | D4 | **Factura SAR** para Ana, cliente "PRUEBA SIN VALOR": Consulta general (350.00) con descuento de 50.00, 10 de ACET500 (2.00) y 10 de IBU400 (3.00) | Subtotal 400.00 · descuento 50.00 · exento 320.00 · gravado 15 % 30.00 · ISV 15 % 4.50 · **total 354.50** |
 | D5 | Pagar 200.00 en efectivo y 100.00 con tarjeta, y emitir | "Los pagos … deben sumar exactamente el total…" |
-| D6 | Corregir la tarjeta con **Completar** (154.50) y **Emitir factura** | Número `EEE-001-01-00000001`, con `EEE` = establecimiento de A6. Se abre la hoja |
+| D6 | Corregir la tarjeta con **Completar** (154.50) y **Emitir factura** | Número `000-001-01-00000001`. Se abre la hoja |
 | D7 | **Imprimir en la matricial** (lista de abajo) | Hoja completa y legible |
 | D8 | Factura para "PRUEBA SIN VALOR", RTN `08011990123456`: Consulta general. Pago: transferencia 350.00 | Número terminado en 00000002, con el RTN en la hoja |
-| D9 | Factura con 1 de **VITC** (no hay existencia) | "No tiene permiso para emitir sin existencia." No se gasta ningún número |
+| D9 | Con el usuario temporal de Cajero, factura con 1 de **VITC** (no hay existencia) | "No tiene permiso para emitir sin existencia." No se gasta ningún número |
 | D10 | FAC-03: buscar la factura 1 → **Copia matricial** y **Copia carta** | Las dos dicen **COPIA** |
 | D11 | Caja → **Registrar salida**: 100.00, concepto "PRUEBA", con categoría de gasto | El gasto aparece solo en EGR-01 |
 | D12 | Intentar una salida de 5,000.00 | "La salida deja el efectivo esperado en negativo…" |
 | D13 | **Corte parcial** | Efectivo **800.00** (500 + 200 + 200 − 100) · Tarjeta 154.50 · Transferencia 350.00 |
-| D14 | **Esperar a que el administrador haga E1 y E2.** Recargar la caja | Efectivo **600.00** · Transferencia 350.00 · la tarjeta queda en cero o ya no aparece |
+| D14 | **Hacer antes E1 y E2.** Recargar la caja | Efectivo **600.00** · Transferencia 350.00 · la tarjeta queda en cero o ya no aparece |
 | D15 | **Cerrar caja** con efectivo contado 590.00 y transferencia 350.00, sin observación | "Lo contado no coincide con lo esperado…" |
 | D16 | Escribir la observación, cerrar e **Imprimir cuadre** | Caja cerrada con diferencia de −10.00 |
 
@@ -144,14 +139,14 @@ encabezados ni pies del navegador.
 Guardar una foto de la hoja para el contador. Si sale mal, se ajusta la impresora y se repite con **Imprimir copia**: no
 hace falta gastar otro número.
 
-### E. Administrador
+### E. Anulación, inventario, reportes y cierre
 
 | # | Paso | Se debe ver |
 |---|---|---|
 | E1 | Con la caja de D **todavía abierta**: FAC-04, buscar la factura 1 y leer los avisos | Cliente, total 354.50 y el aviso de que bajará el efectivo de esa caja |
 | E2 | **Anular factura** con motivo | Anulada. Vuelven 10 de ACET500 y 10 de IBU400. En FAC-03 la copia sale con **ANULADO** y el motivo. Avisar a caja (D14) |
 | E3 | Intentar anularla otra vez | "El documento ya está anulado." |
-| E4 | Factura para "PRUEBA SIN VALOR" con 1 de VITC (2.50), en efectivo | Avisa que no tiene caja y pregunta "No hay existencia suficiente… ¿Emitir de todos modos?". Al confirmar sale la número 3 |
+| E4 | Con la caja ya cerrada (D16): factura para "PRUEBA SIN VALOR" con 1 de VITC (2.50), en efectivo | Avisa que no tiene caja y pregunta "No hay existencia suficiente… ¿Emitir de todos modos?". Al confirmar sale la número 3 |
 | E5 | Intentar una cuarta factura | "El rango del CAI está agotado…" |
 | E6 | INV-03: ajuste de **−1** de ACET500, motivo Merma o vencimiento. Imprimir | Ajuste registrado |
 | E7 | INV-04: kárdex de ACET500 | Compra +50, consumo −2, recibo −1, factura −10, anulación +10, ajuste −1. **Existencia final 96** |
@@ -160,8 +155,8 @@ hace falta gastar otro número.
 | E10 | REP-03, mes en curso | Utilidad = ingresos − manuales − compras. El consumo y lo no cobrado, solo como información |
 | E11 | REP-04, mes en curso, y descargar el Excel | Tres facturas: la 1 anulada en cero. Sin números faltantes |
 | E12 | REP-05 a REP-10, uno por uno | Todos abren, consultan e imprimen |
-| E13 | EGR-01: gasto manual de L 100.00, descripción "PRUEBA", con fecha **30/11/2026** y un comprobante | Guardado; el comprobante se abre |
-| E14 | CFG-05 | El siguiente por cerrar es **noviembre de 2026**, con egresos de 100.00 |
+| E13 | EGR-01 (`annyg`): gasto manual de L 100.00, descripción "PRUEBA", con fecha **30/11/2026** y un comprobante | Guardado; el comprobante se abre |
+| E14 | CFG-05 (`admin`, hasta E20) | El siguiente por cerrar es **noviembre de 2026**, con egresos de 100.00 |
 | E15 | **Cerrar** noviembre | Cerrado; **Ver foto** muestra esas cifras |
 | E16 | EGR-01: otro gasto con fecha 15/11/2026 | "El mes 11/2026 está cerrado…" |
 | E17 | CFG-05: **Reabrir** noviembre con motivo | Reabierto. Anular después el gasto de E13 |
@@ -179,7 +174,7 @@ El gasto de noviembre es necesario: solo se cierran meses terminados, y hoy la o
 | F1 | Médico | **Editar** la atención de ayer; después, **Nota aclaratoria** | No deja editar; la nota queda con fecha y autor |
 | F2 | Administrador y médico | En Render, **Manual Deploy** con el último commit. Abrir el adjunto de C11 y después **Anular** con motivo | Sigue ahí tras el redespliegue; al anular queda marcado, no desaparece |
 | F3 | Administrador | CLI-05 de Ana: **Eliminar historial clínico** (solo con el paciente de prueba) | Pide el nombre completo. Borra lo clínico; conserva citas, facturas y consumos |
-| F4 | Administrador | CFG-04: devolver el **Formato de la factura** al que se decida para operar | Guardado |
+| F4 | Administrador | Desactivar los usuarios temporales. CFG-04: devolver el **Formato de la factura** al que se decida para operar | Guardado |
 | F5 | Todos | Destruir las hojas con el CAI de prueba | — |
 
 **No se registra el CAI real antes del reseteo** (parte D). Desde el recorrido hasta el reseteo no se atiende a pacientes
