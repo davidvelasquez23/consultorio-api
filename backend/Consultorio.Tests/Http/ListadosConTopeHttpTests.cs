@@ -263,7 +263,11 @@ public sealed class ListadosConTopeHttpTests
     [Fact]
     public Task Alertas() => ProbarAsync(async c =>
     {
+        // Bajo mínimo (existencia 1 de 5): sale en las alertas aunque no tenga movimientos (V042)
         await ArticulosAsync(c, minima: 5);
+        await c.Db.ExecuteAsync(
+            $"INSERT INTO inv.existencia (articulo_id, sucursal_id, cantidad) SELECT a.articulo_id, @s, 1 FROM ({ArticulosDeLaMarca}) a",
+            new { m = c.Marca, s = c.Sucursal });
         return $"/api/inv/alertas?texto={Texto(c)}";
     });
 

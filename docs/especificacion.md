@@ -701,6 +701,10 @@ aviso "Mostrando N de M".
 - **DSH-01, citas del día:** las de toda la sucursal. Si el usuario está
   ligado a un médico, el bloque trae la casilla "Solo mis citas", marcada
   por omisión; al desmarcarla ve todas las de la sucursal.
+- **Agotados (revisión de la 8B, 2026-12-12):** en INV-05 y en el bloque
+  de existencias de DSH-01, un artículo cuenta como agotado solo si
+  alguna vez tuvo movimientos en esa sucursal. Los que nunca tuvieron
+  existencia ahí no aparecen como agotados. "Bajo mínimo" sigue igual.
 
 Los reportes de ingresos excluyen los documentos anulados. El ISV
 cobrado en recibos internos se informa aparte y no se suma a los

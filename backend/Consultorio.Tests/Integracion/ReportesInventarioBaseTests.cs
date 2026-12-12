@@ -391,7 +391,16 @@ public sealed class ReportesInventarioBaseTests
 
         var existencias = r.GetProperty("existencias");
         Assert.Equal(1, I(existencias, "bajoMinimo"));                        // la única con existencia positiva bajo el mínimo
-        Assert.True(existencias.GetProperty("items").GetArrayLength() <= 10);
+        Assert.Equal(0, I(existencias, "agotados"));                          // sucursal nueva: nada se movió hasta agotarse (V042)
+        Assert.Single(existencias.GetProperty("items").EnumerateArray());
+
+        // Un artículo que entró y salió de la sucursal sí cuenta como agotado
+        var vendido = await ArticuloAsync(db);
+        await Fac.AjusteAsync(db, suc, vendido, 1);
+        await Fac.EmitirAsync(db, suc, "RECIBO", Fac.Json(Fac.A(vendido, 1)), 10m);
+        var conAgotado = (await DashboardAsync(db, suc, usuario, soloMias: false)).GetProperty("existencias");
+        Assert.Equal(1, I(conAgotado, "agotados"));
+        Assert.Equal(vendido, I(conAgotado.GetProperty("items")[0], "articuloId"));   // primero los agotados
 
         var cai = r.GetProperty("cai");
         Assert.Equal(JsonValueKind.Null, cai.GetProperty("activo").ValueKind);

@@ -427,6 +427,7 @@ Lo que sigue describe la Fase 7 completa.
 - REP-09: solo los consumos de EGR-02.
 - REP-10: "consumidos" suma el consumo interno y las líneas no cobradas.
 - DSH-01, permisos por bloque: ingresos con REP-01 · `VER`, citas con PAC-02 · `VER`, existencias con INV-05 · `VER` y CAI con FAC-01 · `VER` o CFG-02 · `VER`. Los bloques van en Inicio y en su ruta.
+- (Revisión de la 8B, 2026-12-12) En INV-05 y en el bloque de existencias de DSH-01, un agotado cuenta solo si el artículo tuvo movimientos en esa sucursal (V042).
 - (Al iniciar la 8B) Inicio muestra los bloques sin exigir DSH-01 · `VER`; REP-10 con ranking de 10, 20 (por omisión) o 50; REP-07 incluye los inactivos con existencia distinta de cero; las citas del día son las de la sucursal y, si el usuario está ligado a un médico, la casilla "Solo mis citas" viene marcada por omisión.
 
 **Nombres reales (8B):** `rep.fn_existencias_valorizadas`, `rep.fn_movimientos_inventario`, `rep.fn_consumo_interno`, `rep.fn_articulos_mas_movidos` y `rep.fn_dashboard`; API `GET /api/dsh` y `DashboardService`.

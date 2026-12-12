@@ -1580,7 +1580,31 @@ Quedaron en la especificación (§4.9) y en `plan.md`.
 ### Pendientes y notas
 
 - **La API local estaba corriendo** (proceso 23136) y bloqueaba `bin/`. No la detuve: compilé y probé con `--artifacts-path backend/obj/art8b` (carpeta ignorada). Para ver la 8B en local hay que reiniciar la API.
-- **77 artículos agotados** en Principal: son del catálogo, sin existencia cargada. El bloque de existencias del dashboard los mostrará hasta que haya inventario.
+- **77 artículos agotados** en Principal: son del catálogo, sin existencia cargada. *Resuelto en la revisión (V042): ya no salen como agotados en INV-05 ni en el dashboard.*
 - **Sin probar en el navegador.**
 
 **Siguiente:** Fase 9 (cierre de mes, notas aclaratorias, constancias y caja), en otra sesión, cuando el usuario dé el OK.
+
+---
+
+## Fase 8B · Revisión del usuario (2026-12-12)
+
+El usuario revisó la 8B y aprobó los criterios. Pidió un ajuste.
+
+### Agotados solo con movimientos en la sucursal
+
+- **Regla:** en INV-05 y en el bloque de existencias de DSH-01, un artículo cuenta como agotado solo si alguna vez tuvo movimientos en esa sucursal. Los que nunca tuvieron existencia ahí no aparecen como agotados. "Bajo mínimo" sigue igual.
+- **V042** (`8b1c39a7…`, commit `10d5527`): `inv.fn_existencia_listar` con la misma firma. Solo cambia el filtro `ALERTA`, que ahora exige un movimiento del artículo en la sucursal para el agotado (`ix_movimiento_articulo_sucursal` cubre la consulta). La usan INV-05 y `rep.fn_dashboard`, así que los dos cambian a la vez.
+  - El estado de cada fila y los demás filtros no cambian: en INV-01, el filtro "Agotado" sigue mostrando también los que nunca se movieron.
+- Aplicada con `aplicar_migracion` y verificada: `schema_migrations` en la versión 42. En Principal, las alertas bajan de 77 agotados a 4 (los que se vendieron sin existencia y quedaron en −1); INV-01 con "Agotado" sigue en 77.
+- **Frontend** (`1deaf35`): solo los comentarios de INV-05 y de `dsh.js`; la regla está en la base.
+
+### Pruebas
+
+- **Backend: 502 en total, 501 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 28 s.
+  - Ajustada `La_existencia_es_por_sucursal_con_su_estado_y_las_alertas_solo_de_activos`: el artículo que solo se movió en otra sucursal ya no sale como agotado.
+  - Nueva `En_las_alertas_un_agotado_cuenta_solo_si_tuvo_movimientos_en_la_sucursal`: el que entró y salió es agotado; el que nunca se movió no; el de la otra sucursal solo allá; INV-01 no cambia.
+  - Dashboard: una sucursal nueva no tiene agotados; tras vender la única unidad de un artículo, ese sí cuenta, y va primero.
+  - Tope de las alertas: ahora con 201 artículos bajo mínimo (existencia 1 de 5), porque los que nunca se movieron ya no salen.
+- **Frontend: 182 de 182.** `lint` y `build` limpios.
+- **Base limpia** al terminar.
