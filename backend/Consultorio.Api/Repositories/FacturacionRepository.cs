@@ -155,3 +155,89 @@ public sealed class FacturacionRepository(IDb db, ISucursalSesion sesion) : IFac
             "SELECT fac.fn_documento_anular(@sucursalId, @documentoId, @motivo, @usuarioAccionId, @ip)::text",
             new { sucursalId = sesion.Requerida(), documentoId, motivo, usuarioAccionId, ip }))!;
 }
+
+/// <summary>
+/// FAC-05 Caja (Fase 9B): todo pasa por las funciones fac.fn_caja_* (esperado, salidas con gasto, cierre y bitácora
+/// en la base). La sucursal sale siempre de la sesión. También la vista previa de la devolución al anular (FAC-04).
+/// </summary>
+public interface ICajaRepository
+{
+    Task<string?> ActualAsync(int usuarioId);
+    Task<IReadOnlyList<CajaListadoFila>> ListarAsync(int usuarioId, DateTime? desde, DateTime? hasta, string? estado, int limite);
+    Task<string> DetalleAsync(int cajaSesionId, int usuarioId);
+    Task<int> AbrirAsync(decimal montoApertura, int usuarioAccionId, string? ip);
+    Task<int> RegistrarSalidaAsync(CajaSalidaRequest r, int usuarioAccionId, string? ip);
+    Task<int> CajaDeSalidaAsync(int cajaSalidaId);
+    Task AnularSalidaAsync(int cajaSalidaId, string motivo, int usuarioAccionId, string? ip);
+    Task CerrarAsync(int cajaSesionId, CajaCerrarRequest r, int usuarioAccionId, string? ip);
+    Task<string> ImprimirAsync(int cajaSesionId, int usuarioAccionId, string? ip);
+    Task<string> DevolucionAsync(int documentoId, int usuarioId);
+}
+
+public sealed class CajaRepository(IDb db, ISucursalSesion sesion) : ICajaRepository
+{
+    public Task<string?> ActualAsync(int usuarioId) =>
+        db.QueryFirstOrDefaultAsync<string?>("SELECT fac.fn_caja_actual(@sucursalId, @usuarioId)::text",
+            new { sucursalId = sesion.Requerida(), usuarioId });
+
+    public Task<IReadOnlyList<CajaListadoFila>> ListarAsync(int usuarioId, DateTime? desde, DateTime? hasta, string? estado,
+        int limite) =>
+        db.QueryAsync<CajaListadoFila>(
+            "SELECT * FROM fac.fn_caja_listar(@sucursalId, @usuarioId, @desde::date, @hasta::date, @estado, @limite)",
+            new { sucursalId = sesion.Requerida(), usuarioId, desde, hasta, estado, limite });
+
+    public async Task<string> DetalleAsync(int cajaSesionId, int usuarioId) =>
+        (await db.QueryFirstOrDefaultAsync<string>("SELECT fac.fn_caja_detalle(@sucursalId, @cajaSesionId, @usuarioId)::text",
+            new { sucursalId = sesion.Requerida(), cajaSesionId, usuarioId }))!;
+
+    public Task<int> AbrirAsync(decimal montoApertura, int usuarioAccionId, string? ip) =>
+        db.QueryFirstOrDefaultAsync<int>("SELECT fac.fn_caja_abrir(@sucursalId, @montoApertura, @usuarioAccionId, @ip)",
+            new { sucursalId = sesion.Requerida(), montoApertura, usuarioAccionId, ip });
+
+    public Task<int> RegistrarSalidaAsync(CajaSalidaRequest r, int usuarioAccionId, string? ip) =>
+        db.QueryFirstOrDefaultAsync<int>(
+            """
+            SELECT fac.fn_caja_salida_registrar(@sucursalId, @monto, @concepto, @categoriaGastoId, @proveedorId, @numeroDocumento,
+                                                @usuarioAccionId, @ip)
+            """,
+            new
+            {
+                sucursalId = sesion.Requerida(),
+                monto = r.Monto,
+                concepto = r.Concepto,
+                categoriaGastoId = r.CategoriaGastoId,
+                proveedorId = r.ProveedorId,
+                numeroDocumento = string.IsNullOrWhiteSpace(r.NumeroDocumento) ? null : r.NumeroDocumento,
+                usuarioAccionId,
+                ip
+            });
+
+    public Task<int> CajaDeSalidaAsync(int cajaSalidaId) =>
+        db.QueryFirstOrDefaultAsync<int>("SELECT caja_sesion_id FROM fac.caja_salida WHERE caja_salida_id = @cajaSalidaId",
+            new { cajaSalidaId });
+
+    public Task AnularSalidaAsync(int cajaSalidaId, string motivo, int usuarioAccionId, string? ip) =>
+        db.ExecuteAsync("SELECT fac.fn_caja_salida_anular(@sucursalId, @cajaSalidaId, @motivo, @usuarioAccionId, @ip)",
+            new { sucursalId = sesion.Requerida(), cajaSalidaId, motivo, usuarioAccionId, ip });
+
+    public Task CerrarAsync(int cajaSesionId, CajaCerrarRequest r, int usuarioAccionId, string? ip)
+    {
+        var contado = JsonSerializer.Serialize(r.Contado.Select(c => new Dictionary<string, object?>
+        {
+            ["forma_pago_id"] = c.FormaPagoId,
+            ["monto"] = c.Monto
+        }));
+        return db.ExecuteAsync(
+            "SELECT fac.fn_caja_cerrar(@sucursalId, @cajaSesionId, @contado::jsonb, @observacion, @usuarioAccionId, @ip)",
+            new { sucursalId = sesion.Requerida(), cajaSesionId, contado, observacion = r.Observacion, usuarioAccionId, ip });
+    }
+
+    public async Task<string> ImprimirAsync(int cajaSesionId, int usuarioAccionId, string? ip) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT fac.fn_caja_imprimir(@sucursalId, @cajaSesionId, @usuarioAccionId, @ip)::text",
+            new { sucursalId = sesion.Requerida(), cajaSesionId, usuarioAccionId, ip }))!;
+
+    public async Task<string> DevolucionAsync(int documentoId, int usuarioId) =>
+        (await db.QueryFirstOrDefaultAsync<string>("SELECT fac.fn_documento_devolucion(@sucursalId, @documentoId, @usuarioId)::text",
+            new { sucursalId = sesion.Requerida(), documentoId, usuarioId }))!;
+}

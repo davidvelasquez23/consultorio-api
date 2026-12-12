@@ -39,6 +39,7 @@ builder.Services.AddScoped<IPacientesRepository, PacientesRepository>();
 builder.Services.AddScoped<IClinicaRepository, ClinicaRepository>();
 builder.Services.AddScoped<IInventarioRepository, InventarioRepository>();
 builder.Services.AddScoped<IFacturacionRepository, FacturacionRepository>();
+builder.Services.AddScoped<ICajaRepository, CajaRepository>();
 builder.Services.AddScoped<IEgresosRepository, EgresosRepository>();
 builder.Services.AddScoped<IReportesRepository, ReportesRepository>();
 
@@ -78,6 +79,7 @@ builder.Services.AddScoped<IKardexService, KardexService>();
 builder.Services.AddScoped<IComprasService, ComprasService>();
 builder.Services.AddScoped<IFacturacionService, FacturacionService>();
 builder.Services.AddScoped<IDocumentosService, DocumentosService>();
+builder.Services.AddScoped<ICajaService, CajaService>();
 builder.Services.AddScoped<IGastosService, GastosService>();
 builder.Services.AddScoped<IConsumosService, ConsumosService>();
 builder.Services.AddScoped<IReportesService, ReportesService>();

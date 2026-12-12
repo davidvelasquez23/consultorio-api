@@ -114,7 +114,9 @@ public sealed class FacturacionConsultaHttpTests
         var d = await DataAsync(r);
         Assert.Equal("ANULADO", d.GetProperty("estado").GetString());
         var numero = d.GetProperty("numeroDocumento").GetString();
-        Assert.Equal($"Recibo {numero} anulado.", (await r.JsonAsync()).GetProperty("message").GetString());
+        // Sin caja (CAJA_OBLIGATORIA=NO): el mensaje dice que el efectivo no salió de ninguna caja (Fase 9B)
+        Assert.Equal($"Recibo {numero} anulado. El efectivo (L 70.00) no se registró como salida de ninguna caja.",
+            (await r.JsonAsync()).GetProperty("message").GetString());
         Assert.Equal(4, await Fac.ExistenciaAsync(db, suc, a));
 
         r = await cliente.EnviarAsync(HttpMethod.Post, $"/api/fac/documentos/{id}/anular", token, new { motivo = "Otra vez" });

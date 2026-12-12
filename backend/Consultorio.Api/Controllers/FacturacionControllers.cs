@@ -17,11 +17,11 @@ public sealed class FacturacionController(IFacturacionService servicio) : Consul
     private const string P = "FAC-01";
 
     /// <summary>CAI activo de la sucursal con sus alertas, próximos números, parámetros, formas de pago, médicos,
-    /// impuestos y los permisos RECIBO y SIN_STOCK del usuario.</summary>
+    /// impuestos, los permisos RECIBO y SIN_STOCK del usuario y su caja abierta (Fase 9B).</summary>
     [HttpGet("opciones")]
     [Permiso(P, Acciones.Ver)]
     public async Task<ActionResult<ApiResponse<OpcionesFacturacionDto>>> Opciones() =>
-        Ok(ApiResponse.Ok(await servicio.OpcionesAsync(Sesion.RolId)));
+        Ok(ApiResponse.Ok(await servicio.OpcionesAsync(Sesion.RolId, UsuarioId)));
 
     /// <summary>Servicios y artículos activos con su precio sin ISV y la existencia de la sucursal.</summary>
     [HttpGet("items")]
@@ -79,7 +79,7 @@ public sealed class DocumentosController(IDocumentosService servicio) : Consulto
     [HttpGet("{id:int}")]
     [PermisoEnAlguna(Acciones.Ver, "FAC-03", "FAC-04")]
     public async Task<ActionResult<ApiResponse<JsonElement>>> Detalle(int id) =>
-        Ok(ApiResponse.Ok(await servicio.DetalleAsync(id)));
+        Ok(ApiResponse.Ok(await servicio.DetalleAsync(id, UsuarioId)));
 
     /// <summary>Hoja del documento como COPIA, en el formato elegido (MATRICIAL o CARTA), con el total en letras.</summary>
     [HttpPost("{id:int}/reimpresion")]
@@ -88,7 +88,8 @@ public sealed class DocumentosController(IDocumentosService servicio) : Consulto
         Ok(ApiResponse.Ok(await servicio.ReimprimirAsync(id, request.Formato, UsuarioId, Ip)));
 
     /// <summary>Anula con motivo. Factura SAR solo en su mes de emisión; recibo sin límite; solo desde la sucursal
-    /// que emitió. La devolución de efectivo desde la caja llega con la Fase 9.</summary>
+    /// que emitió. Con efectivo: si su caja sigue abierta, el esperado baja solo; si no, sale como devolución de la
+    /// caja abierta de quien anula (Fase 9B). resultadoCaja dice qué pasó.</summary>
     [HttpPost("{id:int}/anular")]
     [Permiso("FAC-04", Acciones.Anular)]
     public async Task<ActionResult<ApiResponse<JsonElement>>> Anular(int id, [FromBody] DocumentoAnularRequest request)
@@ -96,6 +97,83 @@ public sealed class DocumentosController(IDocumentosService servicio) : Consulto
         var d = await servicio.AnularAsync(id, request.Motivo, UsuarioId, Ip);
         var numero = d.GetProperty("numeroDocumento").GetString();
         var mensaje = d.GetProperty("tipo").GetString() == "FACTURA" ? $"Factura {numero} anulada." : $"Recibo {numero} anulado.";
-        return Ok(ApiResponse.Ok(d, mensaje));
+        return Ok(ApiResponse.Ok(d, mensaje + MensajeCaja(d)));
     }
+
+    /// <summary>Qué pasó con el efectivo cobrado, para el mensaje de la anulación.</summary>
+    internal static string MensajeCaja(JsonElement detalle)
+    {
+        if (!detalle.TryGetProperty("resultadoCaja", out var r) || r.ValueKind != JsonValueKind.Object) return "";
+        var monto = r.TryGetProperty("monto", out var m) && m.ValueKind == JsonValueKind.Number ? m.GetDecimal() : 0m;
+        var lempiras = "L " + monto.ToString("#,##0.00", System.Globalization.CultureInfo.InvariantCulture);
+        return r.GetProperty("modo").GetString() switch
+        {
+            "DEVOLUCION" => $" Se registró la devolución de {lempiras} en su caja.",
+            "CAJA_ABIERTA" => $" El efectivo ({lempiras}) se descontó de la caja abierta del documento.",
+            "SIN_CAJA" => $" El efectivo ({lempiras}) no se registró como salida de ninguna caja.",
+            _ => ""
+        };
+    }
+}
+
+/// <summary>
+/// FAC-05 Caja (Fase 9B). Todo en la sucursal de la sesión. CREAR abre la caja y registra salidas (con gasto
+/// opcional); EDITAR la cierra; ANULAR anula salidas; IMPRIMIR el cuadre o el corte parcial. La base valida al dueño,
+/// al administrador, el esperado, el mes y la sucursal.
+/// </summary>
+[Route("api/fac/caja")]
+public sealed class CajaController(ICajaService servicio) : ConsultorioControllerBase
+{
+    private const string P = "FAC-05";
+
+    /// <summary>Categorías de gasto (sin las de sistema) y proveedores activos para las salidas; CAJA_OBLIGATORIA.</summary>
+    [HttpGet("opciones")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<OpcionesCajaDto>>> Opciones() =>
+        Ok(ApiResponse.Ok(await servicio.OpcionesAsync()));
+
+    /// <summary>La caja abierta del usuario (en cualquier sucursal) o null.</summary>
+    [HttpGet("actual")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<JsonElement?>>> Actual() =>
+        Ok(ApiResponse.Ok(await servicio.ActualAsync(UsuarioId)));
+
+    /// <summary>Sesiones de la sucursal (las propias; el administrador, todas), con tope.</summary>
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<CajaListadoDto>>>> Listar([FromQuery] DateOnly? desde,
+        [FromQuery] DateOnly? hasta, [FromQuery] string? estado) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(UsuarioId, desde, hasta, estado)));
+
+    [HttpGet("{id:int}")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Detalle(int id) =>
+        Ok(ApiResponse.Ok(await servicio.DetalleAsync(id, UsuarioId)));
+
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Abrir([FromBody] CajaAbrirRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.AbrirAsync(request, UsuarioId, Ip), "Caja abierta."));
+
+    [HttpPost("salidas")]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Salida([FromBody] CajaSalidaRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.RegistrarSalidaAsync(request, UsuarioId, Ip),
+            request.CategoriaGastoId is null ? "Salida registrada." : "Salida y gasto registrados."));
+
+    [HttpPost("salidas/{id:int}/anular")]
+    [Permiso(P, Acciones.Anular)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> AnularSalida(int id, [FromBody] CajaAnularSalidaRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.AnularSalidaAsync(id, request.Motivo, UsuarioId, Ip), "Salida anulada."));
+
+    [HttpPost("{id:int}/cerrar")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Cerrar(int id, [FromBody] CajaCerrarRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CerrarAsync(id, request, UsuarioId, Ip), "Caja cerrada."));
+
+    /// <summary>Cuadre (caja cerrada) o corte parcial (abierta). Queda en la bitácora.</summary>
+    [HttpPost("{id:int}/impresion")]
+    [Permiso(P, Acciones.Imprimir)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ImprimirAsync(id, UsuarioId, Ip)));
 }

@@ -35,6 +35,9 @@ public sealed class OpcionesFacturacionDto
     public string FacturarSinStock { get; init; } = "";
     public bool ReciboCalculaIsv { get; init; }
     public bool CajaObligatoria { get; init; }
+    /// <summary>Caja abierta del usuario (fac.fn_caja_actual): null si no tiene. Si es de otra sucursal, lo que se
+    /// emite aquí va sin caja (con CAJA_OBLIGATORIA = SI, no se emite).</summary>
+    public System.Text.Json.JsonElement? CajaActual { get; init; }
     public bool PuedeRecibo { get; init; }
     public bool PuedeSinStock { get; init; }
     public IReadOnlyList<FormaPagoFacDto> FormasPago { get; init; } = [];
@@ -176,4 +179,80 @@ public sealed class DocumentoAnularRequest
     [Required(ErrorMessage = "El motivo de la anulación es obligatorio.")]
     [StringLength(500, ErrorMessage = "El motivo admite hasta 500 caracteres.")]
     public string Motivo { get; init; } = "";
+}
+
+// ---------- FAC-05 Caja (Fase 9B) ----------
+// Las reglas las hace cumplir la base (fac.fn_caja_*); el detalle, la impresión y la caja actual se devuelven tal
+// como los arma la base (JSON).
+
+public sealed class CajaAbrirRequest
+{
+    /// <summary>Fondo de apertura: 0 o más, con 2 decimales (lo valida la base, 51640).</summary>
+    public decimal MontoApertura { get; init; }
+}
+
+/// <summary>Salida de efectivo de la caja propia. Con categoría crea el gasto manual ligado (EGR-01).</summary>
+public sealed class CajaSalidaRequest
+{
+    /// <summary>Mayor que 0, con 2 decimales (51643).</summary>
+    public decimal Monto { get; init; }
+
+    [Required(ErrorMessage = "Escriba el concepto de la salida.")]
+    [StringLength(500, ErrorMessage = "El concepto admite hasta 500 caracteres.")]
+    public string Concepto { get; init; } = "";
+
+    /// <summary>Con categoría, la salida crea su gasto. Sin ella no lleva proveedor ni número.</summary>
+    public int? CategoriaGastoId { get; init; }
+    public int? ProveedorId { get; init; }
+
+    [StringLength(30, ErrorMessage = "El número de documento admite hasta 30 caracteres.")]
+    public string? NumeroDocumento { get; init; }
+}
+
+public sealed class CajaAnularSalidaRequest
+{
+    [Required(ErrorMessage = "El motivo de la anulación es obligatorio.")]
+    [StringLength(500, ErrorMessage = "El motivo admite hasta 500 caracteres.")]
+    public string Motivo { get; init; } = "";
+}
+
+public sealed class CajaContadoRequest
+{
+    public int FormaPagoId { get; init; }
+    public decimal Monto { get; init; }
+}
+
+/// <summary>Cierre: lo contado del efectivo y de cada forma de pago con cobros; observación si hay diferencia.</summary>
+public sealed class CajaCerrarRequest
+{
+    [Required(ErrorMessage = "Indique lo contado.")]
+    public IReadOnlyList<CajaContadoRequest> Contado { get; init; } = [];
+
+    [StringLength(500, ErrorMessage = "La observación admite hasta 500 caracteres.")]
+    public string? Observacion { get; init; }
+}
+
+public sealed class CajaListadoDto
+{
+    public int CajaSesionId { get; init; }
+    public int UsuarioId { get; init; }
+    public string Usuario { get; init; } = "";
+    public DateTime FechaApertura { get; init; }
+    public decimal MontoApertura { get; init; }
+    /// <summary>ABIERTA o CERRADA.</summary>
+    public string Estado { get; init; } = "";
+    public DateTime? FechaCierre { get; init; }
+    public string? UsuarioCierre { get; init; }
+    /// <summary>En vivo si está abierta; el guardado al cerrar si está cerrada.</summary>
+    public decimal EfectivoEsperado { get; init; }
+    /// <summary>Suma de las diferencias del cuadre (null si está abierta).</summary>
+    public decimal? Diferencia { get; init; }
+}
+
+/// <summary>Categorías para el gasto de una salida (activas, sin las de sistema) y proveedores activos.</summary>
+public sealed class OpcionesCajaDto
+{
+    public IReadOnlyList<CategoriaGastoDto> Categorias { get; init; } = [];
+    public IReadOnlyList<ProveedorDto> Proveedores { get; init; } = [];
+    public bool CajaObligatoria { get; init; }
 }
