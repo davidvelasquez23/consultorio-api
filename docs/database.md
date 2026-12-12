@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9B (migraciones V001 a V046).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9B y su revisión (migraciones V001 a V047).
 
 ## 1. Esquemas
 
@@ -244,6 +244,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 44 | `V044__cli_encabezado_sucursal_emisora.sql` | 9A (revisión) | `ae7636f8…` |
 | 45 | `V045__fac_caja.sql` | 9B | `8430c6fd…` |
 | 46 | `V046__fac_caja_sin_caja.sql` | 9B | `d88291b0…` |
+| 47 | `V047__fac_caja_limpieza_pruebas.sql` | 9B (revisión) | `1f357b1b…` |
 
 ### `public`
 
@@ -574,7 +575,7 @@ Especificación §4.7 (FAC-05). **Decisiones del usuario (2026-12-12):** permiso
 | `fac.caja_cierre_detalle` | PK `(caja_sesion_id, forma_pago_id)`: `esperado`, `contado ≥ 0`, `diferencia` (`GENERATED`: contado − esperado). Es la foto del cuadre: no cambia después |
 | `fac.documento` | FK `fk_documento_caja_sesion_id`; índices `ix_documento_caja_sesion` y `ix_documento_sin_caja (usuario_creacion_id, sucursal_id, fecha) WHERE caja_sesion_id IS NULL` |
 | `egr.egreso` | `caja_salida_id` (FK, solo origen `MANUAL`: `ck_egreso_caja_salida`; `uq_egreso_caja_salida`). `egr.fn_egreso_proteger` reemplazada: en un gasto de caja, la fecha y el monto no cambian |
-| `fac.fn_caja_proteger()` | Triggers de fila y de `TRUNCATE` en las tres tablas → 51660. Solo `ABIERTA` → `CERRADA` con los datos de cierre y `VIGENTE` → `ANULADA` en salidas; el detalle no cambia; nada se borra |
+| `fac.fn_caja_proteger()` | Triggers de fila y de `TRUNCATE` en las tres tablas → 51660. Solo `ABIERTA` → `CERRADA` con los datos de cierre y `VIGENTE` → `ANULADA` en salidas; el detalle no cambia; nada se borra. **V047 (autorizada por el usuario, a revisar en la Fase 10):** única excepción, `DELETE` con `fac.limpiando_pruebas_concurrencia = 'si'` puesta con `set_config(…, true)` en la propia transacción y solo de cajas de sucursales "[CONCURRENCIA] …": la limpieza de `CajaConcurrenciaTests`. Ninguna función de la aplicación pone esa variable |
 | `fac.fn_caja_esperado(id)` → tabla | Por forma de pago: `cobrado` (pagos de documentos vigentes de la caja), `salidas` (vigentes, solo efectivo) y `esperado` (el efectivo suma el fondo). El efectivo siempre aparece; las demás formas, si tienen cobros |
 | `fac.fn_caja_efectivo_esperado(id)`, `fac.fn_lempiras(n)`, `fac.fn_caja_json`, `fac.fn_caja_salida_json` | Esperado de efectivo; "L 1,234.50" para los mensajes; fotos para la bitácora |
 | `fac.fn_caja_obtener(suc, id, usuario)` | La caja de la sucursal (51651, 404) y del usuario o del administrador (51656, 403) |

@@ -457,7 +457,7 @@ Lo que sigue describe la Fase 7 completa.
 
 ## Fase 9 · Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05)
 
-División acordada con el usuario (2026-12-12): **9A** clínica (notas aclaratorias, constancias e incapacidades, IMP-04), **9B** caja (FAC-05) y **9C** cierre de mes (CFG-05). **9A terminada (2026-12-12, V043 y V044)**; **9B terminada (2026-12-12, V045 y V046)**; ver `progreso.md`.
+División acordada con el usuario (2026-12-12): **9A** clínica (notas aclaratorias, constancias e incapacidades, IMP-04), **9B** caja (FAC-05) y **9C** cierre de mes (CFG-05). **9A terminada (2026-12-12, V043 y V044)**; **9B terminada (2026-12-12, V045 a V047)**; ver `progreso.md`.
 
 ### Base de datos
 - `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes_json`, de la Fase 8A).
@@ -515,6 +515,7 @@ División acordada con el usuario (2026-12-12): **9A** clínica (notas aclarator
   - **Se borra todo lo operativo:** pacientes, citas, expediente, inventario, compras, facturas, recibos, egresos, consumos, cierres, bitácora y adjuntos (también en R2).
   - **Se reinician** las secuencias y los correlativos.
   - Va como script en `db/scripts/`, revisado y autorizado. Reemplaza la limpieza parcial descrita arriba.
+- **Limpieza de las pruebas de concurrencia de caja (V047, Fase 9B, autorizada por el usuario): revisar antes de producción.** `fac.fn_caja_proteger` deja borrar cajas, salidas y cuadres solo con `fac.limpiando_pruebas_concurrencia = 'si'` en la propia transacción y solo de sucursales cuyo nombre empieza con "[CONCURRENCIA] ". Decidir si se quita (migración que restablece la protección sin excepción) o se mantiene para la base de pruebas, y comprobar que en producción no hay sucursales con esa marca.
 - **Secuencia de recetas** (`cli.receta_numero_seq`, Fase 4B): las pruebas consumen números (se revierten, pero la secuencia no), así que la numeración tiene huecos. **Se reinicia** para que la primera receta real sea la 1 (`ALTER SEQUENCE … RESTART`, como migración, después de la limpieza y solo si `cli.receta` está vacía).
 
 ---
