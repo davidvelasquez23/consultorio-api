@@ -253,6 +253,55 @@ public sealed class SucursalesBaseTests
             "SELECT e->>'direccion', e->>'telefonos' FROM cli.fn_encabezado_impresion() e"));
     }
 
+    [Fact]
+    public async Task Las_impresiones_clinicas_llevan_la_sucursal_donde_se_emitio_el_documento()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        async Task<int> SucursalAsync(string direccion)
+        {
+            var id = await db.CrearSucursalAsync();
+            await db.ExecuteAsync("UPDATE cfg.sucursal SET direccion = @direccion, telefono = '2222-0000' WHERE sucursal_id = @id",
+                new { id, direccion });
+            return id;
+        }
+        var deLaAtencion = await SucursalAsync("Barrio de la atención");
+        var deLaConstancia = await SucursalAsync("Barrio de la constancia");
+        var deLaSesion = await SucursalAsync("Barrio de la sesión");
+
+        var paciente = await db.ScalarAsync<int>(
+            "INSERT INTO pac.paciente (nombres, apellidos, fecha_nacimiento, sexo) VALUES (@n, 'Prueba', DATE '1990-05-10', 'F') RETURNING paciente_id",
+            new { n = "[PRUEBA] " + DbPrueba.NombreUnico("pac") });
+        var medico = await db.ScalarAsync<int>("INSERT INTO cat.medico (nombre) VALUES (@n) RETURNING medico_id",
+            new { n = "[PRUEBA] " + DbPrueba.NombreUnico("med") });
+        var usuario = await db.CrearUsuarioAsync(DbPrueba.NombreUnico("usr"), "Correcta123", debeCambiarContrasena: false);
+        await db.ExecuteAsync("UPDATE seg.usuario SET medico_id = @medico WHERE usuario_id = @usuario", new { usuario, medico });
+        var atencion = await db.ScalarAsync<int>(
+            "INSERT INTO cli.atencion (sucursal_id, paciente_id, medico_id, motivo) VALUES (@deLaAtencion, @paciente, @medico, 'Control') RETURNING atencion_id",
+            new { deLaAtencion, paciente, medico });
+        var receta = await db.ScalarAsync<int>(
+            """SELECT cli.fn_receta_crear(@atencion, '[{"medicamento":"Suero oral","indicaciones":"Libre demanda"}]', NULL, NULL)""",
+            new { atencion });
+        // La constancia se emite desde otra sucursal que la de la atención
+        var constancia = await db.ScalarAsync<int>(
+            "SELECT cli.fn_constancia_crear(@deLaConstancia, @atencion, 'CONSTANCIA', 'Hago constar.', NULL, NULL, @usuario, NULL)",
+            new { deLaConstancia, atencion, usuario });
+
+        // Se imprime todo desde una tercera sucursal
+        await db.FijarSucursalAsync(deLaSesion);
+        Task<string> DireccionAsync(string sql, object p) => db.ScalarAsync<string>($"SELECT ({sql})->'encabezado'->>'direccion'", p);
+
+        Assert.Equal("Barrio de la atención", await DireccionAsync("cli.fn_receta_imprimir(@receta, NULL, NULL)", new { receta }));
+        Assert.Equal("Barrio de la atención", await DireccionAsync("cli.fn_atencion_imprimir(@atencion, NULL, NULL)", new { atencion }));
+        Assert.Equal("Barrio de la constancia", await DireccionAsync("cli.fn_constancia_imprimir(@constancia, NULL, NULL)", new { constancia }));
+        Assert.Equal("Barrio de la sesión", await DireccionAsync(
+            "cli.fn_expediente_imprimir(@paciente, cfg.fn_ahora()::date, cfg.fn_ahora()::date, NULL, NULL)", new { paciente }));
+
+        // Sin dirección propia, la del consultorio
+        await db.ExecuteAsync("UPDATE cfg.sucursal SET direccion = NULL WHERE sucursal_id = @deLaConstancia", new { deLaConstancia });
+        Assert.Equal(await db.ScalarAsync<string>("SELECT direccion FROM cfg.consultorio LIMIT 1"),
+            await DireccionAsync("cli.fn_constancia_imprimir(@constancia, NULL, NULL)", new { constancia }));
+    }
+
     // ---------- Agenda y expediente ----------
 
     private static async Task<(int Paciente1, int Paciente2, int Medico, DateTime Lunes)> DatosAgendaAsync(DbPrueba db)

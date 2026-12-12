@@ -16,8 +16,8 @@
 | 5 | Inventario (INV-01 a INV-05): 5A y 5B | **Terminada (2026-12-07):** 5A y 5B, en revisión |
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
-| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **8A terminada (2026-12-11)** y revisada, con sus correcciones; 8B pendiente |
-| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05) | Pendiente |
+| 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **Terminada:** 8A (2026-12-11) y 8B (2026-12-12), revisadas |
+| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **9A terminada (2026-12-12)** y revisada, con su ajuste (V044); 9B (caja) y 9C (cierre de mes) pendientes |
 | 10 | Puesta en producción en Render | Pendiente |
 
 ---
@@ -1480,3 +1480,213 @@ El usuario revisó la 8A y aprobó los valores por omisión. Antes de la 8B pidi
 
 - **Backend: 474 en total, 473 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 4 s (antes, unos 4 min). Durante la corrida, `pg_stat_activity` mostró siempre 4 conexiones de `Consultorio.Tests`; al terminar, ninguna. La base quedó limpia.
 - **Frontend:** sin cambios.
+
+---
+
+## Fase 8B · 2026-12-11 · Reportes REP-07 a REP-10 y dashboard DSH-01
+
+Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 40 al empezar.
+
+### Decisiones del usuario al iniciar la 8B
+
+Aprobó las cuatro recomendaciones y agregó una:
+1. **Inicio** muestra cada bloque solo con su permiso, sin exigir DSH-01 · `VER`. DSH-01 · `VER` es para la ruta `/dsh/DSH-01` y su entrada del menú.
+2. **REP-10:** ranking de 10, 20 (por omisión) o 50 artículos.
+3. **REP-07** incluye los artículos inactivos con existencia distinta de cero (como INV-01). Los que no controlan inventario no salen.
+4. **DSH-01, citas del día:** las de toda la sucursal. **Agregado del usuario:** si el usuario está ligado a un médico, el bloque trae la casilla "Solo mis citas", marcada por omisión; al desmarcarla ve todas las de la sucursal.
+
+Quedaron en la especificación (§4.9) y en `plan.md`.
+
+### Base de datos (`2a71aed`)
+
+- **V041** (`7d5ec311…`):
+  - `rep.fn_existencias_valorizadas` (REP-07), `rep.fn_movimientos_inventario` (REP-08), `rep.fn_consumo_interno` (REP-09), `rep.fn_articulos_mas_movidos` (REP-10) y `rep.fn_dashboard` (DSH-01);
+  - índices `ix_movimiento_fecha` e `ix_consumo_fecha`;
+  - códigos 51809–51811;
+  - habilita REP-07 a REP-10 y DSH-01.
+- Aplicada con `aplicar_migracion` y verificada en el catálogo: funciones, índices, pantallas y `schema_migrations` en la versión 41.
+- Consultas de humo sobre los datos actuales:
+  - REP-07: 2 artículos con valor 200.00 y 4 existencias negativas aparte;
+  - REP-08: 6 movimientos;
+  - REP-10: 3 artículos vendidos y la jeringa no cobrada como consumida (3.50);
+  - DSH-01: ingresos del mes 1,807.50, sin CAI activo y 77 artículos agotados.
+
+### Backend (`fbc392e`)
+
+- En `ReportesController` (`api/rep`):
+  - `existencias/opciones`, `existencias` y su impresión;
+  - `articulos`, `movimientos` y su impresión;
+  - `consumo` y su impresión;
+  - `mas-movidos` y su impresión.
+- `opciones` acepta también REP-07 a REP-10.
+- `DashboardController` (`GET api/dsh?soloMisCitas`) con `DashboardService`:
+  - entra quien tenga DSH-01 · `VER` o el permiso de algún bloque;
+  - cada bloque sin permiso llega en `null`;
+  - el CAI se calcula con `EstadoCai`, la misma regla de CFG-02 y FAC-01.
+- Rutas en `database.md` §9 (`rep`, Fase 8B).
+
+### Frontend (`ca0ed35`)
+
+- **REP-07 a REP-10** en el módulo `rep` (`CuerposInventario.jsx`): filtros, la misma presentación en pantalla y en la impresión, tablas con `Tabla` y avisos "Mostrando N de M".
+  - REP-07: categoría y texto; totales por categoría; las negativas en otra tabla, en rojo y sin valor.
+  - REP-08: rango, tipo y búsqueda de artículo (activos o no); resumen por tipo y detalle cronológico.
+  - REP-09: por artículo o por paciente.
+  - REP-10: los dos rankings, con el desglose de consumo interno y no cobrados.
+- **DSH-01** (módulo `dsh`): bloques de ingresos (hoy y el mes), CAI (estado y alertas), citas de hoy (casilla "Solo mis citas" si el usuario está ligado a un médico) y existencias bajo mínimo (los 10 primeros). Cada bloque lleva un enlace a su pantalla.
+  - Van en Inicio, antes de los accesos rápidos, y en `/dsh/DSH-01`.
+
+### Pruebas
+
+- **Backend: 501 en total, 500 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 25 s. Nuevas:
+  - `ReportesInventarioBaseTests` (9):
+    - existencias al costo promedio, sin las de cero, con el inactivo y la negativa aparte sin valor; categoría y tope;
+    - cada sucursal y "Todas";
+    - movimientos con resumen por tipo, filtros y tope;
+    - REP-09 solo con EGR-02 vigente, por artículo y por paciente;
+    - REP-10: vendidos = cobradas, consumidos = consumo + no cobradas, sin anulados; el ranking corta en el tope;
+    - validaciones 51803, 51805, 51809, 51810, 51811;
+    - dashboard: ingresos sin anulados ni otra sucursal, citas, bajo mínimo, CAI y bloques en `null`;
+    - "Solo mis citas" con y sin médico ligado.
+  - `ReportesInventarioHttpTests` (6):
+    - VER e IMPRIMIR de cada reporte, con encabezado;
+    - sucursal de la sesión y 403 con otra o con "Todas"; ranking 20 por omisión y 422 con 15;
+    - 404 y 422 en REP-08 sin detalles de la base;
+    - DSH-01 por rol (cada bloque con su permiso, solo DSH-01 sin bloques, y 403 sin ninguno);
+    - CAI por vencer con su alerta, y el aviso sin CAI;
+    - el médico ve sus citas por omisión y todas al desmarcar.
+  - `DashboardCaiTests` (8, unitarias): el bloque del CAI con `EstadoCai`.
+  - `ListadosConTopeHttpTests` (+4): REP-07, artículos de REP-08, detalle de REP-08 y de REP-09.
+- **Frontend: 182 de 182** (8 nuevas en `rep.test.js` y `dsh.test.js`). `lint` y `build` limpios.
+- **Base limpia** al terminar: sin datos `[PRUEBA]`/`[CONCURRENCIA]` ni conexiones de las pruebas.
+
+### Criterios que tomé, para revisión
+
+- **Rango por omisión** de REP-08, REP-09 y REP-10: el mes en curso hasta hoy (como REP-01 y REP-02). REP-07 no tiene fechas: es la existencia de hoy.
+- **Valor:** REP-07, existencia × costo promedio actual (global). REP-08, REP-09 y REP-10, el costo guardado en cada movimiento o línea.
+- **Orden:**
+  - REP-08 cronológico (con tope, se ven los primeros);
+  - REP-09 por artículo de mayor a menor valor, y por paciente por nombre;
+  - REP-10 por cantidad y, en empate, por ingresos o valor.
+- **REP-09 informa los consumos anulados aparte**, sin sumarlos, como REP-01 con los documentos.
+- **DSH-01:**
+  - los ingresos son sin ISV y sin anulados, de hoy y del mes hasta hoy;
+  - las citas incluyen las tres situaciones (programada, atendida y cancelada), con tope de 100;
+  - las existencias son las de INV-05 (bajo mínimo y agotados, solo activos);
+  - sin CAI activo, el bloque avisa que no se pueden emitir facturas SAR;
+  - no se refresca solo.
+- **Sin bitácora** en las impresiones de la 8B (solo REP-06 la tiene).
+- **El bloque del CAI** enlaza a CFG-02 si el rol lo ve; si no, a FAC-01.
+
+### Pendientes y notas
+
+- **La API local estaba corriendo** (proceso 23136) y bloqueaba `bin/`. No la detuve: compilé y probé con `--artifacts-path backend/obj/art8b` (carpeta ignorada). Para ver la 8B en local hay que reiniciar la API.
+- **77 artículos agotados** en Principal: son del catálogo, sin existencia cargada. *Resuelto en la revisión (V042): ya no salen como agotados en INV-05 ni en el dashboard.*
+- **Sin probar en el navegador.**
+
+**Siguiente:** Fase 9 (cierre de mes, notas aclaratorias, constancias y caja), en otra sesión, cuando el usuario dé el OK.
+
+---
+
+## Fase 8B · Revisión del usuario (2026-12-12)
+
+El usuario revisó la 8B y aprobó los criterios. Pidió un ajuste.
+
+### Agotados solo con movimientos en la sucursal
+
+- **Regla:** en INV-05 y en el bloque de existencias de DSH-01, un artículo cuenta como agotado solo si alguna vez tuvo movimientos en esa sucursal. Los que nunca tuvieron existencia ahí no aparecen como agotados. "Bajo mínimo" sigue igual.
+- **V042** (`8b1c39a7…`, commit `10d5527`): `inv.fn_existencia_listar` con la misma firma. Solo cambia el filtro `ALERTA`, que ahora exige un movimiento del artículo en la sucursal para el agotado (`ix_movimiento_articulo_sucursal` cubre la consulta). La usan INV-05 y `rep.fn_dashboard`, así que los dos cambian a la vez.
+  - El estado de cada fila y los demás filtros no cambian: en INV-01, el filtro "Agotado" sigue mostrando también los que nunca se movieron.
+- Aplicada con `aplicar_migracion` y verificada: `schema_migrations` en la versión 42. En Principal, las alertas bajan de 77 agotados a 4 (los que se vendieron sin existencia y quedaron en −1); INV-01 con "Agotado" sigue en 77.
+- **Frontend** (`1deaf35`): solo los comentarios de INV-05 y de `dsh.js`; la regla está en la base.
+
+### Pruebas
+
+- **Backend: 502 en total, 501 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 28 s.
+  - Ajustada `La_existencia_es_por_sucursal_con_su_estado_y_las_alertas_solo_de_activos`: el artículo que solo se movió en otra sucursal ya no sale como agotado.
+  - Nueva `En_las_alertas_un_agotado_cuenta_solo_si_tuvo_movimientos_en_la_sucursal`: el que entró y salió es agotado; el que nunca se movió no; el de la otra sucursal solo allá; INV-01 no cambia.
+  - Dashboard: una sucursal nueva no tiene agotados; tras vender la única unidad de un artículo, ese sí cuenta, y va primero.
+  - Tope de las alertas: ahora con 201 artículos bajo mínimo (existencia 1 de 5), porque los que nunca se movieron ya no salen.
+- **Frontend: 182 de 182.** `lint` y `build` limpios.
+- **Base limpia** al terminar.
+
+---
+
+## Fase 9A · Notas aclaratorias, constancias e incapacidades (IMP-04) (2026-12-12)
+
+La Fase 9 se divide en tres partes, aprobadas por el usuario: **9A** clínica, **9B** caja (FAC-05) y **9C** cierre de mes (CFG-05).
+
+### Decisiones del usuario
+
+- **Quién emite:**
+  - incapacidad: solo el médico que hizo la atención, ligado y activo;
+  - constancia común: cualquier médico ligado y activo, a su nombre;
+  - nota aclaratoria: solo el médico de la atención o el administrador.
+- **Permisos:** emitir con CLI-02 · `CREAR`, anular con `ANULAR`, imprimir con `IMPRIMIR`. La nota, con CLI-02 · `EDITAR` (especificación).
+- **Contenido:**
+  - constancia: texto libre obligatorio, con plantillas del frontend editables antes de guardar ("Asistencia a consulta", "Buena salud", "Para centro educativo", "En blanco"); la base guarda solo el texto final;
+  - incapacidad: días (1–90), fecha de inicio y texto opcional; el botón "Copiar diagnóstico" pega el de la atención solo si el médico lo pulsa.
+- **Fechas:** la incapacidad, solo para atenciones de los últimos 7 días; inicio por omisión la fecha de la atención, no antes ni más de 7 días después; fin = inicio + días − 1. La constancia común no tiene límite de fecha.
+- **IMP-03:** notas bajo cada atención; constancias una línea cada una, las anuladas con su motivo.
+- **Una sola serie de números** para constancias e incapacidades.
+
+### Base de datos
+
+- **V043** (`9439d84d…`, commit `83e4ddb`): ensayada con el MCP y revertida, luego confirmada, aplicada con `aplicar_migracion` y verificada (2 tablas, la secuencia, 11 funciones, 2 triggers y 6 índices). Detalle en `database.md` (§9 `cli`, Fase 9A) y códigos 51450–51467 en §10.
+- `cli.fn_atencion_acciones` dice qué puede hacer el usuario sobre una atención (nota, constancia, incapacidad, rango del inicio); el frontend solo muestra botones con eso, la base vuelve a validar todo.
+- Reemplazadas: `fn_atencion_impresion` (notas con autor), `fn_expediente_imprimir` (constancias), `fn_historial_listar` (eventos `NOTA` y `CONSTANCIA`) y `fn_historial_eliminar` (borra y cuenta notas y constancias: requisito de la 4B).
+- Bitácora sin texto clínico: solo ids, número, tipo, estado y motivo.
+
+### Backend
+
+- `GET api/cli/atenciones/{id}/acciones` (CLI-02 · `VER`).
+- `api/cli/notas`: `GET ?atencionId` (`VER`), `POST` (`EDITAR`).
+- `api/cli/constancias`: `GET ?pacienteId|atencionId` y `GET {id}` (`VER`; sin paciente ni atención, 400), `POST` (`CREAR`), `POST {id}/anular` (`ANULAR`), `POST {id}/impresion` (`IMPRIMIR`). La sucursal de la constancia es la de la sesión.
+
+### Frontend
+
+- Detalle de la atención (CLI-02): notas y constancias con su estado; botones "Nota aclaratoria", "Constancia" e "Incapacidad" según las acciones; anular con motivo; imprimir las vigentes.
+- Formularios: plantillas de constancia, "Copiar diagnóstico", fecha de fin calculada a la vista.
+- CLI-05: eventos de nota (con "Ver atención") y de constancia (imprimir si está vigente); el aviso de eliminar historial menciona notas y constancias.
+- Impresiones: IMP-04 nueva (`/imprimir/constancia/:id`), con firma y sello; IMP-02 con notas (fecha y autor); IMP-03 con la sección "Constancias e incapacidades".
+
+### Pruebas
+
+- **Backend: 518 en total, 517 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 48 s.
+  - `NotasConstanciasBaseTests` (11): reglas de notas (hoy no, solo su médico o el administrador, no se editan ni borran), de constancias e incapacidades (quién emite, 7 días, días 1–90, rango del inicio, fin calculado, serie única, anulación por emisor o administrador, anulada no se imprime), impresiones, historial y eliminación del historial.
+  - `NotasConstanciasHttpTests` (3): permisos y códigos HTTP.
+  - `ClinicaConcurrenciaTests` (+2): dos constancias simultáneas reciben números distintos sin esperarse; una nota creada mientras se elimina el historial espera y no queda huérfana.
+- **Frontend: 189 de 189.** `lint` y `build` limpios.
+- **Base limpia** al terminar: sin notas, constancias, atenciones ni usuarios de prueba.
+
+### Para la revisión
+
+- La nota aclaratoria no exige que el médico esté activo (sí que sea el médico de la atención) ni médico ligado para el administrador; queda con el `medico_id` del autor si lo tiene.
+- La redacción de las plantillas de constancia es una propuesta: se puede cambiar en `src/modulos/cli/cli.js` sin tocar la base.
+- El encabezado de IMP-04 (`cli.fn_encabezado_impresion`, como las demás impresiones) toma dirección y teléfono de la sucursal de la sesión que imprime, no de la que emitió; la constancia guarda la sucursal que la emitió.
+- **Sin probar en el navegador.**
+
+**Siguiente:** Fase 9B (caja, FAC-05), en otra sesión, cuando el usuario dé el OK.
+
+---
+
+## Fase 9A · Revisión del usuario (2026-12-12)
+
+El usuario aprobó los puntos 1 (nota sin exigir médico activo) y 2 (redacción de las plantillas). Pidió un cambio en el punto 3.
+
+### Encabezado con la sucursal que emitió el documento
+
+- **Regla:** las impresiones clínicas muestran la dirección y el teléfono de la sucursal donde se emitió el documento, no la de quien imprime:
+  - IMP-04 (constancia e incapacidad): la sucursal guardada en la constancia;
+  - IMP-01 (receta) e IMP-02 (atención): la sucursal de la atención;
+  - IMP-03 (expediente): la de quien imprime, porque abarca varias atenciones.
+  - Facturas y reportes no cambian.
+- **V044** (`ae7636f8…`, commit `10be68a`): nueva `cli.fn_encabezado_impresion(p_sucursal_id)`; la versión sin parámetro la llama con la sucursal de la sesión, así que las demás impresiones no cambian. `fn_receta_imprimir`, `fn_atencion_imprimir` y `fn_constancia_imprimir` pasan la sucursal que emitió, con la misma firma. Aplicada con `aplicar_migracion` y verificada: `schema_migrations` en la versión 44.
+- **Frontend:** sin cambios; pinta el encabezado que recibe.
+
+### Pruebas
+
+- **Backend: 519 en total, 518 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 59 s.
+  - Nueva `Las_impresiones_clinicas_llevan_la_sucursal_donde_se_emitio_el_documento`: atención en una sucursal, constancia emitida desde otra e impresión desde una tercera. IMP-01 e IMP-02 salen con la de la atención, IMP-04 con la de la constancia, IMP-03 con la de la sesión, y una sucursal sin dirección toma la del consultorio.
+- **Base limpia** al terminar.
+
+**Siguiente:** Fase 9B (caja, FAC-05), cuando el usuario dé el OK.

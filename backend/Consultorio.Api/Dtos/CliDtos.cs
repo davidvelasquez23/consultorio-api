@@ -251,7 +251,10 @@ public sealed class AdjuntoDto
 public sealed class HistorialItemDto
 {
     public DateTime Fecha { get; init; }
-    /// <summary>ATENCION, RECETA, FACTURA, RECIBO o CONSUMO (insumos de EGR-02, con EGR-02 · VER; la fase 9 agrega otros).</summary>
+    /// <summary>
+    /// ATENCION, RECETA, NOTA (referencia = la atención), CONSTANCIA, FACTURA, RECIBO o CONSUMO (insumos de EGR-02,
+    /// con EGR-02 · VER).
+    /// </summary>
     public string Tipo { get; init; } = "";
     public int ReferenciaId { get; init; }
     public string Titulo { get; init; } = "";
@@ -286,6 +289,8 @@ public sealed class HistorialEliminadoDto
     public int Atenciones { get; init; }
     public int Recetas { get; init; }
     public int LineasReceta { get; init; }
+    public int Notas { get; init; }
+    public int Constancias { get; init; }
     public int Adjuntos { get; init; }
     public int ArchivosNoBorrados { get; init; }
 }
@@ -295,4 +300,89 @@ public sealed class HistorialDto
     public DateOnly Desde { get; init; }
     public DateOnly Hasta { get; init; }
     public ListadoConTope<HistorialItemDto> Eventos { get; init; } = new();
+}
+
+// ---------- CLI-02 Notas aclaratorias, constancias e incapacidades (Fase 9A) ----------
+
+/// <summary>
+/// Qué puede hacer el usuario sobre una atención (cli.fn_atencion_acciones). La pantalla también exige el
+/// permiso: nota con CLI-02 · EDITAR, constancia e incapacidad con CLI-02 · CREAR.
+/// </summary>
+public sealed class AtencionAccionesDto
+{
+    public int AtencionId { get; init; }
+    /// <summary>Atención de un día anterior y el usuario es su médico o el administrador.</summary>
+    public bool PuedeNota { get; init; }
+    /// <summary>El usuario está ligado a un médico activo.</summary>
+    public bool PuedeConstancia { get; init; }
+    /// <summary>Médico ligado y activo, el mismo de la atención, y atención de hoy o de los 7 días anteriores.</summary>
+    public bool PuedeIncapacidad { get; init; }
+    /// <summary>Rango de la fecha de inicio de la incapacidad: de la fecha de la atención a 7 días después.</summary>
+    public DateOnly InicioMinimo { get; init; }
+    public DateOnly InicioMaximo { get; init; }
+}
+
+public sealed class NotaAclaratoriaDto
+{
+    public int NotaAclaratoriaId { get; init; }
+    public int AtencionId { get; init; }
+    public string Texto { get; init; } = "";
+    public DateTime Fecha { get; init; }
+    /// <summary>El médico del autor, o el nombre del usuario si no está ligado (administrador).</summary>
+    public string Autor { get; init; } = "";
+}
+
+public sealed class NotaAclaratoriaCrearRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Indique la atención.")]
+    public int AtencionId { get; init; }
+
+    [Required(ErrorMessage = "Escriba la nota aclaratoria.")]
+    [StringLength(2000, ErrorMessage = "La nota no puede tener más de 2000 caracteres.")]
+    public string Texto { get; init; } = "";
+}
+
+public sealed class ConstanciaDto
+{
+    public int ConstanciaId { get; init; }
+    public long Numero { get; init; }
+    /// <summary>CONSTANCIA o INCAPACIDAD.</summary>
+    public string Tipo { get; init; } = "";
+    public int AtencionId { get; init; }
+    public DateTime AtencionFecha { get; init; }
+    public int PacienteId { get; init; }
+    public int MedicoId { get; init; }
+    public string MedicoNombre { get; init; } = "";
+    public DateTime Fecha { get; init; }
+    public string? Texto { get; init; }
+    public int? DiasReposo { get; init; }
+    public DateOnly? FechaInicio { get; init; }
+    public DateOnly? FechaFin { get; init; }
+    /// <summary>VIGENTE o ANULADA.</summary>
+    public string Estado { get; init; } = "";
+    public string? MotivoAnulacion { get; init; }
+    public DateTime? FechaAnulacion { get; init; }
+    /// <summary>Vigente y el usuario la emitió o es administrador.</summary>
+    public bool PuedeAnular { get; init; }
+}
+
+/// <summary>
+/// El médico es siempre el del usuario (no se envía). CONSTANCIA: texto obligatorio. INCAPACIDAD: días de 1 a 90,
+/// inicio opcional (por omisión la fecha de la atención) y texto opcional.
+/// </summary>
+public sealed class ConstanciaCrearRequest
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Indique la atención.")]
+    public int AtencionId { get; init; }
+
+    [Required(ErrorMessage = "Indique si es constancia o incapacidad.")]
+    [StringLength(12)]
+    public string Tipo { get; init; } = "";
+
+    [StringLength(2000, ErrorMessage = "El texto no puede tener más de 2000 caracteres.")]
+    public string? Texto { get; init; }
+
+    public int? DiasReposo { get; init; }
+
+    public DateOnly? FechaInicio { get; init; }
 }

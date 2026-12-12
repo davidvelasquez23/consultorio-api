@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Consultorio.Api.Controllers;
 
-// CLI-01 a CLI-05. Las impresiones (IMP-01 a IMP-03) usan IMPRIMIR de su pantalla de origen, se
+// CLI-01 a CLI-05. Las impresiones (IMP-01 a IMP-04) usan IMPRIMIR de su pantalla de origen, se
 // piden con POST (cada una queda en la bitácora) y devuelven solo datos clínicos, sin montos.
 
 /// <summary>
@@ -52,9 +52,16 @@ public sealed class AntecedentesController(IAntecedentesService servicio) : Cons
 
 /// <summary>CLI-02 Atención e IMP-02 Nota de consulta.</summary>
 [Route("api/cli/atenciones")]
-public sealed class AtencionesController(IAtencionesService servicio) : ConsultorioControllerBase
+public sealed class AtencionesController(IAtencionesService servicio, INotasConstanciasService notasConstancias)
+    : ConsultorioControllerBase
 {
     private const string P = "CLI-02";
+
+    /// <summary>Si el usuario puede agregar una nota aclaratoria o emitir una constancia o incapacidad (Fase 9A).</summary>
+    [HttpGet("{id:int}/acciones")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<AtencionAccionesDto>>> AccionesAsync(int id) =>
+        Ok(ApiResponse.Ok(await notasConstancias.AccionesAsync(id, UsuarioId)));
 
     /// <summary>Médicos activos, médico del usuario, si es administrador y rangos de los signos vitales.</summary>
     [HttpGet("opciones")]
@@ -89,6 +96,66 @@ public sealed class AtencionesController(IAtencionesService servicio) : Consulto
     [Permiso(P, Acciones.Imprimir)]
     public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir(int id) =>
         Ok(ApiResponse.Ok(await servicio.ImprimirAsync(id, UsuarioId, Ip)));
+}
+
+/// <summary>
+/// CLI-02 Notas aclaratorias (Fase 9A): solo para atenciones de días anteriores, por el médico de la atención o el
+/// administrador; no se editan ni se anulan.
+/// </summary>
+[Route("api/cli/notas")]
+public sealed class NotasAclaratoriasController(INotasConstanciasService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CLI-02";
+
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<NotaAclaratoriaDto>>>> Listar([FromQuery] int atencionId) =>
+        Ok(ApiResponse.Ok(await servicio.ListarNotasAsync(atencionId)));
+
+    [HttpPost]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<NotaAclaratoriaDto>>> Crear([FromBody] NotaAclaratoriaCrearRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CrearNotaAsync(request, UsuarioId, Ip), "Nota aclaratoria agregada."));
+}
+
+/// <summary>
+/// CLI-02 Constancias e incapacidades e IMP-04 (Fase 9A). Las emite un médico ligado y activo, a su nombre (la
+/// incapacidad, solo el médico de la atención); se anulan con motivo por quien las emitió o el administrador.
+/// </summary>
+[Route("api/cli/constancias")]
+public sealed class ConstanciasController(INotasConstanciasService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CLI-02";
+
+    /// <summary>Constancias de un paciente o de una atención.</summary>
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<ConstanciaDto>>>> Listar([FromQuery] int? pacienteId,
+        [FromQuery] int? atencionId) =>
+        Ok(ApiResponse.Ok(await servicio.ListarConstanciasAsync(pacienteId, atencionId, UsuarioId)));
+
+    [HttpGet("{id:int}")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ConstanciaDto>>> Obtener(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ObtenerConstanciaAsync(id, UsuarioId)));
+
+    [HttpPost]
+    [Permiso(P, Acciones.Crear)]
+    public async Task<ActionResult<ApiResponse<ConstanciaDto>>> Crear([FromBody] ConstanciaCrearRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CrearConstanciaAsync(request, UsuarioId, Ip),
+            request.Tipo.Trim().Equals("INCAPACIDAD", StringComparison.OrdinalIgnoreCase) ? "Incapacidad emitida." : "Constancia emitida."));
+
+    /// <summary>No se edita: se anula con motivo.</summary>
+    [HttpPost("{id:int}/anular")]
+    [Permiso(P, Acciones.Anular)]
+    public async Task<ActionResult<ApiResponse<ConstanciaDto>>> Anular(int id, [FromBody] AnularRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.AnularConstanciaAsync(id, request.Motivo, UsuarioId, Ip), "Constancia anulada."));
+
+    /// <summary>IMP-04, con la firma y el sello del médico. Una anulada no se imprime.</summary>
+    [HttpPost("{id:int}/impresion")]
+    [Permiso(P, Acciones.Imprimir)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Imprimir(int id) =>
+        Ok(ApiResponse.Ok(await servicio.ImprimirConstanciaAsync(id, UsuarioId, Ip)));
 }
 
 /// <summary>CLI-03 Recetas e IMP-01.</summary>

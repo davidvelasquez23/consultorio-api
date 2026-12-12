@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 5B (migraciones V001 a V033).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9A y su revisión (migraciones V001 a V044).
 
 ## 1. Esquemas
 
@@ -237,6 +237,10 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 38 | `V038__egr_gastos_comprobantes.sql` | 7 | `36fdca59…` |
 | 39 | `V039__egr_consumo_interno.sql` | 7 | `0484fc25…` |
 | 40 | `V040__rep_ingresos_contador.sql` | 8A | `9e892ad7…` |
+| 41 | `V041__rep_inventario_dashboard.sql` | 8B | `7d5ec311…` |
+| 42 | `V042__inv_alerta_agotado_con_movimientos.sql` | 8B (revisión) | `8b1c39a7…` |
+| 43 | `V043__cli_notas_constancias.sql` | 9A | `9439d84d…` |
+| 44 | `V044__cli_encabezado_sucursal_emisora.sql` | 9A (revisión) | `ae7636f8…` |
 
 ### `public`
 
@@ -403,15 +407,30 @@ No aplica el bloqueo por mes cerrado (F4B-10). Nada se borra: los antecedentes s
 | `cli.adjunto` (V023) | Solo metadatos (F4B-11): `paciente_id`, `atencion_id` opcional, `nombre_archivo(255)`, `tipo_mime` PDF/JPEG/PNG, `tamano_bytes` 1–10 485 760, `clave` única en el almacén, `descripcion(300)`, `estado` `VIGENTE` \| `ANULADO` con motivo |
 | `cli.fn_adjunto_crear(...)`, `_anular`, `_listar` (sin la clave), `_descargar(p_id, ...)` | 51301, 51431 atención de otro paciente, 51432 tipo o nombre, 51433 tamaño; anular 51430, 51434, 51435. Descargar devuelve la clave y **registra cada descarga** (F4B-9); un anulado también se descarga |
 | `cli.fn_adjunto_abrir(p_id, p_accion, ...)` (V027) | `p_accion` `DESCARGAR` \| `VER`: registra la acción en la bitácora (CLI-04) y devuelve clave, nombre, tipo y tamaño. `fn_adjunto_descargar` la llama con `DESCARGAR` |
-| `cli.fn_historial_eliminar(p_paciente_id, p_motivo, p_nombre, ...)` (V027) | **Borrado real** (CLI-05 · `ELIMINAR`). 51301, 51441 motivo obligatorio (≤ 500), 51442 el nombre no coincide (`cfg.fn_texto_clave` de nombres + apellidos). Bloquea el paciente y sus atenciones `FOR UPDATE`; borra líneas de receta, recetas, adjuntos, atenciones y antecedentes; registra `{motivo, borrados:{antecedentes, atenciones, recetas, lineasReceta, adjuntos}}` sin contenido; devuelve los conteos y las `claves` de los archivos, que la API borra del almacén después de confirmar. No toca paciente, citas (la atendida queda sin atención ligada) ni nada fiscal o de inventario |
-| `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite)` (V024) | Eventos `ATENCION` y `RECETA` del rango, más reciente primero, con `total_filas`. Las fases 6, 7 y 9 agregan facturas, pagos, insumos, notas y constancias |
-| `cli.fn_encabezado_impresion()`, `fn_paciente_impresion` (sin RTN), `fn_medico_impresion(id, p_firma)`, `fn_alergias`, `fn_atencion_impresion` | Piezas de las impresiones. Encabezado: nombre, dirección, teléfonos, correo, **logo del login** y colores (F4B-6). `fn_atencion_impresion` trae `notas: []`, lista para la Fase 9 (F4B-12) |
+| `cli.fn_historial_eliminar(p_paciente_id, p_motivo, p_nombre, ...)` (V027) | **Borrado real** (CLI-05 · `ELIMINAR`). 51301, 51441 motivo obligatorio (≤ 500), 51442 el nombre no coincide (`cfg.fn_texto_clave` de nombres + apellidos). Bloquea el paciente y sus atenciones `FOR UPDATE`; borra líneas de receta, recetas, adjuntos, atenciones y antecedentes (desde V043 también notas aclaratorias y constancias); registra `{motivo, borrados:{antecedentes, atenciones, recetas, lineasReceta, adjuntos, notas, constancias}}` sin contenido; devuelve los conteos y las `claves` de los archivos, que la API borra del almacén después de confirmar. No toca paciente, citas (la atendida queda sin atención ligada) ni nada fiscal o de inventario |
+| `cli.fn_historial_listar(p_paciente_id, p_desde, p_hasta, p_limite)` (V024) | Eventos `ATENCION` y `RECETA` del rango, más reciente primero, con `total_filas`. Las fases 6, 7 y 9 agregan facturas, pagos, insumos, notas y constancias (V043: `NOTA`, con la atención como referencia, y `CONSTANCIA`) |
+| `cli.fn_encabezado_impresion()`, `fn_paciente_impresion` (sin RTN), `fn_medico_impresion(id, p_firma)`, `fn_alergias`, `fn_atencion_impresion` | Piezas de las impresiones. Encabezado: nombre, dirección, teléfonos, correo, **logo del login** y colores (F4B-6). `fn_atencion_impresion` trae `notas` (desde V043: `{fecha, texto, autor}` por fecha) |
 | `cli.fn_receta_imprimir(p_id, ...)` | IMP-01: 51424, 51428 (anulada no se imprime). Médico con firma (F4B-7) |
 | `cli.fn_atencion_imprimir(p_id, ...)` | IMP-02: paciente, alergias vigentes, atención, `medico` **con firma** (V026), y desde V027 `recetas` (todas por número: `{numero, estado, motivoAnulacion, lineas}`, líneas solo de las vigentes) y `adjuntos` (solo vigentes: `{nombreArchivo, tipoMime, fecha}`). "Solo la nota" es del frontend |
-| `cli.fn_expediente_imprimir(p_paciente_id, p_desde, p_hasta, ...)` | IMP-03: 51301, 51440 (rango inválido). Antecedentes, atenciones del rango con sus recetas, y adjuntos. Sin montos |
+| `cli.fn_expediente_imprimir(p_paciente_id, p_desde, p_hasta, ...)` | IMP-03: 51301, 51440 (rango inválido). Antecedentes, atenciones del rango con sus recetas y notas, y adjuntos; desde V043 también `constancias` del rango (una línea cada una, las anuladas con su motivo). Sin montos |
 | `seg.pantalla` | V025 habilita CLI-01 a CLI-05 |
 
 Almacén de adjuntos: `IAlmacenArchivos` en la API. `Almacenes.Crear` elige al arrancar: **Cloudflare R2** (`AlmacenR2`, bucket privado, API S3 con `AWSSDK.S3`) si están las cuatro variables `Almacen__R2__CuentaId`, `Almacen__R2__Bucket`, `Almacen__R2__AccessKeyId` y `Almacen__R2__SecretAccessKey`; si no hay ninguna, la carpeta local (`AlmacenLocal`, `Almacen:Ruta`, por omisión `almacen/`, ignorada por Git); si faltan algunas o la cuenta no es válida, la API no arranca y el mensaje nombra las variables, nunca sus valores. En R2 una clave nunca se sobrescribe (`If-None-Match: *`), no hay enlaces públicos ni prefirmados y el log solo muestra el bucket. Claves `adjuntos/yyyy/MM/<guid>.<pdf|jpg|png>`, generadas y validadas por la API. La API reconoce el tipo por el contenido (no por el nombre), guarda el archivo antes de registrarlo y lo descarta si el registro falla.
+
+#### Fase 9A: notas aclaratorias, constancias e incapacidades (V043)
+
+Sin bloqueo por mes cerrado (F4B-10). Bitácora sin texto clínico: notas `CLI-02 · CREAR` con `{atencionId, medicoId}`; constancias `CLI-02 · CREAR`, `ANULAR` e `IMPRIMIR` con `{numero, tipo, atencionId, medicoId, estado, motivoAnulacion}`. Las plantillas de constancia viven en el frontend: la base guarda solo el texto final.
+
+| Objeto | Descripción |
+|---|---|
+| `cli.nota_aclaratoria` | `atencion_id`, `texto(2000)`, `medico_id` del autor si está ligado (si no, `NULL`), `fecha`, `usuario_creacion_id`. Trigger `tg_nota_aclaratoria_proteger`: no se edita ni se borra (51453), salvo dentro de `fn_historial_eliminar` |
+| `cli.constancia` | `numero` por `cli.constancia_numero_seq` (**una sola serie** para constancias e incapacidades), `tipo` `CONSTANCIA` \| `INCAPACIDAD`, `atencion_id`, `paciente_id`, `medico_id` (el emisor), `sucursal_id` (la de la sesión), `fecha`, `texto(2000)`, `dias_reposo` 1–90, `fecha_inicio`, `fecha_fin` (= inicio + días − 1), `estado` `VIGENTE` \| `ANULADA` con motivo, fecha y usuario. `ck_constancia_contenido`: la constancia lleva texto y no lleva días; la incapacidad lleva días y fechas. Trigger `tg_constancia_proteger`: solo `VIGENTE` → `ANULADA` (51467) |
+| `cli.fn_atencion_acciones(p_atencion_id, p_usuario_id)` | Qué puede hacer el usuario sobre la atención: `puede_nota` (no es de hoy y es su médico o administrador), `puede_constancia` (médico ligado y activo), `puede_incapacidad` (además es el médico de la atención y la atención es de los últimos 7 días), `inicio_minimo` y `inicio_maximo` de la incapacidad |
+| `cli.fn_nota_listar(p_atencion_id, p_id default null)`, `cli.fn_nota_crear(p_atencion_id, p_texto, ...)` | Crear: 51410, 51450 (atención de hoy: se edita), 51451 `NO_AUTORIZADO` (ni su médico ni administrador), 51452 texto. No exige médico activo. La lista trae `autor` |
+| `cli.fn_constancia_listar(p_paciente_id, p_atencion_id, p_limite, p_id, p_usuario_id)` | Más reciente primero, con `puede_anular` (emisor o administrador, y vigente) y `total_filas` |
+| `cli.fn_constancia_crear(p_sucursal_id, p_atencion_id, p_tipo, p_texto, p_dias_reposo, p_fecha_inicio, ...)` | 51139 sucursal, 51410, 51455 `NO_AUTORIZADO` sin médico ligado y activo (`FOR SHARE` del médico), 51457 tipo, 51458 texto. Incapacidad: 51456 `NO_AUTORIZADO` (otro médico), 51459 atención de hace más de 7 días, 51460 días, 51461 inicio fuera de [fecha de la atención, + 7 días] (por omisión, la fecha de la atención). La constancia común no tiene límite de fecha |
+| `cli.fn_constancia_anular(p_id, p_motivo, ...)` | `FOR UPDATE`; 51462, 51465 `NO_AUTORIZADO` (ni el emisor ni el administrador), 51463 ya anulada, 51464 motivo (≤ 500) |
+| `cli.fn_constancia_imprimir(p_id, ...)` | IMP-04: 51462, 51466 (anulada no se imprime). Encabezado (desde V044, de la sucursal de la constancia), paciente, constancia y médico con firma y sello |
 
 ### Sucursales (Fase 4C: V028 a V031)
 
@@ -435,7 +454,8 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 | `cli.adjunto.sucursal_id` (V030) | Opcional (los anteriores quedan `NULL`) |
 | `pac.fn_cita_crear(p_sucursal_id, …)`, `pac.fn_cita_listar(p_sucursal_id, …, p_id default null)` (V030) | Crear verifica la sucursal (nivel 2). Listar filtra por sucursal (`NULL` = todas) y trae `sucursal_id` y `sucursal_nombre`. `pac.fn_cita_json` incluye `sucursalId` |
 | `cli.fn_atencion_crear(p_sucursal_id, …)`, `cli.fn_adjunto_crear(p_sucursal_id, …)` (V030) | La atención de una cita toma la sucursal de la cita; verifica la sucursal antes de bloquear la cita |
-| `cli.fn_encabezado_impresion()` (V030) | Dirección y teléfono de la sucursal de la sesión, o los del consultorio si no tiene. La factura SAR queda pendiente con el contador (especificación §9) |
+| `cli.fn_encabezado_impresion()` (V030) | Dirección y teléfono de la sucursal de la sesión, o los del consultorio si no tiene. La factura SAR queda pendiente con el contador (especificación §9). Desde V044 llama a `cli.fn_encabezado_impresion(p_sucursal_id)` con `cfg.fn_sucursal_sesion()` |
+| `cli.fn_encabezado_impresion(p_sucursal_id)` (V044) | El mismo encabezado con una sucursal dada. Las impresiones clínicas usan la sucursal que **emitió** el documento: IMP-01 (`fn_receta_imprimir`) e IMP-02 (`fn_atencion_imprimir`), la de la atención; IMP-04 (`fn_constancia_imprimir`), la de la constancia. IMP-03, facturas, reportes y demás impresiones siguen con la de la sesión |
 | `seg.usuario_sucursal` (V028) | `(usuario_id, sucursal_id)` PK, `activo`, auditoría. Quitar una sucursal pone `activo = false`. Seed: los usuarios existentes en `PRI` |
 | `seg.usuario.sucursal_ultima_id`, `seg.bitacora.sucursal_id` (V028) | Última usada (preseleccionada en el login) y sucursal de la sesión en cada entrada de la bitácora |
 | `seg.fn_bitacora_registrar(...)` (V028) | Reemplazada: guarda `cfg.fn_sucursal_sesion()` |
@@ -472,7 +492,7 @@ Especificación §4.6. Cantidades **enteras**. Existencia por (artículo, sucurs
 | `inv.fn_ajuste_lineas(p_ajuste_id)`, `inv.fn_ajuste_json`, `inv.fn_ajuste_lineas_json` | Detalle con la existencia que dejó cada línea; foto de la bitácora |
 | `inv.fn_ajuste_imprimir(p_sucursal_id, p_id, ...)` | INV-03 · `IMPRIMIR`: 51513 si no es de la sucursal. Encabezado (`cli.fn_encabezado_impresion`), sucursal y ajuste con líneas |
 | `inv.fn_existencia_estado(cantidad, minima)` | `AGOTADO` (≤ 0), `BAJO_MINIMO` (> 0 y **menor** que la mínima) o `NORMAL` |
-| `inv.fn_existencia_listar(p_sucursal_id, p_texto, p_categoria_articulo_id, p_estado, p_limite, p_articulo_id default null)` | INV-01 / INV-05: artículos con control de inventario, activos o inactivos con existencia ≠ 0. `p_estado` `NORMAL` \| `BAJO_MINIMO` \| `AGOTADO` \| `ALERTA` (bajo mínimo o agotado, solo activos, primero los agotados) |
+| `inv.fn_existencia_listar(p_sucursal_id, p_texto, p_categoria_articulo_id, p_estado, p_limite, p_articulo_id default null)` | INV-01 / INV-05: artículos con control de inventario, activos o inactivos con existencia ≠ 0. `p_estado` `NORMAL` \| `BAJO_MINIMO` \| `AGOTADO` \| `ALERTA` (bajo mínimo o agotado, solo activos, primero los agotados). **V042 (revisión de la 8B, decisión del usuario):** en `ALERTA`, un agotado cuenta solo si el artículo tuvo algún movimiento en esa sucursal; bajo mínimo no cambia. El estado de cada fila y los demás filtros (INV-01) siguen igual |
 | `inv.fn_kardex_validar`, `inv.fn_kardex_saldo_inicial(sucursal, articulo, desde)` | 51515 artículo inexistente, 51514 rango inválido; saldo = existencia que dejó el último movimiento anterior al rango |
 | `inv.fn_kardex(p_sucursal_id, p_articulo_id, p_desde, p_hasta, p_limite)` | INV-04: movimientos del rango por `movimiento_id`, con documento, entrada, salida, costo, existencia y usuario |
 | `inv.fn_kardex_imprimir(...)` | INV-04 · `IMPRIMIR`: hasta 5000 movimientos (`truncado`), saldos inicial y final |
@@ -586,7 +606,7 @@ API de la Fase 7:
 - `api/egr/consumos`: `GET` y `GET {id}` (VER), `GET articulos` (CREAR), `GET pacientes` (VER), `GET atenciones/{id}` (CREAR), `POST` (CREAR; "Consumo N.º N registrado."), `POST {id}/anular` (ANULAR, sin caché).
 - El almacén admite dos carpetas: `adjuntos/` y `comprobantes/` (`ClaveAlmacen`). Si guardar el comprobante en la base falla, el archivo recién subido se borra del almacén; si el archivo de un comprobante falta en el almacén → 404.
 
-### `rep` (Fase 8A: V040)
+### `rep` (Fase 8A: V040; Fase 8B: V041)
 
 Especificación §4.9. Solo funciones `STABLE` de lectura que devuelven `jsonb`, sin tablas ni bloqueos. Los ingresos son los documentos **vigentes** sin ISV; los anulados se informan aparte. El ISV de los recibos se informa aparte y **no** suma a los ingresos. Los egresos son los vigentes. **Decisiones del usuario (2026-12-11):**
 - "Todas" = el administrador o un usuario asignado a todas las sucursales activas; incluye el historial de las inactivas.
@@ -631,6 +651,30 @@ API de la Fase 8A (`api/rep`; filtros comunes `sucursalId` y `todas`; sin ellos,
 - `GET recibos` y `recibos/impresion` (anio, mes). REP-05.
 - `GET pacientes?texto` (REP-06 · `VER`), `GET historial/{pacienteId}` (`VER`; desde, hasta; tope de 200, sin bitácora) y `POST historial/{pacienteId}/impresion` (`IMPRIMIR`; queda en la bitácora).
 - Las impresiones devuelven `{encabezado, reporte}`.
+
+#### Fase 8B: REP-07 a REP-10 y DSH-01 (V041)
+
+**Decisiones del usuario (2026-12-11):** REP-07 solo con la existencia actual, sin los artículos en cero (incluye los inactivos con existencia distinta de cero, como INV-01; los que no controlan inventario no salen); REP-09 solo con los consumos de EGR-02; en REP-10, "consumidos" suma el consumo interno y las líneas no cobradas, con un ranking de 10, 20 (por omisión) o 50; DSH-01 con un permiso por bloque (ingresos REP-01 · `VER`, citas PAC-02 · `VER`, existencias INV-05 · `VER`, CAI FAC-01 · `VER` o CFG-02 · `VER`), en Inicio (sin exigir DSH-01) y en su ruta; las citas del día son las de toda la sucursal, y si el usuario está ligado a un médico, la casilla "Solo mis citas" viene marcada por omisión.
+
+| Objeto | Descripción |
+|---|---|
+| `ix_movimiento_fecha`, `ix_consumo_fecha` | Índices por fecha sin sucursal (filtro "Todas") |
+| `rep.fn_existencias_base(suc, categoria, texto)` | Existencias distintas de cero de artículos con control de inventario (una fila por sucursal con "Todas"), con `valor` = round(cantidad × costo promedio, 2) solo si es positiva, y el `item` en JSON |
+| `rep.fn_existencias_valorizadas(p_sucursal_id, p_categoria_articulo_id, p_texto, p_limite)` | **REP-07:** `resumen {articulos, unidades, valor, negativas, unidadesNegativas}`, `categorias[]` (solo las positivas), `existencias` y `negativas` (cada una `{items, totalFilas, limite, truncado}`; las negativas sin valor) |
+| `rep.fn_movimientos_base(...)`, `rep.fn_movimientos_inventario(p_sucursal_id, p_desde, p_hasta, p_tipo, p_articulo_id, p_limite)` | **REP-08:** 51803, 51809 tipo, 51811 artículo. `resumen {movimientos, entradas, salidas, valorEntradas, valorSalidas}`, `tipos[]` (los seis, en orden fijo, aunque estén en cero), `articulo` del filtro y `detalle` cronológico con documento (`inv.fn_movimiento_documento`), entrada o salida, costo guardado, valor, existencia resultante y usuario |
+| `rep.fn_consumos_base(...)`, `rep.fn_consumo_interno(p_sucursal_id, p_desde, p_hasta, p_agrupar, p_limite)` | **REP-09:** 51803, 51805. Líneas de `egr.consumo` vigentes (no las no cobradas de documentos). `resumen {consumos, lineas, unidades, valor}`, `anulados {cantidad, total}`, `grupos` por `ARTICULO` (de mayor a menor valor) o `PACIENTE` (por nombre, "Sin paciente" al final) y `detalle` de líneas con tope |
+| `rep.fn_articulos_mas_movidos(p_sucursal_id, p_desde, p_hasta, p_top)` | **REP-10:** 51803, 51810. `vendidos {resumen {articulos, unidades, ingresos}, items[]}`: líneas cobradas de artículos en documentos vigentes, por cantidad e ingresos (sin ISV). `consumidos {resumen {articulos, unidades, valor}, items[]}`: consumo interno vigente + líneas no cobradas de documentos vigentes, con `cantidadConsumo`, `cantidadNoCobrada` y valor al costo guardado. Cada item con su `posicion`; el resumen cuenta todos |
+| `rep.fn_dashboard(p_sucursal_id, p_usuario_id, p_ingresos, p_citas, p_existencias, p_cai, p_solo_mis_citas, p_limite_citas, p_limite_existencias)` | **DSH-01**, de la sucursal de la sesión. Cada bloque en `NULL` si su parámetro es `false`. `ingresos {dia, mes}` (documentos, ingresos sin ISV y cobrado; vigentes; el mes hasta hoy); `citas {medicoUsuario, soloMias, total, programadas, atendidas, canceladas, items, limite, truncado}` de hoy (con `p_solo_mis_citas` y el usuario ligado a un médico, solo las de ese médico); `existencias {agotados, bajoMinimo, items, limite, truncado}` (como INV-05 · `ALERTA`: desde V042, solo cuenta como agotado lo que tuvo movimientos en la sucursal); `cai {alertaDias, alertaNumeros, activo}` con el CAI de factura activo de la sucursal en crudo (`NULL` si no hay) |
+| `seg.pantalla` | V041 habilita REP-07 a REP-10 y DSH-01 |
+
+API de la Fase 8B:
+- `api/rep` (mismo filtro de sucursal): `GET existencias/opciones` (categorías de artículo), `existencias` y `existencias/impresion` (categoriaArticuloId, texto). REP-07.
+- `GET articulos?texto` (artículos con control de inventario, activos o no, con tope), `movimientos` y `movimientos/impresion` (desde, hasta, tipo, articuloId). REP-08.
+- `GET consumo` y `consumo/impresion` (desde, hasta, agrupar). REP-09.
+- `GET mas-movidos` y `mas-movidos/impresion` (desde, hasta, top; 20 por omisión). REP-10.
+- `GET opciones` acepta también REP-07 a REP-10 · `VER`.
+- En pantalla, las listas llevan un tope de 200; en la impresión, de 5000. Las impresiones de la 8B no quedan en la bitácora.
+- `GET api/dsh?soloMisCitas` (por omisión `true`): entra quien tenga DSH-01 · `VER` o el permiso de algún bloque (`PermisoEnAlguna`); sin ninguno, 403. `DashboardService` decide los bloques con los permisos del rol, y calcula el estado y las alertas del CAI con `EstadoCai`, la misma regla que CFG-02 y FAC-01: `{tieneCai, estado, proximoNumero, fechaLimite, numerosRestantes, diasRestantes, alertas[]}`. Sin CAI activo, `tieneCai = false` con un aviso.
 
 ### `seg`
 
@@ -829,8 +873,25 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51434 | — (422) | El adjunto ya está anulado. | `cli.fn_adjunto_anular` |
 | 51435 | — (422) | El motivo de la anulación es obligatorio. | `cli.fn_adjunto_anular` |
 | 51440 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `cli.fn_expediente_imprimir` |
-| 51441 | — (422) | El motivo es obligatorio (máximo 500 caracteres). | `cli.fn_historial_eliminar` |
-| 51442 | — (422) | El nombre escrito no coincide con el del paciente. | `cli.fn_historial_eliminar` |
+| 51441 | — (422) | El motivo de la eliminación es obligatorio (hasta 500 caracteres). | `cli.fn_historial_eliminar` |
+| 51442 | — (422) | Para confirmar, escriba el nombre completo del paciente tal como aparece en el expediente. | `cli.fn_historial_eliminar` |
+| 51450 | — (422) | La nota aclaratoria es para atenciones de días anteriores; la de hoy se edita directamente. | `cli.fn_nota_crear` |
+| 51451 | `NO_AUTORIZADO` (403) | Solo el médico que hizo la atención o el administrador pueden agregar notas aclaratorias. | `cli.fn_nota_crear` |
+| 51452 | — (422) | Escriba la nota aclaratoria (hasta 2000 caracteres). | `cli.fn_nota_crear` |
+| 51453 | — (422) | La nota aclaratoria no se edita ni se borra; si hace falta, agregue otra nota. | `cli.fn_nota_aclaratoria_proteger` (trigger) |
+| 51455 | `NO_AUTORIZADO` (403) | Solo un médico ligado a su usuario y activo emite constancias e incapacidades. | `cli.fn_constancia_crear` |
+| 51456 | `NO_AUTORIZADO` (403) | La incapacidad la emite solo el médico que hizo la atención. | `cli.fn_constancia_crear` |
+| 51457 | — (422) | El tipo debe ser constancia o incapacidad. | `cli.fn_constancia_crear` |
+| 51458 | — (422) | Escriba el texto de la constancia. / El texto no puede tener más de 2000 caracteres. | `cli.fn_constancia_crear` |
+| 51459 | — (422) | La incapacidad se emite solo para atenciones de los últimos 7 días. | `cli.fn_constancia_crear` |
+| 51460 | — (422) | Los días de reposo deben ser de 1 a 90. | `cli.fn_constancia_crear` |
+| 51461 | — (422) | La fecha de inicio va desde la fecha de la atención hasta 7 días después (dd/mm/aaaa a dd/mm/aaaa). | `cli.fn_constancia_crear` |
+| 51462 | `NO_ENCONTRADO` (404) | La constancia no existe. | `cli.fn_constancia_anular`, `cli.fn_constancia_imprimir` |
+| 51463 | — (422) | La constancia ya está anulada. | `cli.fn_constancia_anular` |
+| 51464 | — (422) | El motivo de la anulación es obligatorio (hasta 500 caracteres). | `cli.fn_constancia_anular` |
+| 51465 | `NO_AUTORIZADO` (403) | Solo quien emitió la constancia o el administrador pueden anularla. | `cli.fn_constancia_anular` |
+| 51466 | — (422) | La constancia está anulada: no se imprime. | `cli.fn_constancia_imprimir` |
+| 51467 | — (422) | La constancia no se edita ni se borra; si tiene un error, anúlela y emita otra. | `cli.fn_constancia_proteger` (trigger) |
 | 51501 | — (422) | Los movimientos y los ajustes de inventario no se modifican ni se borran. | `inv.fn_inmutable_proteger` (triggers de `inv.movimiento`, `inv.ajuste`, `inv.ajuste_linea`) |
 | 51502 | — (422) | Elija el motivo del ajuste. | `inv.fn_ajuste_registrar` |
 | 51503 | — (422) | La observación admite hasta 500 caracteres. | `inv.fn_ajuste_registrar` |
@@ -929,10 +990,13 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51802 | `NO_AUTORIZADO` (403) | No tiene acceso a esa sucursal o está inactiva. | `rep.fn_sucursal_resolver` |
 | 51803 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `rep.fn_rango_validar` |
 | 51804 | — (422) | El tipo de documento debe ser factura o recibo. | `rep.fn_ingresos` |
-| 51805 | — (422) | Elija cómo agrupar el reporte. | `rep.fn_ingresos`, `rep.fn_egresos` |
+| 51805 | — (422) | Elija cómo agrupar el reporte. | `rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_consumo_interno` |
 | 51806 | — (422) | El origen debe ser manual, compra, consumo o documento. | `rep.fn_egresos` |
 | 51807 | — (422) | Indique un rango de meses válido, de hasta 60 meses. | `rep.fn_utilidad` |
 | 51808 | — (422) | Indique un mes válido (mes de 1 a 12 y año de cuatro dígitos). | `rep.fn_periodo_validar` |
+| 51809 | — (422) | El tipo de movimiento no es válido. | `rep.fn_movimientos_inventario` |
+| 51810 | — (422) | El ranking debe ser de 10, 20 o 50 artículos. | `rep.fn_articulos_mas_movidos` |
+| 51811 | `NO_ENCONTRADO` (404) | El artículo no existe. | `rep.fn_movimientos_inventario` |
 
 REP-06 usa también 51301 (`NO_ENCONTRADO`, 404) si el paciente no existe.
 

@@ -251,13 +251,43 @@ public sealed class InventarioBaseTests
         // El inactivo sale porque aún tiene existencia; "agotado" solo tiene existencia en la otra sucursal
         Assert.Equal([(normal, 5, "NORMAL"), (bajo, 4, "BAJO_MINIMO"), (agotado, 0, "AGOTADO"), (inactivo, 1, "BAJO_MINIMO")], filas);
 
+        // Alertas (revisión 8B, V042): "agotado" nunca tuvo movimientos en esta sucursal, así que no sale como agotado
         var alertas = (await db.QueryAsync<int>(
             "SELECT articulo_id FROM inv.fn_existencia_listar(@suc, @marca, NULL, 'ALERTA', 50)", new { suc, marca })).ToList();
-        Assert.Equal([agotado, bajo], alertas);
+        Assert.Equal([bajo], alertas);
 
         Assert.Equal([(agotado, 9, "NORMAL")], (await db.QueryAsync<(int, int, string)>(
             "SELECT articulo_id, existencia, estado FROM inv.fn_existencia_listar(@otra, @marca, NULL, 'NORMAL', 50)",
             new { otra, marca })).ToList());
+    }
+
+    [Fact]
+    public async Task En_las_alertas_un_agotado_cuenta_solo_si_tuvo_movimientos_en_la_sucursal()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var suc = await db.CrearSucursalAsync();
+        var otra = await db.CrearSucursalAsync();
+        var marca = Nombre("ago");
+        var vendido = await ArticuloAsync(db, minima: 5, nombre: marca + " A");      // entró y salió: agotado
+        var nunca = await ArticuloAsync(db, minima: 5, nombre: marca + " B");        // nunca se movió aquí
+        var enOtra = await ArticuloAsync(db, minima: 5, nombre: marca + " C");       // solo se movió en la otra sucursal
+        var bajo = await ArticuloAsync(db, minima: 5, nombre: marca + " D");         // bajo mínimo: sigue igual
+        await AjusteAsync(db, suc, "INVENTARIO_INICIAL", (vendido, 3), (bajo, 2));
+        await AjusteAsync(db, suc, "CONTEO_FISICO", (vendido, -3));
+        await AjusteAsync(db, otra, "INVENTARIO_INICIAL", (enOtra, 4));
+        await AjusteAsync(db, otra, "CONTEO_FISICO", (enOtra, -4));
+
+        var alertas = (await db.QueryAsync<(int Id, string Estado)>(
+            "SELECT articulo_id, estado FROM inv.fn_existencia_listar(@suc, @marca, NULL, 'ALERTA', 50)", new { suc, marca })).ToList();
+        Assert.Equal([(vendido, "AGOTADO"), (bajo, "BAJO_MINIMO")], alertas);
+
+        // En la otra sucursal, el que se movió ahí sí es agotado
+        Assert.Equal([enOtra], (await db.QueryAsync<int>(
+            "SELECT articulo_id FROM inv.fn_existencia_listar(@otra, @marca, NULL, 'ALERTA', 50)", new { otra, marca })).ToList());
+
+        // INV-01 no cambia: el filtro AGOTADO sigue mostrando también los que nunca se movieron
+        Assert.Equal([vendido, nunca, enOtra], (await db.QueryAsync<int>(
+            "SELECT articulo_id FROM inv.fn_existencia_listar(@suc, @marca, NULL, 'AGOTADO', 50)", new { suc, marca })).ToList());
     }
 
     // ---------- Kárdex e impresiones ----------

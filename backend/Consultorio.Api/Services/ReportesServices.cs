@@ -26,6 +26,16 @@ public interface IReportesService
     Task<JsonElement> HistorialAsync(int usuarioId, FiltroSucursal f, int pacienteId, DateOnly? desde, DateOnly? hasta);
     Task<JsonElement> HistorialImprimirAsync(int usuarioId, FiltroSucursal f, int pacienteId, DateOnly? desde, DateOnly? hasta,
         string? ip);
+
+    // Fase 8B
+    Task<IReadOnlyList<OpcionFacDto>> CategoriasArticuloAsync();
+    Task<ListadoConTope<ArticuloRepDto>> BuscarArticulosAsync(string? texto);
+    Task<JsonElement> ExistenciasAsync(int usuarioId, FiltroSucursal f, int? categoriaArticuloId, string? texto, bool impresion);
+    Task<JsonElement> MovimientosAsync(int usuarioId, FiltroSucursal f, DateOnly? desde, DateOnly? hasta, string? tipo,
+        int? articuloId, bool impresion);
+    Task<JsonElement> ConsumoAsync(int usuarioId, FiltroSucursal f, DateOnly? desde, DateOnly? hasta, string? agrupar,
+        bool impresion);
+    Task<JsonElement> ArticulosAsync(int usuarioId, FiltroSucursal f, DateOnly? desde, DateOnly? hasta, int? top, bool impresion);
 }
 
 public sealed class ReportesService(IReportesRepository repositorio) : IReportesService
@@ -93,6 +103,55 @@ public sealed class ReportesService(IReportesRepository repositorio) : IReportes
         var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
         return await ArmarAsync(sucursal,
             await repositorio.HistorialImprimirAsync(sucursal, pacienteId, desde, hasta, usuarioId, ip), impresion: true);
+    }
+
+    // ---------- Fase 8B: REP-07 a REP-10 ----------
+
+    /// <summary>Ranking de REP-10 por omisión.</summary>
+    public const int TopPorDefecto = 20;
+
+    public Task<IReadOnlyList<OpcionFacDto>> CategoriasArticuloAsync() => repositorio.CategoriasArticuloAsync();
+
+    public async Task<ListadoConTope<ArticuloRepDto>> BuscarArticulosAsync(string? texto)
+    {
+        var filas = await repositorio.BuscarArticulosAsync(Catalogo.Vacio(texto), LimiteDetalle);
+        return ListadoConTope<ArticuloRepDto>.Crear(filas, f => f.TotalFilas,
+            f => new ArticuloRepDto(f.ArticuloId, f.Codigo, f.Nombre, f.Presentacion, f.Activo), LimiteDetalle);
+    }
+
+    public async Task<JsonElement> ExistenciasAsync(int usuarioId, FiltroSucursal f, int? categoriaArticuloId, string? texto,
+        bool impresion)
+    {
+        var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
+        var reporte = await repositorio.ExistenciasAsync(sucursal, categoriaArticuloId, Catalogo.Vacio(texto),
+            impresion ? LimiteImpresion : LimiteDetalle);
+        return await ArmarAsync(sucursal, reporte, impresion);
+    }
+
+    public async Task<JsonElement> MovimientosAsync(int usuarioId, FiltroSucursal f, DateOnly? desde, DateOnly? hasta,
+        string? tipo, int? articuloId, bool impresion)
+    {
+        var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
+        var reporte = await repositorio.MovimientosAsync(sucursal, desde, hasta, Codigo(tipo), articuloId,
+            impresion ? LimiteImpresion : LimiteDetalle);
+        return await ArmarAsync(sucursal, reporte, impresion);
+    }
+
+    public async Task<JsonElement> ConsumoAsync(int usuarioId, FiltroSucursal f, DateOnly? desde, DateOnly? hasta,
+        string? agrupar, bool impresion)
+    {
+        var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
+        var reporte = await repositorio.ConsumoAsync(sucursal, desde, hasta, Codigo(agrupar),
+            impresion ? LimiteImpresion : LimiteDetalle);
+        return await ArmarAsync(sucursal, reporte, impresion);
+    }
+
+    public async Task<JsonElement> ArticulosAsync(int usuarioId, FiltroSucursal f, DateOnly? desde, DateOnly? hasta, int? top,
+        bool impresion)
+    {
+        var sucursal = await repositorio.ResolverSucursalAsync(usuarioId, f.SucursalId, f.Todas);
+        var reporte = await repositorio.ArticulosAsync(sucursal, desde, hasta, top ?? TopPorDefecto);
+        return await ArmarAsync(sucursal, reporte, impresion);
     }
 
     /// <summary>En pantalla, el reporte; en la impresión, <c>{ encabezado, reporte }</c> con el encabezado de la sucursal del filtro.</summary>

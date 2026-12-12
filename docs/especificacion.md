@@ -404,11 +404,26 @@ paciente, y queda dentro del horario de la agenda.
 Reglas: - La atención se edita solo el mismo día. Si el usuario está
 ligado a un médico, ese médico queda fijo. - **Notas aclaratorias:** -
 solo para atenciones de días anteriores, con CLI-02 · `EDITAR`; - las
-crean los médicos ligados y el administrador; - no se editan ni se
-anulan. - **Constancias e incapacidades:** - las emite solo un médico
+crean el médico de la atención y el administrador (decisión de la Fase
+9A); - no se editan ni se anulan. - **Constancias e incapacidades:** - las emite solo un médico
 ligado y activo, a su nombre; - la incapacidad solo para atenciones de
 los últimos 7 días, con 1 a 90 días de reposo; - se anulan con motivo,
-por el emisor o el administrador; - una anulada no se imprime. - Las
+por el emisor o el administrador; - una anulada no se imprime. -
+Decisiones de la Fase 9A: - la incapacidad la emite solo el médico que
+hizo la atención; la constancia común, cualquier médico ligado y
+activo, a su nombre, sin límite de fecha; - permisos CLI-02 · `CREAR`
+(emitir), `ANULAR` e `IMPRIMIR`; - la constancia lleva texto libre
+obligatorio; al crearla se elige una plantilla del frontend ("Asistencia
+a consulta" con paciente, identidad, fecha y hora de la atención,
+"Buena salud", "Para centro educativo" o "En blanco"), editable antes de
+guardar; la base guarda solo el texto final; - la incapacidad lleva días
+de reposo, fecha de inicio y texto opcional; el diagnóstico no se copia
+solo: el botón "Copiar diagnóstico" lo pega en el texto si el médico lo
+pulsa; - la fecha de inicio es por omisión la de la atención, no antes
+de ella ni más de 7 días después; fin = inicio + días − 1; - una sola
+serie de números para constancias e incapacidades; - IMP-03 incluye las
+notas bajo cada atención y las constancias, una línea cada una, las
+anuladas con su motivo. - Las
 impresiones clínicas quedan en la bitácora y no muestran montos. - En
 IMP-02 e IMP-03, una receta anulada es una sola línea ("Receta n.º X
 anulada: motivo"); en IMP-02 los adjuntos anulados no se listan. - Los
@@ -692,6 +707,20 @@ aviso "Mostrando N de M".
   PAC-02 · VER, existencias con INV-05 · VER y CAI con FAC-01 · VER o
   CFG-02 · VER. Los bloques van en Inicio y en su ruta.
 
+**Decisiones del usuario (Fase 8B, 2026-12-11):**
+- En **Inicio**, cada bloque depende solo de su permiso; DSH-01 · VER es
+  para la ruta `/dsh/DSH-01` y su entrada del menú.
+- **REP-10:** ranking de 10, 20 (por omisión) o 50 artículos.
+- **REP-07** incluye los artículos inactivos con existencia distinta de
+  cero (como INV-01); los que no controlan inventario no salen.
+- **DSH-01, citas del día:** las de toda la sucursal. Si el usuario está
+  ligado a un médico, el bloque trae la casilla "Solo mis citas", marcada
+  por omisión; al desmarcarla ve todas las de la sucursal.
+- **Agotados (revisión de la 8B, 2026-12-12):** en INV-05 y en el bloque
+  de existencias de DSH-01, un artículo cuenta como agotado solo si
+  alguna vez tuvo movimientos en esa sucursal. Los que nunca tuvieron
+  existencia ahí no aparecen como agotados. "Bajo mínimo" sigue igual.
+
 Los reportes de ingresos excluyen los documentos anulados. El ISV
 cobrado en recibos internos se informa aparte y no se suma a los
 ingresos. Cada reporte se imprime con el encabezado del consultorio y
@@ -711,7 +740,7 @@ filtros); solo existe la pantalla CFG-06 para quien tenga su permiso.
 | Usuarios, roles, permisos | Compartidos. El usuario se asigna a una o varias sucursales; el administrador (rol de sistema) las tiene todas de forma implícita |
 | Bitácora | Compartida; cada entrada guarda la sucursal en que se hizo |
 | Datos del consultorio (nombre, RTN, logos, colores, leyendas) y parámetros (CFG-04, también horario y días de la agenda) | Compartidos |
-| Impresiones | Encabezado con la dirección y el teléfono **de la sucursal**; la factura SAR queda pendiente con el contador (sección 9) |
+| Impresiones | Encabezado con la dirección y el teléfono **de la sucursal**; la factura SAR queda pendiente con el contador (sección 9). Impresiones clínicas (decisión de la revisión de la 9A): la sucursal donde se **emitió** el documento: IMP-04, la de la constancia; IMP-01 e IMP-02, la de la atención; IMP-03, la de quien imprime (abarca varias atenciones). Facturas y reportes, la de la sesión |
 | CAI y correlativo SAR | **Por sucursal:** el establecimiento del CAI es el de la sucursal; un CAI activo por sucursal y tipo |
 | Recibo interno | Una sola serie para todas |
 | Catálogos (médicos, servicios, artículos, impuestos, formas de pago, categorías, proveedores) | Compartidos, con los mismos precios |
