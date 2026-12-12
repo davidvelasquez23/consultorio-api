@@ -1963,6 +1963,8 @@ Reemplaza la decisión F4A-5 ("los pacientes no se desactivan").
 
 1. **Menú con primario negro puro:** no hay un tono más oscuro; el grupo se distingue por la guía lateral y la sangría. Aceptado por el usuario.
 2. **"Facturar" e "Insumos usados"** de una atención anterior: **resuelto en la revisión del usuario (2026-12-12)**. Para un paciente inactivo salen deshabilitados con el mismo aviso que "Nueva atención" (`deshabilitadoSiInactivo`, con su prueba; frontend: lint, 220 pruebas y build en verde).
-3. **Las pantallas no se probaron en el navegador** (filtros, desactivar y reactivar, avisos): solo el menú, fuera de la aplicación.
+3. **Recetas (revisión del usuario, 2026-12-12):** "Nueva receta" también sale deshabilitada con el mismo aviso (en la lista y en el detalle de la atención), y **V051** (`05e542f6…`, commit `b6a4ecb`) hace que la base rechace crear recetas para un paciente inactivo (51324). Ver, reimprimir y anular recetas existentes sigue permitido. Aplicada y verificada con el MCP. Pruebas nuevas: una de base y una de concurrencia. **Backend: 567 en total, 566 en verde y 1 omitida** (R2 real), con concurrencia activada; frontend: lint, 220 pruebas y build en verde.
+4. **Constancias, incapacidades, notas aclaratorias y antecedentes** de un paciente inactivo siguen permitidos: no se pidió cambiarlos.
+5. **Las pantallas no se probaron en el navegador** (filtros, desactivar y reactivar, avisos): solo el menú, fuera de la aplicación.
 
 **Siguiente:** Fase 10 (puesta en producción), cuando el usuario dé el OK.
