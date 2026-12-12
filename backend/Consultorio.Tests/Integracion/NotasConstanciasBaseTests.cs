@@ -62,6 +62,43 @@ public sealed class NotasConstanciasBaseTests
     private static object Incapacidad(int atencion, int usuario, int? dias = 3, DateTime? inicio = null, string? texto = null) =>
         Constancia(atencion, usuario, "INCAPACIDAD", texto, dias, inicio);
 
+    // ---------- Paciente inactivo (Fase 9D, V052) ----------
+
+    [Fact]
+    public async Task Un_paciente_inactivo_recibe_notas_y_constancias_pero_no_incapacidades_ni_antecedentes_nuevos()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var paciente = await PacienteAsync(db);
+        var medico = await MedicoAsync(db);
+        var usuario = await UsuarioAsync(db, medico);
+        var hoy = await AtencionAsync(db, paciente, medico);
+        var ayer = await AtencionAsync(db, paciente, medico, 1);
+        const string CrearAntecedente = "SELECT cli.fn_antecedente_crear(@paciente, 'ALERGIA', 'Penicilina', NULL, @usuario, NULL)";
+        var antecedente = await db.ScalarAsync<int>(CrearAntecedente, new { paciente, usuario });
+        var incapacidad = await db.ScalarAsync<int>(CrearConstancia, Incapacidad(hoy, usuario));
+
+        await EstadoPaciente.CambiarAsync(db, paciente, false);
+        Assert.Equal("51324", await CodigoErrorAsync(db, CrearAntecedente, new { paciente, usuario }));
+        Assert.Equal("51324", await CodigoErrorAsync(db, CrearConstancia, Incapacidad(hoy, usuario)));
+
+        // Se permiten la nota aclaratoria y la constancia común
+        await db.ExecuteAsync(CrearNota, new { atencion = ayer, texto = "Aclaración", usuario });
+        await db.ExecuteAsync(CrearConstancia, Constancia(hoy, usuario));
+
+        // El antecedente existente se edita y se marca como no vigente; la incapacidad existente se anula
+        const string EditarAntecedente =
+            "SELECT cli.fn_antecedente_editar(@antecedente, 'ALERGIA', 'Penicilina y derivados', NULL, @vigente, @usuario, NULL)";
+        await db.ExecuteAsync(EditarAntecedente, new { antecedente, vigente = true, usuario });
+        await db.ExecuteAsync(EditarAntecedente, new { antecedente, vigente = false, usuario });
+        Assert.False(await db.ScalarAsync<bool>("SELECT vigente FROM cli.antecedente WHERE antecedente_id = @antecedente", new { antecedente }));
+        await db.ExecuteAsync("SELECT cli.fn_constancia_anular(@incapacidad, 'Error', @usuario, NULL)", new { incapacidad, usuario });
+
+        // Reactivado, vuelve a recibir las dos
+        await EstadoPaciente.CambiarAsync(db, paciente, true, "Volvió");
+        await db.ExecuteAsync(CrearAntecedente, new { paciente, usuario });
+        await db.ExecuteAsync(CrearConstancia, Incapacidad(hoy, usuario));
+    }
+
     // ---------- Notas aclaratorias ----------
 
     [Fact]
