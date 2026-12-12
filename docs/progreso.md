@@ -17,7 +17,7 @@
 | 6 | Facturación (FAC-01 a FAC-04) y hoja matricial: 6A y 6B | **Terminada:** 6A (2026-12-07) y 6B (2026-12-08), en revisión |
 | 7 | Egresos (EGR-01, EGR-02) y revisión de listados con tope | **Terminada (2026-12-08)**, en revisión |
 | 8 | Reportes (REP-01 a REP-10) y dashboard (DSH-01): 8A y 8B | **Terminada:** 8A (2026-12-11) y 8B (2026-12-12), revisadas |
-| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05): 9A, 9B y 9C | **Terminada (2026-12-12):** 9A y 9B revisadas; **9C (cierre de mes) terminada**, en revisión |
+| 9 | Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04), caja (FAC-05) y ajustes de pantallas: 9A, 9B, 9C y 9D | **Terminada (2026-12-12):** 9A y 9B revisadas; 9C (cierre de mes) y **9D (ajustes de pantallas) terminadas**, en revisión |
 | 10 | Puesta en producción en Render | Pendiente |
 
 ---
@@ -526,7 +526,7 @@ Alcance: PAC-01 (pacientes) y PAC-02 (agenda). El expediente y las impresiones (
 | F4A-2 | **Posible duplicado:** al crear o editar, si ya existe un paciente con los mismos nombres, apellidos y fecha de nacimiento (sin importar mayúsculas ni tildes), se muestra un **aviso** con el paciente existente y se permite continuar. No bloquea: la base responde 409 de confirmación y el usuario decide |
 | F4A-3 | **Datos generales.** Obligatorios: nombres, apellidos, fecha de nacimiento (la edad se calcula) y sexo (F o M). Opcionales: teléfono, correo, dirección, contacto de emergencia (nombre y teléfono) y tipo de sangre (A+, A-, B+, B-, AB+, AB-, O+, O-) |
 | F4A-4 | **RTN del paciente:** opcional, de 14 dígitos, **no único** (un niño puede facturar con el RTN de uno de sus padres) |
-| F4A-5 | **Los pacientes no se desactivan** |
+| F4A-5 | ~~Los pacientes no se desactivan~~ **Reemplazada en la Fase 9D:** se desactivan y reactivan con motivo |
 | F4A-6 | **No se crean ni se reprograman citas en el pasado**, según la hora de Honduras |
 | F4A-7 | **Duración de la cita:** por defecto `CITA_DURACION_MINUTOS`, editable en cada cita (de 5 a 240 minutos) |
 | F4A-8 | **Atendida:** en la 4A se marca a mano (PAC-02 · `EDITAR`). Una cita atendida o cancelada ya no cambia |
@@ -1913,5 +1913,56 @@ El usuario aprobó los puntos 1 (nota sin exigir médico activo) y 2 (redacción
 2. **V049** no estaba en el plan. Sin ella, EGR-01 mostraba como abierto un gasto de un mes anterior al primer cierre, aunque la base lo rechaza.
 3. **Ayuda visual** en INV-02 y EGR-01: la fecha en un mes cerrado se marca como error del formulario y no se envía.
 4. **Sin probar en el navegador.**
+
+**Siguiente:** Fase 10 (puesta en producción), cuando el usuario dé el OK.
+
+---
+
+## Fase 9D · Ajustes de pantallas (2026-12-12)
+
+Pedida por el usuario antes de la Fase 10: filtro de estado, desactivar pacientes (cambio a la especificación, §4.4) y menú lateral.
+
+### Decisiones del usuario
+
+1. "Nueva atención" queda deshabilitada con aviso para un paciente inactivo, y la base la rechaza.
+2. Los datos de un paciente inactivo se pueden corregir.
+3. Motivo obligatorio al desactivar y al reactivar.
+4. Solo impiden desactivar las citas PROGRAMADA con fecha y hora posteriores a ahora (hora de Honduras).
+
+Reemplaza la decisión F4A-5 ("los pacientes no se desactivan").
+
+### Base de datos
+
+- **V050** (`04d1c681…`, commit `1ab6c58`): estado del paciente, búsqueda con estado, cambio de estado y los 4 triggers que rechazan citas, atenciones, documentos y consumos de un paciente inactivo. Aplicada con `aplicar_migracion` y verificada con el MCP. Detalle en `database.md`.
+- Códigos nuevos: 51322 a 51325.
+
+### Backend (`bf50cec`)
+
+- `PUT /api/pac/pacientes/{id}/estado` (`{activo, motivo}`): PAC-01 · `EDITAR`.
+- `GET /api/pac/pacientes?activo=` y `GET /api/seg/roles?activo=`. Los demás listados ya filtraban.
+- Búsquedas para registrar (citas, facturas y consumos): solo activos. Búsquedas para consultar (expediente, reportes y el filtro de EGR-02 con `?todos=true`): también inactivos, con su estado.
+
+### Frontend (`4a238a3`)
+
+- `FiltroEstado` en MNT-01 a MNT-08, SEG-02, SEG-03, CFG-06 y PAC-01, con Activos por omisión. MNT-05 (impuestos) no lo lleva: sus registros no tienen estado.
+- PAC-01: columna Estado y "Desactivar" / "Reactivar" con motivo.
+- Expediente: aviso de paciente inactivo y "Nueva atención" deshabilitada. Etiqueta "Inactivo" en las búsquedas del expediente, de REP-06 y del filtro de EGR-02.
+- Menú lateral: encabezado del grupo abierto en negrita; sus opciones con sangría sobre `--color-menu-grupo` (color-mix del primario con negro); la opción activa, más clara y con la barra del color secundario. Contraído, solo el grupo de la pantalla actual lleva el fondo.
+- **Texto del grupo abierto:** con un primario de tono medio, el texto del menú bajaba hasta 3.2:1 sobre el fondo oscurecido. `tema/colores.js` calcula aparte el texto del grupo y el de la opción activa: al menos 4.5:1 con cualquier primario. Por eso, con algunos colores (por ejemplo `#2A9D8F`), el menú tiene texto negro y el grupo abierto, blanco.
+
+### Pruebas
+
+- **`PacientesEstadoBaseTests`** (3, se revierten): motivo y bitácora; citas a futuro; un inactivo no recibe citas, atenciones, documentos ni consumos, pero se consulta y se edita.
+- **`PacientesEstadoHttpTests`** (3): el cambio de estado con su permiso, las búsquedas con y sin inactivos, y el filtro de SEG-03.
+- **`PacientesEstadoConcurrenciaTests`** (2): una cita en curso contra la desactivación, en los dos sentidos.
+- **Backend: 565 en total, 564 en verde y 1 omitida** (R2 real), con concurrencia activada. Base limpia, verificada con el MCP.
+- Frontend: lint, 219 pruebas unitarias (vitest) y build en verde. Las del menú recorren todo el cubo de colores (5832) y comprueban que las partes del cálculo coincidan con `tema.css`.
+- El menú se dibujó en Chrome con 7 colores primarios, expandido y contraído, con el componente y los estilos reales.
+
+### Para la revisión
+
+1. **Menú con primario negro puro:** no hay un tono más oscuro; el grupo se distingue por la guía lateral y la sangría.
+2. **"Facturar" e "Insumos usados"** de una atención anterior siguen visibles para un paciente inactivo; la base los rechaza con el mensaje de 51324. No se pidió deshabilitarlos.
+3. **Las pantallas no se probaron en el navegador** (filtros, desactivar y reactivar, avisos): solo el menú, fuera de la aplicación.
 
 **Siguiente:** Fase 10 (puesta en producción), cuando el usuario dé el OK.
