@@ -20,8 +20,22 @@ public static class ConexionPrueba
         // Las pruebas corren en paralelo sobre la misma base y algunas esperan legítimamente a las transacciones de
         // otras (TRUNCATE de la bitácora, editar el impuesto Exento, desactivar las demás sucursales). Con el tope
         // por omisión (30 s) esas esperas rompían la conexión; los deadlocks reales los sigue detectando PostgreSQL.
-        return new NpgsqlConnectionStringBuilder(CadenaConexion.Normalizar(cadena)) { CommandTimeout = 120 }.ConnectionString;
+        // Pool acotado para no tumbar la base (Fase 8A: con el pool por omisión, 100, y todas las pruebas en paralelo,
+        // la base entró en recuperación). Con 4 pruebas en paralelo (ParalelismoPruebas) y hasta 4 conexiones por prueba
+        // de concurrencia (dos lados, el monitor y la limpieza), el pico es 16: 20 deja margen sin que una prueba se
+        // quede esperando un lugar en el pool mientras otra tiene el bloqueo que necesita. Timeout: espera de un lugar.
+        return new NpgsqlConnectionStringBuilder(CadenaConexion.Normalizar(cadena))
+        {
+            CommandTimeout = 120,
+            MaxPoolSize = MaxPool,
+            Timeout = 60,
+            ConnectionIdleLifetime = 30,
+            ApplicationName = "Consultorio.Tests",
+        }.ConnectionString;
     });
+
+    /// <summary>Tope del pool de la conexión de pruebas (también el de la API dentro de las pruebas).</summary>
+    public const int MaxPool = 20;
 
     public static string? Cadena => _cadena.Value;
 
