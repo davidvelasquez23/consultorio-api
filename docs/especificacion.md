@@ -353,7 +353,11 @@ inactivo no aparece en las búsquedas para crear citas, facturas ni
 consumos, "Nueva atención", "Nueva receta", "Facturar" e "Insumos
 usados" quedan deshabilitados con un aviso en sus atenciones (CLI-02) y
 la base rechaza cualquier cita, atención, receta, documento o consumo
-nuevo suyo; - sus recetas existentes se ven, se reimprimen y se anulan; - su
+nuevo suyo; - tampoco recibe **incapacidades** ni **antecedentes**
+nuevos, con el mismo aviso y el mismo rechazo; las notas aclaratorias y
+las constancias comunes se siguen permitiendo; - sus recetas existentes
+se ven, se reimprimen y se anulan, y sus antecedentes existentes se
+editan o se marcan como no vigentes; - su
 expediente y su historial se siguen consultando e imprimiendo, con la
 etiqueta "Inactivo" en las búsquedas de consulta; - sus datos se pueden
 corregir.

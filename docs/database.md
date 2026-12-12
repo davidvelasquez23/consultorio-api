@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9D (migraciones V001 a V051).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9D (migraciones V001 a V052).
 
 ## 1. Esquemas
 
@@ -175,7 +175,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 - **Cierre de mes (Fase 9C):** cerrar y reabrir toman primero `pg_advisory_xact_lock(hashtext('cfg.cierre_mes_accion'), 0)` (solo ellos: se ordenan entre sí y cada uno ve el estado que dejó el anterior) y después el candado **exclusivo** del mes (nivel 1). El cierre espera a las operaciones en curso del mes; las que esperaban al cierre ven el mes cerrado (51123). Los meses anteriores al primer cierre se tratan como cerrados al validar. **Límite conocido:** el primer cierre solo toma el candado de su propio mes, así que una operación en curso con fecha anterior a ese mes podría confirmarse mientras se cierra.
 - Los correlativos se asignan con `UPDATE … RETURNING` sobre la fila bloqueada, no con secuencias (las secuencias dejan huecos). Las recetas y constancias sí usan secuencias porque pueden tener huecos (especificación §7).
 - Las pruebas de concurrencia de cada fase verifican este orden.
-- **Estado del paciente (Fase 9D, `pac.fn_paciente_cambiar_estado`):** toma solo el paciente `FOR UPDATE`. Las citas, atenciones, recetas (V051, solo por su trigger), documentos y consumos lo toman `FOR KEY SHARE` (trigger y llave foránea), así que nadie sube de nivel su bloqueo: la operación espera al cambio de estado en curso y ve el nuevo (51324), y el cambio de estado espera a la operación en curso y ve sus citas (51323).
+- **Estado del paciente (Fase 9D, `pac.fn_paciente_cambiar_estado`):** toma solo el paciente `FOR UPDATE`. Las citas, atenciones, recetas (V051, solo por su trigger), incapacidades, antecedentes, documentos y consumos lo toman `FOR KEY SHARE` (trigger y llave foránea), así que nadie sube de nivel su bloqueo: la operación espera al cambio de estado en curso y ve el nuevo (51324), y el cambio de estado espera a la operación en curso y ve sus citas (51323).
 - **Emisión (Fase 6A, `fac.fn_documento_emitir`):** 1 mes de hoy → 2 sucursal → atención, paciente, médico y formas de pago `FOR SHARE` → 4 tipo de documento → 5 CAI `FOR UPDATE` (solo la factura) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert). **Fase 9B:** después de la sucursal, 3 la caja abierta del usuario `FOR SHARE` (cerrar la caja espera a las emisiones en curso y una emisión que esperaba al cierre ve la caja cerrada).
 - **Anulación (Fase 6B, `fac.fn_documento_anular`):** 1 mes del documento y mes de hoy → 2 sucursal → **(Fase 9B)** candado del usuario y 3 la caja del documento y la caja abierta de quien anula en esta sucursal, `FOR UPDATE` por id → 6 documento `FOR UPDATE` (el estado se vuelve a leer con el bloqueo) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso `FOR UPDATE`. No toma tipo de documento ni CAI: `facturas_emitidas` no baja. La salida `DEVOLUCION` (7) se inserta al final, con la caja ya bloqueada.
 - **Caja (Fase 9B):** abrir: 1 mes de hoy → 2 sucursal → candado del usuario. Salida: 1 mes de hoy → 2 sucursal → 3 caja propia `FOR UPDATE` → categoría y proveedor `FOR SHARE` → 8 candado del par (si trae proveedor y número) → 10 egreso (insert). Anular salida: 1 mes de la salida → 2 sucursal → 3 caja → 7 salida `FOR UPDATE` → 10 egreso `FOR UPDATE`. Cerrar: 2 sucursal → 3 caja `FOR UPDATE` (el estado se vuelve a leer con el bloqueo). Desactivar una sucursal (CFG-06) la toma `FOR UPDATE` y luego busca cajas abiertas (51140): una apertura en curso termina antes o falla con 51139.
@@ -251,6 +251,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 49 | `V049__egr_mes_cerrado_antes_del_primer_cierre.sql` | 9C | `8edae6ea…` |
 | 50 | `V050__pac_paciente_estado.sql` | 9D | `04d1c681…` |
 | 51 | `V051__cli_receta_paciente_inactivo.sql` | 9D | `05e542f6…` |
+| 52 | `V052__cli_incapacidad_antecedente_paciente_inactivo.sql` | 9D | `90d80d67…` |
 
 ### `public`
 
@@ -415,7 +416,7 @@ No aplica el bloqueo por mes cerrado (D7). Bitácora `PAC-01` (`CREAR`, `EDITAR`
 | `pac.fn_cita_atender(p_id, ...)` | 51321 si la cita es de un día futuro |
 | `seg.pantalla` | V020 habilita PAC-01 y PAC-02 |
 
-#### Fase 9D: estado del paciente (V050 y V051)
+#### Fase 9D: estado del paciente (V050 a V052)
 
 Reemplaza la decisión F4A-5 ("los pacientes no se desactivan"). Bitácora `PAC-01` `DESACTIVAR` / `ACTIVAR` con `{activo, motivo}`.
 
@@ -427,6 +428,7 @@ Reemplaza la decisión F4A-5 ("los pacientes no se desactivan"). Bitácora `PAC-
 | `pac.fn_paciente_verificar_activo()` y sus triggers `BEFORE INSERT` | `tg_cita_paciente_activo` (`pac.cita`), `tg_atencion_paciente_activo` (`cli.atencion`), `tg_documento_paciente_activo` (`fac.documento`) y `tg_consumo_paciente_activo` (`egr.consumo`): llaman a `pac.fn_paciente_exigir_activo`. Lo ya registrado se sigue editando, anulando e imprimiendo |
 | `pac.fn_paciente_exigir_activo(p_paciente_id)` (V051) | Paciente `FOR KEY SHARE` y 51324 si está inactivo |
 | `cli.fn_receta_verificar_paciente_activo()` y `tg_receta_paciente_activo` (V051) | `BEFORE INSERT` en `cli.receta`: la receta no guarda el paciente, lo toma de su atención. Ver, imprimir y anular recetas existentes no cambia |
+| `tg_antecedente_paciente_activo` (`cli.antecedente`) y `tg_incapacidad_paciente_activo` (`cli.constancia`, solo `WHEN tipo = 'INCAPACIDAD'`) (V052) | `BEFORE INSERT` con `pac.fn_paciente_verificar_activo`. Las notas aclaratorias y las constancias comunes se permiten; editar o marcar como no vigente un antecedente y anular una incapacidad no cambia |
 
 ### `cli` (Fase 4B)
 
@@ -933,7 +935,7 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51321 | — (422) | Una cita de un día futuro no se puede marcar como atendida. | `pac.fn_cita_atender` |
 | 51322 | — (422) | El motivo es obligatorio (hasta 500 caracteres). | `pac.fn_paciente_cambiar_estado` |
 | 51323 | — (422) | El paciente tiene N citas programadas a futuro: cancélelas o atiéndalas antes de desactivarlo. | `pac.fn_paciente_cambiar_estado` |
-| 51324 | — (422) | El paciente está inactivo: reactívelo en Pacientes para registrarle citas, atenciones, recetas, documentos o consumos. | `pac.fn_paciente_exigir_activo` (triggers) |
+| 51324 | — (422) | El paciente está inactivo: reactívelo en Pacientes para registrarle citas, atenciones, recetas, incapacidades, antecedentes, documentos o consumos. | `pac.fn_paciente_exigir_activo` (triggers) |
 | 51325 | — (422) | El paciente ya está activo/inactivo. | `pac.fn_paciente_cambiar_estado` |
 | 51401 | `NO_ENCONTRADO` (404) | El antecedente no existe. | `cli.fn_antecedente_editar` |
 | 51402 | — (422) | El tipo de antecedente debe ser alergia, enfermedad crónica, cirugía o medicamento. | `cli.fn_antecedente_validar` |
