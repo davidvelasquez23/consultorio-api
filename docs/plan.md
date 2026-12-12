@@ -457,7 +457,7 @@ Lo que sigue describe la Fase 7 completa.
 
 ## Fase 9 · Cierre de mes (CFG-05), notas aclaratorias, constancias (IMP-04) y caja (FAC-05)
 
-División acordada con el usuario (2026-12-12): **9A** clínica (notas aclaratorias, constancias e incapacidades, IMP-04), **9B** caja (FAC-05) y **9C** cierre de mes (CFG-05). **9A terminada (2026-12-12, V043)**; ver `progreso.md`.
+División acordada con el usuario (2026-12-12): **9A** clínica (notas aclaratorias, constancias e incapacidades, IMP-04), **9B** caja (FAC-05) y **9C** cierre de mes (CFG-05). **9A terminada (2026-12-12, V043 y V044)**; **9B terminada (2026-12-12, V045 y V046)**; ver `progreso.md`.
 
 ### Base de datos
 - `cfg.cierre_mes` (estado, versión), `cfg.cierre_mes_historial` (inmutable; `CIERRE` con foto de REP-03 en `jsonb`, `REAPERTURA` con motivo); `cfg.fn_mes_cerrar`, `cfg.fn_mes_reabrir` (bloqueo exclusivo del período; foto con `rep.fn_utilidad_mes_json`, de la Fase 8A).
