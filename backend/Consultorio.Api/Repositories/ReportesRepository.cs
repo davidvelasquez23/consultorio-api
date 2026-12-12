@@ -33,13 +33,19 @@ public interface IReportesRepository
     /// <summary>DSH-01 de la sucursal de la sesión; cada bloque sin permiso llega en null.</summary>
     Task<string> DashboardAsync(int usuarioId, BloquesDashboard bloques, bool soloMisCitas, int limiteCitas,
         int limiteExistencias);
+    /// <summary>Día, semana y mes contra el mismo tramo del período anterior; cada indicador sin permiso llega en null.</summary>
+    Task<string> IndicadoresAsync(int? sucursalId, IndicadoresDashboard indicadores);
+    /// <summary>periodo: DIA, SEMANA o MES (51812).</summary>
+    Task<string> GraficaPacientesAsync(int? sucursalId, string? periodo);
+    /// <summary>Con <paramref name="gastos"/>, también los gastos y la utilidad (REP-03).</summary>
+    Task<string> GraficaIngresosAsync(int? sucursalId, string? periodo, bool gastos);
 }
 
 /// <summary>Bloques de DSH-01 que el rol puede ver.</summary>
-public sealed record BloquesDashboard(bool Ingresos, bool Citas, bool Existencias, bool Cai)
-{
-    public bool Alguno => Ingresos || Citas || Existencias || Cai;
-}
+public sealed record BloquesDashboard(bool Citas, bool Existencias, bool Cai);
+
+/// <summary>Indicadores del dashboard que el rol puede ver. Utilidad incluye los gastos.</summary>
+public sealed record IndicadoresDashboard(bool Pacientes, bool Ingresos, bool Utilidad);
 
 public sealed class ReportesRepository(IDb db, ISucursalSesion sesion) : IReportesRepository
 {
@@ -139,14 +145,30 @@ public sealed class ReportesRepository(IDb db, ISucursalSesion sesion) : IReport
         int limiteExistencias) =>
         (await db.QueryFirstOrDefaultAsync<string>(
             """
-            SELECT rep.fn_dashboard(@sucursalId, @usuarioId, @ingresos, @citas, @existencias, @cai, @soloMisCitas,
+            SELECT rep.fn_dashboard(@sucursalId, @usuarioId, false, @citas, @existencias, @cai, @soloMisCitas,
                                     @limiteCitas, @limiteExistencias)::text
             """,
             new
             {
-                sucursalId = sesion.Requerida(), usuarioId, ingresos = bloques.Ingresos, citas = bloques.Citas,
+                sucursalId = sesion.Requerida(), usuarioId, citas = bloques.Citas,
                 existencias = bloques.Existencias, cai = bloques.Cai, soloMisCitas, limiteCitas, limiteExistencias
             }))!;
+
+    public async Task<string> IndicadoresAsync(int? sucursalId, IndicadoresDashboard indicadores) =>
+        (await db.QueryFirstOrDefaultAsync<string>(
+            "SELECT rep.fn_dashboard_indicadores(@sucursalId, @pacientes, @ingresos, @utilidad)::text",
+            new
+            {
+                sucursalId, pacientes = indicadores.Pacientes, ingresos = indicadores.Ingresos, utilidad = indicadores.Utilidad
+            }))!;
+
+    public async Task<string> GraficaPacientesAsync(int? sucursalId, string? periodo) =>
+        (await db.QueryFirstOrDefaultAsync<string>("SELECT rep.fn_dashboard_pacientes(@sucursalId, @periodo)::text",
+            new { sucursalId, periodo }))!;
+
+    public async Task<string> GraficaIngresosAsync(int? sucursalId, string? periodo, bool gastos) =>
+        (await db.QueryFirstOrDefaultAsync<string>("SELECT rep.fn_dashboard_ingresos(@sucursalId, @periodo, @gastos)::text",
+            new { sucursalId, periodo, gastos }))!;
 }
 
 public sealed class ArticuloRepFila

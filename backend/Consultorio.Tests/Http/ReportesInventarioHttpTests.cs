@@ -118,14 +118,13 @@ public sealed class ReportesInventarioHttpTests
 
         var casos = new (string Nombre, (string, string)[] Permisos, string[] Bloques)[]
         {
-            ("ingresos", [("REP-01", "VER")], ["ingresos"]),
             ("citas", [("PAC-02", "VER")], ["citas"]),
             ("existencias", [("INV-05", "VER")], ["existencias"]),
             ("cai por FAC-01", [("FAC-01", "VER")], ["cai"]),
             ("cai por CFG-02", [("CFG-02", "VER")], ["cai"]),
             ("solo DSH-01", [("DSH-01", "VER")], []),
             ("todos", [("REP-01", "VER"), ("PAC-02", "VER"), ("INV-05", "VER"), ("CFG-02", "VER")],
-                ["ingresos", "citas", "existencias", "cai"])
+                ["citas", "existencias", "cai"])
         };
 
         foreach (var (nombre, permisos, bloques) in casos)
@@ -139,6 +138,42 @@ public sealed class ReportesInventarioHttpTests
         // Sin DSH-01 ni el permiso de ningún bloque: 403
         var (sinNada, tokenSinNada, _, _) = await EntrarAsync(db, api, ("EGR-01", "VER"));
         Assert.Equal(HttpStatusCode.Forbidden, (await sinNada.GetConTokenAsync("/api/dsh", tokenSinNada)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Los_indicadores_y_cada_grafica_exigen_su_permiso_y_la_sucursal_se_valida()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        await using var api = new ApiFactory(db);
+        string[] graficas = ["pacientes", "ingresos", "utilidad"];
+        var casos = new (string Pantalla, string[] Indicadores, string Grafica)[]
+        {
+            ("PAC-01", ["pacientes"], "pacientes"),
+            ("CLI-05", ["pacientes"], "pacientes"),
+            ("REP-01", ["ingresos"], "ingresos"),
+            ("REP-03", ["gastos", "utilidad"], "utilidad")
+        };
+        foreach (var (pantalla, indicadores, grafica) in casos)
+        {
+            var (cliente, token, _, _) = await EntrarAsync(db, api, (pantalla, "VER"));
+            var dia = (await DataAsync(await cliente.GetConTokenAsync("/api/dsh/indicadores", token)))
+                .GetProperty("periodos").GetProperty("dia");
+            foreach (var i in new[] { "pacientes", "ingresos", "gastos", "utilidad" })
+                Assert.True(indicadores.Contains(i) != EsNull(dia, i), $"{pantalla}: {i}");
+            foreach (var g in graficas)
+                Assert.True((await cliente.GetConTokenAsync($"/api/dsh/graficas/{g}", token)).StatusCode
+                    == (g == grafica ? HttpStatusCode.OK : HttpStatusCode.Forbidden), $"{pantalla} → {g}");
+            Assert.Equal(HttpStatusCode.OK, (await cliente.GetConTokenAsync("/api/dsh/opciones", token)).StatusCode);
+
+            var otra = await db.CrearSucursalAsync();
+            Assert.Equal(HttpStatusCode.Forbidden, (await cliente.GetConTokenAsync("/api/dsh/indicadores?todas=true", token)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await cliente.GetConTokenAsync($"/api/dsh/graficas/{grafica}?sucursalId={otra}", token)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity,
+                (await cliente.GetConTokenAsync($"/api/dsh/graficas/{grafica}?periodo=ANIO", token)).StatusCode);
+        }
+
+        var (sin, tokenSin, _, _) = await EntrarAsync(db, api, ("DSH-01", "VER"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await sin.GetConTokenAsync("/api/dsh/indicadores", tokenSin)).StatusCode);
     }
 
     [Fact]

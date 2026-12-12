@@ -39,6 +39,21 @@ public sealed class EndpointsTests
         Assert.Empty(problemas);
     }
 
+    /// <summary>Decisión del usuario: cada gráfica del dashboard con el permiso de su origen.</summary>
+    [Theory]
+    [InlineData("GraficaPacientes", "PAC-01,CLI-05")]
+    [InlineData("GraficaIngresos", "REP-01")]
+    [InlineData("GraficaUtilidad", "REP-03")]
+    [InlineData("Indicadores", "PAC-01,CLI-05,REP-01,REP-03")]
+    public void Las_graficas_del_dashboard_exigen_el_permiso_de_su_origen(string metodo, string pantallas)
+    {
+        var m = Endpoints().Single(e => e.DeclaringType == typeof(Consultorio.Api.Controllers.DashboardController) && e.Name == metodo);
+        var una = m.GetCustomAttribute<PermisoAttribute>();
+        var alguna = m.GetCustomAttribute<PermisoEnAlgunaAttribute>();
+        Assert.Equal(pantallas, una?.Pantalla ?? string.Join(',', alguna!.Pantallas));
+        Assert.Equal(Acciones.Ver, una?.Accion ?? alguna!.Accion);
+    }
+
     [Fact]
     public void Los_unicos_endpoints_anonimos_son_login_y_datos_publicos()
     {
