@@ -118,7 +118,8 @@ public sealed class UsuariosService(IUsuarioRepository usuarios, IRolRepository 
 // ============================================================================
 public interface IRolesService
 {
-    Task<IReadOnlyList<RolDto>> ListarAsync();
+    /// <summary>activo: true solo activos, false solo inactivos, null todos (Fase 9D). Los roles son pocos: sin tope.</summary>
+    Task<IReadOnlyList<RolDto>> ListarAsync(bool? activo = null);
     Task<RolDto> CrearAsync(RolGuardarRequest r, int usuarioAccionId, string? ip);
     Task<RolDto> EditarAsync(int rolId, RolGuardarRequest r, int usuarioAccionId, string? ip);
     Task<RolDto> CambiarEstadoAsync(int rolId, bool activo, int usuarioAccionId, string? ip);
@@ -126,7 +127,8 @@ public interface IRolesService
 
 public sealed class RolesService(IRolRepository roles, IPermisoService permisos) : IRolesService
 {
-    public async Task<IReadOnlyList<RolDto>> ListarAsync() => (await roles.ListarAsync()).Select(Mapear).ToList();
+    public async Task<IReadOnlyList<RolDto>> ListarAsync(bool? activo = null) =>
+        (await roles.ListarAsync()).Where(r => activo is null || r.Activo == activo).Select(Mapear).ToList();
 
     public async Task<RolDto> CrearAsync(RolGuardarRequest r, int usuarioAccionId, string? ip) =>
         await ObtenerAsync(await roles.CrearAsync(r.Nombre.Trim(), r.Descripcion, usuarioAccionId, ip));

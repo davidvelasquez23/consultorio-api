@@ -29,7 +29,7 @@ public sealed class FacturacionController(IFacturacionService servicio) : Consul
     public async Task<ActionResult<ApiResponse<ListadoConTope<ItemFacturableDto>>>> Items([FromQuery] string? texto) =>
         Ok(ApiResponse.Ok(await servicio.BuscarItemsAsync(texto)));
 
-    /// <summary>Búsqueda rápida de pacientes (nombre, identificación o teléfono) para el cliente del documento.</summary>
+    /// <summary>Búsqueda rápida de pacientes (nombre, identificación o teléfono) para el cliente del documento: solo activos (Fase 9D).</summary>
     [HttpGet("pacientes")]
     [Permiso(P, Acciones.Ver)]
     public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteFacDto>>>> Pacientes([FromQuery] string? texto) =>

@@ -13,7 +13,8 @@ public interface IFacturacionService
 {
     Task<OpcionesFacturacionDto> OpcionesAsync(int rolId, int usuarioId);
     Task<ListadoConTope<ItemFacturableDto>> BuscarItemsAsync(string? texto);
-    Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto);
+    /// <summary>soloActivos: para emitir (Fase 9D); false también trae inactivos (REP-06, filtro de EGR-02).</summary>
+    Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto, bool soloActivos = true);
     Task<AtencionFacDto> AtencionAsync(int atencionId);
     Task<DocumentoEmitidoDto> EmitirAsync(DocumentoEmitirRequest r, int usuarioAccionId, string? ip);
     /// <summary>Hoja del documento recién emitido por el usuario (hoy, en la sucursal), con el total en letras.</summary>
@@ -80,16 +81,17 @@ public sealed class FacturacionService(IFacturacionRepository repositorio, ICaja
         }, limite);
     }
 
-    public async Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto)
+    public async Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto, bool soloActivos = true)
     {
         const int limite = 20;
-        var filas = await repositorio.BuscarPacientesAsync(Catalogo.Vacio(texto), limite);
+        var filas = await repositorio.BuscarPacientesAsync(Catalogo.Vacio(texto), limite, soloActivos);
         return ListadoConTope<PacienteFacDto>.Crear(filas, f => f.TotalFilas, f => new PacienteFacDto
         {
             PacienteId = f.PacienteId,
             Nombre = f.Nombre,
             Identificacion = f.Identificacion,
-            Rtn = f.Rtn
+            Rtn = f.Rtn,
+            Activo = f.Activo
         }, limite);
     }
 

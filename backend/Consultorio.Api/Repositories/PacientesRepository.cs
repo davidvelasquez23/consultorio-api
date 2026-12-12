@@ -7,7 +7,9 @@ namespace Consultorio.Api.Repositories;
 /// <summary>PAC-01 y PAC-02: todo pasa por las funciones pac.fn_* (reglas, cruces y bitácora en la base).</summary>
 public interface IPacientesRepository
 {
-    Task<IReadOnlyList<PacienteFila>> ListarPacientesAsync(string? texto, int limite, int? id = null);
+    /// <summary>activo: true solo activos, false solo inactivos, null todos.</summary>
+    Task<IReadOnlyList<PacienteFila>> ListarPacientesAsync(string? texto, int limite, int? id = null, bool? activo = null);
+    Task CambiarEstadoPacienteAsync(int id, bool activo, string motivo, int usuarioAccionId, string? ip);
     Task<int> CrearPacienteAsync(PacienteGuardarRequest r, int usuarioAccionId, string? ip);
     Task EditarPacienteAsync(int id, PacienteGuardarRequest r, int usuarioAccionId, string? ip);
 
@@ -54,8 +56,13 @@ public sealed class PacientesRepository(IDb db, ISucursalSesion sesion) : IPacie
         ip
     };
 
-    public Task<IReadOnlyList<PacienteFila>> ListarPacientesAsync(string? texto, int limite, int? id = null) =>
-        db.QueryAsync<PacienteFila>("SELECT * FROM pac.fn_paciente_listar(@texto, @limite, @id)", new { texto, limite, id });
+    public Task<IReadOnlyList<PacienteFila>> ListarPacientesAsync(string? texto, int limite, int? id = null, bool? activo = null) =>
+        db.QueryAsync<PacienteFila>("SELECT * FROM pac.fn_paciente_buscar(@texto, @limite, @id, @activo)",
+            new { texto, limite, id, activo });
+
+    public Task CambiarEstadoPacienteAsync(int id, bool activo, string motivo, int usuarioAccionId, string? ip) =>
+        db.ExecuteAsync("SELECT pac.fn_paciente_cambiar_estado(@id, @activo, @motivo, @usuarioAccionId, @ip)",
+            new { id, activo, motivo, usuarioAccionId, ip });
 
     public async Task<int> CrearPacienteAsync(PacienteGuardarRequest r, int usuarioAccionId, string? ip) =>
         await db.QueryFirstOrDefaultAsync<int>($"SELECT pac.fn_paciente_crear({ArgumentosPaciente})",

@@ -213,7 +213,8 @@ public interface IConsumosService
     Task<ConsumoDto> CrearAsync(ConsumoCrearRequest r, int usuarioAccionId, string? ip);
     Task<ConsumoDto> AnularAsync(int id, string motivo, int usuarioAccionId, string? ip);
     Task<ListadoConTope<ExistenciaDto>> BuscarArticulosAsync(string? texto);
-    Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto);
+    /// <summary>todos: también inactivos (filtro del listado); para registrar, solo activos (Fase 9D).</summary>
+    Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto, bool todos);
     Task<AtencionFacDto> AtencionAsync(int atencionId);
 }
 
@@ -267,7 +268,8 @@ public sealed class ConsumosService(IEgresosRepository repositorio, IExistencias
 
     public Task<ListadoConTope<ExistenciaDto>> BuscarArticulosAsync(string? texto) => existencias.BuscarArticulosAsync(texto);
 
-    public Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto) => facturacion.BuscarPacientesAsync(texto);
+    public Task<ListadoConTope<PacienteFacDto>> BuscarPacientesAsync(string? texto, bool todos) =>
+        facturacion.BuscarPacientesAsync(texto, soloActivos: !todos);
 
     public Task<AtencionFacDto> AtencionAsync(int atencionId) => facturacion.AtencionAsync(atencionId);
 
