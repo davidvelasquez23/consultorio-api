@@ -47,8 +47,8 @@ Va en la misma instancia que producción (decisión del usuario), con su propio 
    dependían de datos de la otra base (artículos, servicios, médicos): se corrigen en la prueba.
 
 **Riesgo conocido:** la instancia comparte memoria y conexiones. En la Fase 8A una corrida completa hizo que el servidor
-entrara en recuperación, y eso corta también a producción. Las pruebas van con 4 en paralelo y, con la clínica
-operando, se corren **fuera del horario de atención**.
+entrara en recuperación, y eso corta también a producción. Las pruebas van con 4 en paralelo y las
+corridas completas, **siempre fuera del horario de atención**.
 
 **Candado:** las pruebas leen solo `ConnectionStrings:Pruebas` y se omiten si la base es `clinica_kw1m` o no termina en
 `_pruebas` (`CandadoPruebas`). Los dos MCP rechazan la base del otro (`mcp/destino.mjs`).

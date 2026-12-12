@@ -514,8 +514,8 @@ El recorrido de punta a punta va **antes** del reseteo: después rige "nada se b
 ### B. Técnica (agente)
 
 - V053 y V054, IP real del cliente, CORS, aviso de `libgssapi`, tope de conexiones, candado de las pruebas y MCP `postgres-pruebas` (ver `docs/progreso.md`).
-- **Pendiente de autorización:** quitar las 12 firmas obsoletas (`database.md` §9), con una migración que se aplica después de publicar; borrar las carpetas de compilación ignoradas (`backend/obj`, `obj`).
-- **Pendiente de la parte A:** crear `consultorio_pruebas` en la misma instancia de Render (decisión del usuario) y correr ahí todas las pruebas. **Hasta que exista no se corren pruebas con base.**
+- **Hecho con autorización:** V055 quitó las 12 firmas obsoletas (`database.md` §9) y se borraron las carpetas de compilación ignoradas (`backend/obj`, `obj`).
+- **Pendiente de la parte A:** crear `consultorio_pruebas` en la misma instancia de Render (decisión del usuario) y correr ahí todas las pruebas. **Hasta que exista no se corren pruebas con base.** La crea cuando confirme el plan de pago. Las corridas completas van siempre fuera del horario de atención.
 
 ### C. Ensayo
 

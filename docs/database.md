@@ -257,6 +257,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 52 | `V052__cli_incapacidad_antecedente_paciente_inactivo.sql` | 9D | `90d80d67…` |
 | 53 | `V053__fase10_excepciones_de_pruebas_y_login.sql` | 10B | `717be740…` |
 | 54 | `V054__rol_consultorio_api.sql` | 10B | `57af9ec0…` |
+| 55 | `V055__quitar_firmas_obsoletas.sql` | 10B | `60e68f69…` |
 
 ### `public`
 
@@ -502,7 +503,7 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 | `cfg.fn_sucursal_cambiar_estado(...)` (V031) | Candado de transacción de los cambios de estado + la sucursal `FOR UPDATE`; 51136, 51138 (la última activa). Bitácora CFG-06 `ACTIVAR` / `DESACTIVAR`. V045 la reemplaza: no se desactiva con una caja abierta (51140) |
 | `cfg.cai.sucursal_id` (V028) | `NOT NULL`, FK. V029 cambia `uq_cai_activo` por `uq_cai_activo_sucursal (sucursal_id, tipo_documento_id) WHERE activo`: un CAI activo por tipo **en cada sucursal** |
 | `cfg.fn_cai_establecimiento_validar(p_sucursal_id, p_establecimiento)` (V029) | 51124 si el establecimiento del CAI no es el de la sucursal |
-| `cfg.fn_cai_crear(p_sucursal_id, …)`, `cfg.fn_cai_corregir(p_sucursal_id, p_cai_id, …)`, `cfg.fn_cai_listar(p_sucursal_id, p_limite)`, `cfg.fn_tipo_documento_listar(p_sucursal_id)` (V029) | Sobrecargas por sucursal: el CAI se registra, corrige y lista en la sucursal de la sesión; el próximo número de la factura sale del CAI activo de esa sucursal |
+| `cfg.fn_cai_crear(p_sucursal_id, …)`, `cfg.fn_cai_corregir(p_sucursal_id, p_cai_id, …)`, `cfg.fn_cai_listar(p_sucursal_id, p_limite)`, `cfg.fn_tipo_documento_listar(p_sucursal_id)` (V029) | Firmas por sucursal (las únicas desde V055): el CAI se registra, corrige y lista en la sucursal de la sesión; el próximo número de la factura sale del CAI activo de esa sucursal |
 | `pac.cita.sucursal_id`, `cli.atencion.sucursal_id` (V030) | `NOT NULL`, FK, existentes llevados a `PRI`. `ix_cita_sucursal_inicio`. El cruce de citas (`ex_cita_medico`, `ex_cita_paciente`) sigue siendo **global** |
 | `cli.adjunto.sucursal_id` (V030) | Opcional (los anteriores quedan `NULL`) |
 | `pac.fn_cita_crear(p_sucursal_id, …)`, `pac.fn_cita_listar(p_sucursal_id, …, p_id default null)` (V030) | Crear verifica la sucursal (nivel 2). Listar filtra por sucursal (`NULL` = todas) y trae `sucursal_id` y `sucursal_nombre`. `pac.fn_cita_json` incluye `sucursalId` |
@@ -524,7 +525,7 @@ La empresa opera con una o varias sucursales (especificación §4.10). Mientras 
 
 **Base de pruebas (V053).** `cfg.fn_es_base_de_pruebas()`: verdadero solo si el nombre de la base termina en `_pruebas`. Las excepciones de limpieza de V047 (`fac.fn_caja_proteger`) y V048 (`cfg.fn_cierre_mes_proteger`) la exigen: en producción no hay excepción.
 
-**Sobrecargas obsoletas (se conservan, decisión del usuario).** *Fase 10B: son 12, contando `cli.fn_historial_listar` de 5 argumentos. Desde V053 el login ya no llama a la firma vieja y las pruebas tampoco usan ninguna: se pueden quitar, con autorización, después de publicar.* Quedan en la base y se quitan en la limpieza de la Fase 10 con autorización: `seg.fn_sesion_obtener(int,int)`, `seg.fn_login_registrar_exito(int,varchar)` (la nueva la llama por dentro), `cfg.fn_cai_crear` (9 args), `cfg.fn_cai_corregir` (11 args), `cfg.fn_cai_listar(int)`, `cfg.fn_tipo_documento_listar()`, `pac.fn_cita_crear` (7 args), `pac.fn_cita_listar` (7 args), `cli.fn_atencion_crear` (10 args), `cli.fn_adjunto_crear` (9 args) y, desde la Fase 6B (V037), `cli.fn_historial_listar` (4 args; la nueva lleva `p_documentos`). Las de creación ya fallan por el `NOT NULL` de `sucursal_id`; la API no usa ninguna.
+**Firmas obsoletas: quitadas en V055** (Fase 10B, autorizada por el usuario). Eran 12, de 11 funciones: `seg.fn_sesion_obtener`, `seg.fn_login_registrar_exito`, `cfg.fn_cai_crear`, `cfg.fn_cai_corregir`, `cfg.fn_cai_listar`, `cfg.fn_tipo_documento_listar`, `pac.fn_cita_crear`, `pac.fn_cita_listar`, `cli.fn_atencion_crear`, `cli.fn_adjunto_crear` y `cli.fn_historial_listar` (dos: 4 y 5 argumentos). Cada una queda con una sola firma, la que usa la API.
 
 ### `inv` (Fase 5A, V032)
 
@@ -846,7 +847,7 @@ Cada código: esquema, regla, `HINT` y función que lo lanza. Los errores del lo
 | 51012 | — (422) | El médico "X" ya está ligado al usuario Y. | `seg.fn_usuario_medico_ligar` (y `uq_usuario_medico_id` en el middleware) |
 | 51013 | — (422) | Elija al menos una sucursal para el usuario. | `seg.fn_usuario_sucursales_guardar` |
 | 51014 | — (422) | Una de las sucursales elegidas no existe o está inactiva. | `seg.fn_usuario_sucursales_guardar` |
-| 51015 | — (422) | No tiene acceso a esa sucursal o está inactiva. | `seg.fn_login_sucursal_resolver`, `seg.fn_login_registrar_exito` (sobrecarga con sucursal), `seg.fn_sesion_cambiar_sucursal` |
+| 51015 | — (422) | No tiene acceso a esa sucursal o está inactiva. | `seg.fn_login_sucursal_resolver`, `seg.fn_login_registrar_exito`, `seg.fn_sesion_cambiar_sucursal` |
 | 51016 | — (422) | No tiene una sucursal activa asignada. Consulte con el administrador. | `seg.fn_login_sucursal_resolver` |
 
 Errores de la API sin código (Fase 2): contraseña actual incorrecta, política de contraseñas (con la lista en `errors`) y contraseña igual a la actual → 422; sin permiso o con cambio de contraseña pendiente → 403. Los duplicados `uq_usuario_nombre_usuario` y `uq_rol_nombre` (23505) se traducen a mensaje de negocio.

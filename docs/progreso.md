@@ -2035,4 +2035,12 @@ El usuario aprobó la división en partes A a E (`plan.md`). La parte A (planes,
 3. **El ingreso con V053** no se ha probado con un usuario real: basta entrar una vez a la aplicación.
 4. **PostgreSQL registra los parámetros** de las consultas de más de 2 s; solo lo puede cambiar soporte de Render (`produccion.md` §6).
 
-**Pendiente de autorización:** quitar las 12 firmas obsoletas y borrar las carpetas de compilación.
+### Después de publicar (2026-12-12)
+
+- La parte B está publicada. Comprobado en Render: `/health` responde 200 y CORS acepta el sitio y ya no `localhost`.
+- **V055** (`60e68f69…`, commit `8ca648d`): quita las 12 firmas obsoletas, sin `CASCADE` y con autorización. Aplicada y verificada: versión 55 y una sola firma en cada una de las 11 funciones, con `EXECUTE` para `consultorio_api`.
+- **Funciones probadas con el MCP en un bloque revertido** (no quedó ningún dato): registro del ingreso con su bitácora y su IP, sesión, cita, atención, adjunto, historial, CAI (crear, corregir y listar), tipos de documento y dashboard.
+- **Carpetas `backend/obj` y `obj` borradas** por ruta exacta, con autorización. Solo tenían artefactos de compilación.
+- Pruebas: backend compila sin advertencias, 132 en verde, 0 fallos y 464 omitidas (sin base de pruebas); MCP 14 de 14.
+- **Sigue sin comprobarse el ingreso real en Render:** la bitácora no tiene ningún `LOGIN` posterior a V053 (el último es de las 14:33, desde `::1`). Hay que cerrar sesión y volver a entrar; ahí se ve también si la IP ya es la pública.
+- **Sin decidir:** `dvelasquez` (reactivarle PRI o desactivarlo).
