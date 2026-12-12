@@ -141,4 +141,32 @@ public sealed class PacientesEstadoBaseTests
         await EstadoPaciente.CambiarAsync(db, paciente, true, "Volvió");
         await EstadoPaciente.CitaAsync(db, paciente, 24);
     }
+
+    [Fact]
+    public async Task Un_paciente_inactivo_no_recibe_recetas_pero_las_existentes_se_ven_se_imprimen_y_se_anulan()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var paciente = await EstadoPaciente.PacienteAsync(db);
+        var usuario = await InventarioBaseTests.UsuarioAdminAsync(db);
+        var atencion = await db.ScalarAsync<int>(
+            "INSERT INTO cli.atencion (sucursal_id, paciente_id, medico_id, motivo) VALUES ((SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI'), @paciente, @medico, 'Control') RETURNING atencion_id",
+            new { paciente, medico = await ReportesInventarioBaseTests.MedicoAsync(db) });
+        const string Crear =
+            """SELECT cli.fn_receta_crear(@atencion, '[{"medicamento":"Acetaminofén","indicaciones":"1 cada 8 horas"}]'::jsonb, @usuario, NULL)""";
+        var receta = await db.ScalarAsync<int>(Crear, new { atencion, usuario });
+
+        await EstadoPaciente.CambiarAsync(db, paciente, false);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => db.ScalarAsync<int>(Crear, new { atencion, usuario }));
+        Assert.Equal("51324", error.SqlState);
+        Assert.Contains("recetas", error.MessageText);
+
+        Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM cli.receta WHERE atencion_id = @atencion", new { atencion }));
+        Assert.NotNull(await db.ScalarAsync<string>("SELECT cli.fn_receta_imprimir(@receta, @usuario, NULL)::text", new { receta, usuario }));
+        await db.ExecuteAsync("SELECT cli.fn_receta_anular(@receta, 'Error', @usuario, NULL)", new { receta, usuario });
+        Assert.Equal("ANULADA", await db.ScalarAsync<string>("SELECT estado FROM cli.receta WHERE receta_id = @receta", new { receta }));
+
+        // Reactivado, vuelve a recibir recetas
+        await EstadoPaciente.CambiarAsync(db, paciente, true, "Volvió");
+        await db.ScalarAsync<int>(Crear, new { atencion, usuario });
+    }
 }
