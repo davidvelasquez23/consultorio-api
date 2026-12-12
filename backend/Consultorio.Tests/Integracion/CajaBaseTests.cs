@@ -556,4 +556,37 @@ public sealed class CajaBaseTests
         await db.ExecuteAsync(Desactivar, new { suc });
         Assert.False(await db.ScalarAsync<bool>("SELECT activo FROM cfg.sucursal WHERE sucursal_id = @suc", new { suc }));
     }
+
+    [Fact]
+    public async Task La_limpieza_de_pruebas_solo_borra_cajas_de_sucursales_de_concurrencia_con_la_variable_de_la_transaccion()
+    {
+        await using var db = await DbPrueba.AbrirAsync();
+        var (suc, _) = await Caja.SucursalAsync(db);
+        var usuario = await Caja.UsuarioAsync(db);
+        var caja = await Caja.AbrirAsync(db, suc, usuario);
+        var salida = await Caja.SalidaAsync(db, suc, usuario, 10m);
+        const string BorrarSalida = "DELETE FROM fac.caja_salida WHERE caja_salida_id = @salida";
+        const string BorrarCaja = "DELETE FROM fac.caja_sesion WHERE caja_sesion_id = @caja";
+
+        // Sin la variable: nada se borra, aunque la sucursal tenga la marca
+        await db.ExecuteAsync("UPDATE cfg.sucursal SET nombre = '[CONCURRENCIA] ' || @suc WHERE sucursal_id = @suc", new { suc });
+        Assert.Equal("51660", await Caja.CodigoAsync(db, BorrarSalida, new { salida }));
+        await db.ExecuteAsync("UPDATE cfg.sucursal SET nombre = 'Sin marca ' || @suc WHERE sucursal_id = @suc", new { suc });
+
+        // Con la variable de la transacción pero sin la marca: tampoco
+        await db.ExecuteAsync("SELECT set_config('fac.limpiando_pruebas_concurrencia', 'si', true)");
+        Assert.Equal("51660", await Caja.CodigoAsync(db, BorrarSalida, new { salida }));
+        Assert.Equal("51660", await Caja.CodigoAsync(db, BorrarCaja, new { caja }));
+
+        // Con las dos: solo se borra; modificar sigue prohibido
+        await db.ExecuteAsync("UPDATE cfg.sucursal SET nombre = '[CONCURRENCIA] ' || @suc WHERE sucursal_id = @suc", new { suc });
+        Assert.Equal("51660", await Caja.CodigoAsync(db, "UPDATE fac.caja_sesion SET monto_apertura = 0 WHERE caja_sesion_id = @caja", new { caja }));
+        Assert.Equal("51660", await Caja.CodigoAsync(db, "UPDATE fac.caja_salida SET monto = 1 WHERE caja_salida_id = @salida", new { salida }));
+        Assert.Equal(1, await db.ExecuteAsync(BorrarSalida, new { salida }));
+        Assert.Equal(1, await db.ExecuteAsync(BorrarCaja, new { caja }));
+
+        // Ninguna función de la aplicación pone la variable: solo la limpieza de las pruebas
+        Assert.Equal(0L, await db.ScalarAsync<long>(
+            "SELECT count(*) FROM pg_proc WHERE prosrc LIKE '%limpiando_pruebas_concurrencia%' AND proname <> 'fn_caja_proteger'"));
+    }
 }
