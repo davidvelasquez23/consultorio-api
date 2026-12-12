@@ -2095,9 +2095,13 @@ Pedida por el usuario antes de seguir con la Fase 10. Las reglas quedaron en `es
 - **`/health`** (`Infrastructure/Salud.cs`) responde 503 hasta que la base y R2 contestan bien una vez. Después no vuelve a consultarlos, para que una falla pasajera de R2 no saque de servicio al sistema. Comprobado en local con la base y el R2 reales: 200.
 - **Pruebas:** 620 en total, 147 en verde, 0 fallos y 473 omitidas (sin base de pruebas).
 
+### Cambio posterior (2026-12-12, decisión del usuario)
+
+- **`annyg` vuelve a ser Administrador** y queda ligada a la médico Anny Nuñez (2896, colegiación 8335), con `seg.fn_usuario_editar` y `seg.fn_usuario_medico_ligar` por el MCP. Sus atenciones quedan siempre a su nombre y puede emitir constancias e incapacidades.
+- `admin` se conserva como segundo administrador. **Médico responsable** queda sin usuarios, por si se necesita.
+- Guion ajustado: `annyg` hace casi todo; lo que un puesto no puede se prueba con un solo usuario temporal (`ensayo`), sin médico ligado.
+
 ### Pendiente
 
-1. **`annyg` no tiene médico ligado.** Sin él y sin ser administradora, no edita atenciones, no agrega notas aclaratorias ni emite constancias o incapacidades. Parece ser la médico 2896; falta que el usuario lo confirme.
-2. **Mantenimientos no está en su rol:** artículos, servicios, precios y proveedores nuevos los crea `admin`.
-3. Publicar lo pendiente (incluye el `/health` nuevo) **antes** de la rotación.
-4. Firma y sello de los médicos, y establecimiento SAR real de PRI.
+1. Publicar lo pendiente (incluye el `/health` nuevo) **antes** de la rotación.
+2. Firma y sello de los médicos, y establecimiento SAR real de PRI.

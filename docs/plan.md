@@ -522,7 +522,7 @@ El recorrido de punta a punta va **antes** del reseteo: después rige "nada se b
 > Aprobados el 2026-12-12: matriz (ya aplicada) y guion en `ensayo.md`; orden de la rotación en `produccion.md` §1.
 
 - Rotar la credencial de la base (está en el historial de `main`) y el token de R2; pasar la API al rol `consultorio_api`.
-- **Hecho:** permisos de los roles (`ensayo.md` §1), con el rol nuevo Médico responsable para `annyg`.
+- **Hecho:** permisos de los roles (`ensayo.md` §1), con el rol nuevo Médico responsable, que queda sin usuarios. `annyg` es Administrador, ligada a la Dra. Anny Nuñez; `admin` es el segundo administrador.
 - **Hecho (agregado por el usuario):** `/health` comprueba la base y R2 al arrancar, para que Render no publique una versión mal configurada. Se publica **antes** de rotar.
 - Médicos con firma, sello y usuario ligado (hoy ninguno los tiene).
 - Sucursal PRI: el establecimiento es `000`; va el real **antes** de registrar un CAI, porque después no cambia. El usuario lo dará cuando tenga el CAI, antes de la parte E; el ensayo usa `000`, y el reseteo borra el CAI de prueba, así que después se puede cambiar.
