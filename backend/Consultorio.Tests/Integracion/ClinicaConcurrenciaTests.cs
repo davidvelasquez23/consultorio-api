@@ -198,8 +198,13 @@ public sealed class ClinicaConcurrenciaTests
                 ("p", d.Paciente), ("m", d.Medico));
             usuario = await EscalarAsync<int>(cn, null,
                 """
-                INSERT INTO seg.usuario (nombre_usuario, nombre_completo, contrasena_hash, rol_id, medico_id)
-                VALUES (@u, @n, 'x', (SELECT min(rol_id) FROM seg.rol WHERE NOT es_sistema), @m) RETURNING usuario_id
+                WITH u AS (
+                    INSERT INTO seg.usuario (nombre_usuario, nombre_completo, contrasena_hash, rol_id, medico_id)
+                    VALUES (@u, @n, 'x', (SELECT min(rol_id) FROM seg.rol WHERE NOT es_sistema), @m) RETURNING usuario_id),
+                -- Con su sucursal en la misma sentencia: ninguna otra prueba ve un usuario sin sucursal
+                us AS (INSERT INTO seg.usuario_sucursal (usuario_id, sucursal_id)
+                       SELECT usuario_id, (SELECT sucursal_id FROM cfg.sucursal WHERE codigo = 'PRI') FROM u)
+                SELECT usuario_id FROM u
                 """, ("u", "conc_" + Guid.NewGuid().ToString("N")), ("n", marca), ("m", d.Medico));
         }
         try
@@ -209,6 +214,7 @@ public sealed class ClinicaConcurrenciaTests
         finally
         {
             await using var cn = await AbrirAsync();
+            await EjecutarAsync(cn, null, "DELETE FROM seg.usuario_sucursal WHERE usuario_id = @u", ("u", usuario));
             await EjecutarAsync(cn, null, "DELETE FROM seg.usuario WHERE usuario_id = @u", ("u", usuario));
         }
     });

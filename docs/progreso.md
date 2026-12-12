@@ -1793,3 +1793,40 @@ El usuario aprobó los puntos 1 (nota sin exigir médico activo) y 2 (redacción
 5. **Sin probar en el navegador.**
 
 **Siguiente:** Fase 9C (cierre de mes, CFG-05), cuando el usuario dé el OK.
+
+---
+
+## Fase 9B · Revisión del usuario (2026-12-12)
+
+- **Aprobados:** la corrección de `sinCaja` (V046) y que la salida de devolución no se anule (51661).
+- **Autorizado:** que la limpieza de las pruebas de concurrencia de caja desactive la protección, con condiciones:
+  - solo por una variable de la propia transacción, nunca de forma global;
+  - solo para borrar filas de sucursales marcadas [CONCURRENCIA];
+  - con las tres pruebas que faltaban;
+  - con una nota en la Fase 10 para revisar el mecanismo antes de producción.
+
+### Base de datos
+
+- **V047** (`1f357b1b…`, commit `4690210`): reemplaza `fac.fn_caja_proteger`.
+  - La única excepción es `DELETE` con `fac.limpiando_pruebas_concurrencia = 'si'`, puesta con `set_config(…, true)` en la propia transacción, y solo de cajas, salidas y cuadres de sucursales cuyo nombre empieza con "[CONCURRENCIA] ".
+  - `UPDATE`, `TRUNCATE` y las demás sucursales siguen rechazados con 51660. Ninguna función de la aplicación pone esa variable.
+  - Aplicada con `aplicar_migracion` y verificada: versión 47, los 6 triggers siguen usando la función y la variable no existe fuera de una transacción.
+- `plan.md`, Fase 10: revisar este mecanismo antes de producción (quitarlo o dejarlo solo para la base de pruebas, y comprobar que no haya sucursales con la marca).
+
+### Pruebas
+
+- **`CajaConcurrenciaTests`** confirma cajas y salidas con SQL directo y la marca, y las borra al final con la excepción. Tres pruebas nuevas, cinco en total:
+  - **Dos salidas a la vez:** una salida de 70 se confirma sobre una caja de 100. La otra salida de 70 la esperó y falla con 51645, porque ve que solo quedan 30. Una de 30 sí cabe.
+  - **Emitir mientras se cierra:**
+    - con un cierre en curso, la emisión espera; ya cerrada la caja, el documento queda sin caja (con `CAJA_OBLIGATORIA = SI`, 51605);
+    - con una emisión en curso, el cierre real espera y cierra cuando la emisión se revierte.
+  - **Anular mientras se registra una salida:** el documento es de una caja cerrada y su devolución de 80 sale de la caja de quien anula, que tiene 100.
+    - Si la salida de 30 en curso se revierte, la anulación devuelve los 80.
+    - Si se confirma, falla con 51658: solo quedan 70.
+- **`CajaBaseTests`** (+1): la excepción no aplica sin la variable ni en una sucursal sin la marca, y con las dos solo deja borrar, no modificar.
+- **Corrección de una carrera:** `SucursalesBaseTests` comprueba que todo usuario tenga sucursal, y vio a un usuario de `CajaConcurrenciaTests` confirmado sin ella. Ahora `CajaConcurrenciaTests` y `ClinicaConcurrenciaTests`, que tenía el mismo riesgo desde antes, confirman al usuario y su sucursal en la misma sentencia, y los borran juntos.
+- **Backend: 545 en total, 544 en verde y 1 omitida** (R2 real), con concurrencia activada, en 7 min 8 s.
+- **Base limpia**, verificada con el MCP: sin cajas, salidas ni datos [CONCURRENCIA], y ningún usuario sin sucursal.
+- El frontend no cambió.
+
+**Siguiente:** Fase 9C (cierre de mes, CFG-05), cuando el usuario dé el OK.
