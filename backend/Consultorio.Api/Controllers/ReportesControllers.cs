@@ -122,7 +122,7 @@ public sealed class ReportesController(IReportesService servicio, IGastosService
     [HttpGet("pacientes")]
     [Permiso("REP-06", Acciones.Ver)]
     public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteFacDto>>>> Pacientes([FromQuery] string? texto) =>
-        Ok(ApiResponse.Ok(await facturacion.BuscarPacientesAsync(texto)));
+        Ok(ApiResponse.Ok(await facturacion.BuscarPacientesAsync(texto, soloActivos: false)));
 
     [HttpGet("historial/{pacienteId:int}")]
     [Permiso("REP-06", Acciones.Ver)]

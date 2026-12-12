@@ -127,11 +127,12 @@ public sealed class ConsumosController(IConsumosService servicio) : ConsultorioC
     public async Task<ActionResult<ApiResponse<ListadoConTope<ExistenciaDto>>>> Articulos([FromQuery] string? texto) =>
         Ok(ApiResponse.Ok(await servicio.BuscarArticulosAsync(texto)));
 
-    /// <summary>Búsqueda de pacientes para ligar el consumo (formulario y filtro).</summary>
+    /// <summary>Búsqueda de pacientes para ligar el consumo: solo activos; con todos=true también inactivos (filtro).</summary>
     [HttpGet("pacientes")]
     [Permiso(P, Acciones.Ver)]
-    public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteFacDto>>>> Pacientes([FromQuery] string? texto) =>
-        Ok(ApiResponse.Ok(await servicio.BuscarPacientesAsync(texto)));
+    public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteFacDto>>>> Pacientes([FromQuery] string? texto,
+        [FromQuery] bool? todos) =>
+        Ok(ApiResponse.Ok(await servicio.BuscarPacientesAsync(texto, todos ?? false)));
 
     /// <summary>La atención y su paciente, para abrir EGR-02 desde "Insumos usados" de CLI-02.</summary>
     [HttpGet("atenciones/{id:int}")]

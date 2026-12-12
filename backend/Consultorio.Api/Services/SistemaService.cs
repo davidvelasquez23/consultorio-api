@@ -10,7 +10,7 @@ public interface ISistemaService
     Task<ConsultorioPublicoDto> ObtenerConsultorioPublicoAsync();
 }
 
-public sealed class SistemaService(ISistemaRepository repositorio) : ISistemaService
+public sealed class SistemaService(ISistemaRepository repositorio, ICierreMesRepository cierres) : ISistemaService
 {
     /// <summary>"Hoy" de Honduras sale de la base (cfg.fn_ahora()), nunca del reloj del navegador.</summary>
     public async Task<FechaSistemaDto> ObtenerFechaAsync()
@@ -20,7 +20,7 @@ public sealed class SistemaService(ISistemaRepository repositorio) : ISistemaSer
         {
             Hoy = ahora.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             Ahora = ahora.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture),
-            UltimoMesCerrado = null // cierre de mes: Fase 9
+            UltimoMesCerrado = await cierres.UltimoCerradoAsync() // yyyy-MM o null (CFG-05)
         };
     }
 

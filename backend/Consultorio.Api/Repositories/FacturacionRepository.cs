@@ -17,8 +17,9 @@ public interface IFacturacionRepository
     Task<IReadOnlyList<OpcionFacDto>> MedicosAsync();
     Task<IReadOnlyList<ImpuestoFacDto>> ImpuestosAsync();
     Task<IReadOnlyList<ItemFacturableFila>> BuscarItemsAsync(string? texto, int limite);
-    Task<IReadOnlyList<(int PacienteId, string Nombre, string? Identificacion, string? Rtn, long TotalFilas)>> BuscarPacientesAsync(
-        string? texto, int limite);
+    /// <summary>soloActivos: false también devuelve inactivos (REP-06, filtro de EGR-02).</summary>
+    Task<IReadOnlyList<(int PacienteId, string Nombre, string? Identificacion, string? Rtn, bool Activo, long TotalFilas)>> BuscarPacientesAsync(
+        string? texto, int limite, bool soloActivos);
     Task<AtencionFacturableFila?> AtencionAsync(int atencionId);
     Task<int> EmitirAsync(DocumentoEmitirRequest r, int usuarioAccionId, string? ip);
     Task<DocumentoResumenFila?> ResumenAsync(int documentoId);
@@ -71,13 +72,13 @@ public sealed class FacturacionRepository(IDb db, ISucursalSesion sesion) : IFac
         db.QueryAsync<ItemFacturableFila>("SELECT * FROM fac.fn_item_buscar(@sucursalId, @texto, @limite)",
             new { sucursalId = sesion.Requerida(), texto, limite });
 
-    public Task<IReadOnlyList<(int PacienteId, string Nombre, string? Identificacion, string? Rtn, long TotalFilas)>> BuscarPacientesAsync(
-        string? texto, int limite) =>
-        db.QueryAsync<(int, string, string?, string?, long)>(
+    public Task<IReadOnlyList<(int PacienteId, string Nombre, string? Identificacion, string? Rtn, bool Activo, long TotalFilas)>> BuscarPacientesAsync(
+        string? texto, int limite, bool soloActivos) =>
+        db.QueryAsync<(int, string, string?, string?, bool, long)>(
             """
-            SELECT paciente_id, nombres || ' ' || apellidos, identificacion, rtn::varchar, total_filas
-            FROM pac.fn_paciente_listar(@texto, @limite)
-            """, new { texto, limite });
+            SELECT paciente_id, nombres || ' ' || apellidos, identificacion, rtn::varchar, activo, total_filas
+            FROM pac.fn_paciente_buscar(@texto, @limite, NULL, @activo)
+            """, new { texto, limite, activo = soloActivos ? true : (bool?)null });
 
     public Task<AtencionFacturableFila?> AtencionAsync(int atencionId) =>
         db.QueryFirstOrDefaultAsync<AtencionFacturableFila>(

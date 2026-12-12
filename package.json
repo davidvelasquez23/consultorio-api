@@ -5,11 +5,16 @@
   "type": "module",
   "scripts": {
     "api": "dotnet run --project backend/Consultorio.Api",
-    "test:mcp": "node --test mcp/candado.test.mjs"
+    "test:mcp": "node --test mcp/candado.test.mjs",
+    "manual": "node scripts/manual/generar.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "docx": "^9.16.2",
+    "marked": "^18.4.1"
   }
 }

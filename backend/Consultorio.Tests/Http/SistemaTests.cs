@@ -5,6 +5,8 @@ using Consultorio.Tests.Infraestructura;
 
 namespace Consultorio.Tests.Http;
 
+/// <summary>En la colección sin paralelismo del cierre de mes: el último mes cerrado no cambia a media prueba.</summary>
+[Collection(Consultorio.Tests.Integracion.ColeccionInventarioConcurrencia.Nombre)]
 public sealed class SistemaTests
 {
     [Fact]
@@ -25,7 +27,8 @@ public sealed class SistemaTests
         var baseAhora = await db.ScalarAsync<string>("SELECT to_char(cfg.fn_ahora(), 'YYYY-MM-DD\"T\"HH24:MI:SS')");
         Assert.Equal(baseHoy, data.GetProperty("hoy").GetString());
         Assert.Equal(baseAhora, data.GetProperty("ahora").GetString());
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, data.GetProperty("ultimoMesCerrado").ValueKind);
+        Assert.Equal(await db.ScalarAsync<string?>("SELECT to_char(cfg.fn_mes_ultimo_cerrado(), 'YYYY-MM')"),
+            data.GetProperty("ultimoMesCerrado").GetString());
     }
 
     [Fact]

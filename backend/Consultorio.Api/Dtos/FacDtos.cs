@@ -68,6 +68,7 @@ public sealed class PacienteFacDto
     public string Nombre { get; init; } = "";
     public string? Identificacion { get; init; }
     public string? Rtn { get; init; }
+    public bool Activo { get; init; }
 }
 
 public sealed class AtencionFacDto

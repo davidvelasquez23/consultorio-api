@@ -68,7 +68,9 @@ insumos y constancia queda ligado a él.
 
 El menú lateral izquierdo muestra solo las pantallas que el rol del
 usuario tiene permitidas, y la API vuelve a validar el permiso en cada
-endpoint.
+endpoint. El encabezado del grupo abierto va en negrita y sus opciones,
+con sangría, sobre un fondo un tono más oscuro que el menú, calculado
+del color primario (Fase 9D).
 
 ## 3. Arquitectura
 
@@ -341,6 +343,29 @@ o artículo si su impuesto o categoría están inactivos.
 
 Una cita no se cruza con otra programada del mismo médico ni del mismo
 paciente, y queda dentro del horario de la agenda.
+
+**Pacientes activos e inactivos (cambio de la Fase 9D, 2026-12-12):** -
+un paciente se desactiva y se reactiva con **motivo obligatorio** en los
+dos casos (PAC-01 · `EDITAR`), y el cambio queda en la bitácora; - no se
+desactiva un paciente con citas programadas a futuro (estado programada
+y fecha y hora posteriores a ahora, hora de Honduras); - un paciente
+inactivo no aparece en las búsquedas para crear citas, facturas ni
+consumos, "Nueva atención", "Nueva receta", "Facturar" e "Insumos
+usados" quedan deshabilitados con un aviso en sus atenciones (CLI-02) y
+la base rechaza cualquier cita, atención, receta, documento o consumo
+nuevo suyo; - tampoco recibe **incapacidades** ni **antecedentes**
+nuevos, con el mismo aviso y el mismo rechazo; las notas aclaratorias y
+las constancias comunes se siguen permitiendo; - sus recetas existentes
+se ven, se reimprimen y se anulan, y sus antecedentes existentes se
+editan o se marcan como no vigentes; - su
+expediente y su historial se siguen consultando e imprimiendo, con la
+etiqueta "Inactivo" en las búsquedas de consulta; - sus datos se pueden
+corregir.
+
+**Filtro de estado (Fase 9D):** las pantallas con registros activables
+(MNT-01 a MNT-08, SEG-02, SEG-03, CFG-06 y PAC-01) tienen un selector
+"Activos / Inactivos / Todos", con Activos por omisión. MNT-05
+(impuestos) no lo lleva porque sus registros no se desactivan.
 
 ### 4.5 Expediente clínico e impresiones
 

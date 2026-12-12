@@ -24,6 +24,22 @@ public sealed class PacienteDto
     public string? ContactoEmergenciaNombre { get; init; }
     public string? ContactoEmergenciaTelefono { get; init; }
     public string? Rtn { get; init; }
+    /// <summary>Fase 9D: un paciente inactivo no recibe citas, atenciones, documentos ni consumos.</summary>
+    public bool Activo { get; init; }
+    /// <summary>Último cambio de estado (desactivar o reactivar): fecha, usuario y motivo.</summary>
+    public DateTime? FechaEstado { get; init; }
+    public string? UsuarioEstado { get; init; }
+    public string? MotivoEstado { get; init; }
+}
+
+/// <summary>Desactivar o reactivar un paciente (PAC-01 · EDITAR), con motivo obligatorio.</summary>
+public sealed class PacienteEstadoRequest
+{
+    public bool Activo { get; init; }
+
+    [Required(ErrorMessage = "El motivo es obligatorio.")]
+    [StringLength(500, ErrorMessage = "El motivo admite hasta 500 caracteres.")]
+    public string Motivo { get; init; } = "";
 }
 
 public sealed class PacienteGuardarRequest

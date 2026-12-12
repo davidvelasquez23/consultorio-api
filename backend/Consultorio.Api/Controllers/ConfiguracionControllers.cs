@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Consultorio.Api.Auth;
 using Consultorio.Api.Dtos;
 using Consultorio.Api.Services;
@@ -149,4 +150,39 @@ public sealed class SucursalesController(ISucursalesService servicio) : Consulto
     public async Task<ActionResult<ApiResponse<SucursalDto>>> CambiarEstado(int id, [FromBody] EstadoRequest request) =>
         Ok(ApiResponse.Ok(await servicio.CambiarEstadoAsync(id, request.Activo, UsuarioId, Ip),
             request.Activo ? "Sucursal activada." : "Sucursal desactivada."));
+}
+
+/// <summary>CFG-05 Cierre de mes (Fase 9C): general para toda la empresa. Cerrar en orden (EDITAR), reabrir solo el
+/// último con motivo (ANULAR), historial con la foto de REP-03 de cada cierre (VER).</summary>
+[Route("api/cfg/cierre-mes")]
+public sealed class CierreMesController(ICierreMesService servicio) : ConsultorioControllerBase
+{
+    private const string P = "CFG-05";
+
+    /// <summary>Último cerrado, siguiente por cerrar, si se puede cerrar, vista previa y avisos.</summary>
+    [HttpGet]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Estado() =>
+        Ok(ApiResponse.Ok(await servicio.EstadoAsync()));
+
+    [HttpGet("historial")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<ListadoConTope<CierreMesHistorialDto>>>> Historial() =>
+        Ok(ApiResponse.Ok(await servicio.HistorialAsync()));
+
+    /// <summary>La foto de REP-03 guardada en un cierre del historial.</summary>
+    [HttpGet("historial/{id:int}")]
+    [Permiso(P, Acciones.Ver)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Foto(int id) =>
+        Ok(ApiResponse.Ok(await servicio.FotoAsync(id)));
+
+    [HttpPost("cerrar")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Cerrar([FromBody] CierreMesRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CerrarAsync(request, UsuarioId, Ip), $"Mes {request.Mes:00}/{request.Anio} cerrado."));
+
+    [HttpPost("reabrir")]
+    [Permiso(P, Acciones.Anular)]
+    public async Task<ActionResult<ApiResponse<JsonElement>>> Reabrir([FromBody] ReaperturaMesRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.ReabrirAsync(request, UsuarioId, Ip), $"Mes {request.Mes:00}/{request.Anio} reabierto."));
 }

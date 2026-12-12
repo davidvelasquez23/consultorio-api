@@ -72,8 +72,8 @@ public sealed class RolesController(IRolesService servicio) : ConsultorioControl
 
     [HttpGet]
     [Permiso(P, Acciones.Ver)]
-    public async Task<ActionResult<ApiResponse<IReadOnlyList<RolDto>>>> Listar() =>
-        Ok(ApiResponse.Ok(await servicio.ListarAsync()));
+    public async Task<ActionResult<ApiResponse<IReadOnlyList<RolDto>>>> Listar([FromQuery] bool? activo) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(activo)));
 
     [HttpPost]
     [Permiso(P, Acciones.Crear)]

@@ -4,7 +4,7 @@
 > al día en cada fase: convenciones (§1–§8), esquema real (§9) y catálogo de
 > códigos de error (§10).
 >
-> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9B y su revisión (migraciones V001 a V047).
+> Creado en la Fase 0 (2026-12-06). Al día con la Fase 9D (migraciones V001 a V052).
 
 ## 1. Esquemas
 
@@ -172,8 +172,10 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 10 | Egreso | `FOR UPDATE` sobre `egr.egreso` |
 
 - La verificación de período abierto (`cfg.fn_periodo_verificar_abierto(fecha)`) toma el nivel 1 y comprueba el estado **dentro de la misma transacción** que modifica los datos.
+- **Cierre de mes (Fase 9C):** cerrar y reabrir toman primero `pg_advisory_xact_lock(hashtext('cfg.cierre_mes_accion'), 0)` (solo ellos: se ordenan entre sí y cada uno ve el estado que dejó el anterior) y después el candado **exclusivo** del mes (nivel 1). El cierre espera a las operaciones en curso del mes; las que esperaban al cierre ven el mes cerrado (51123). Los meses anteriores al primer cierre se tratan como cerrados al validar. **Límite conocido:** el primer cierre solo toma el candado de su propio mes, así que una operación en curso con fecha anterior a ese mes podría confirmarse mientras se cierra.
 - Los correlativos se asignan con `UPDATE … RETURNING` sobre la fila bloqueada, no con secuencias (las secuencias dejan huecos). Las recetas y constancias sí usan secuencias porque pueden tener huecos (especificación §7).
 - Las pruebas de concurrencia de cada fase verifican este orden.
+- **Estado del paciente (Fase 9D, `pac.fn_paciente_cambiar_estado`):** toma solo el paciente `FOR UPDATE`. Las citas, atenciones, recetas (V051, solo por su trigger), incapacidades, antecedentes, documentos y consumos lo toman `FOR KEY SHARE` (trigger y llave foránea), así que nadie sube de nivel su bloqueo: la operación espera al cambio de estado en curso y ve el nuevo (51324), y el cambio de estado espera a la operación en curso y ve sus citas (51323).
 - **Emisión (Fase 6A, `fac.fn_documento_emitir`):** 1 mes de hoy → 2 sucursal → atención, paciente, médico y formas de pago `FOR SHARE` → 4 tipo de documento → 5 CAI `FOR UPDATE` (solo la factura) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso (insert). **Fase 9B:** después de la sucursal, 3 la caja abierta del usuario `FOR SHARE` (cerrar la caja espera a las emisiones en curso y una emisión que esperaba al cierre ve la caja cerrada).
 - **Anulación (Fase 6B, `fac.fn_documento_anular`):** 1 mes del documento y mes de hoy → 2 sucursal → **(Fase 9B)** candado del usuario y 3 la caja del documento y la caja abierta de quien anula en esta sucursal, `FOR UPDATE` por id → 6 documento `FOR UPDATE` (el estado se vuelve a leer con el bloqueo) → 9 artículos `FOR SHARE` y existencias `FOR UPDATE` → 10 egreso `FOR UPDATE`. No toma tipo de documento ni CAI: `facturas_emitidas` no baja. La salida `DEVOLUCION` (7) se inserta al final, con la caja ya bloqueada.
 - **Caja (Fase 9B):** abrir: 1 mes de hoy → 2 sucursal → candado del usuario. Salida: 1 mes de hoy → 2 sucursal → 3 caja propia `FOR UPDATE` → categoría y proveedor `FOR SHARE` → 8 candado del par (si trae proveedor y número) → 10 egreso (insert). Anular salida: 1 mes de la salida → 2 sucursal → 3 caja → 7 salida `FOR UPDATE` → 10 egreso `FOR UPDATE`. Cerrar: 2 sucursal → 3 caja `FOR UPDATE` (el estado se vuelve a leer con el bloqueo). Desactivar una sucursal (CFG-06) la toma `FOR UPDATE` y luego busca cajas abiertas (51140): una apertura en curso termina antes o falla con 51139.
@@ -245,6 +247,11 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 45 | `V045__fac_caja.sql` | 9B | `8430c6fd…` |
 | 46 | `V046__fac_caja_sin_caja.sql` | 9B | `d88291b0…` |
 | 47 | `V047__fac_caja_limpieza_pruebas.sql` | 9B (revisión) | `1f357b1b…` |
+| 48 | `V048__cfg_cierre_mes.sql` | 9C | `47f71002…` |
+| 49 | `V049__egr_mes_cerrado_antes_del_primer_cierre.sql` | 9C | `8edae6ea…` |
+| 50 | `V050__pac_paciente_estado.sql` | 9D | `04d1c681…` |
+| 51 | `V051__cli_receta_paciente_inactivo.sql` | 9D | `05e542f6…` |
+| 52 | `V052__cli_incapacidad_antecedente_paciente_inactivo.sql` | 9D | `90d80d67…` |
 
 ### `public`
 
@@ -308,9 +315,32 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 
 | Objeto | Descripción |
 |---|---|
-| `cfg.cierre_mes` | `anio`, `mes` (únicos juntos), `estado` `CERRADO` \| `REABIERTO`, `version`, fecha y usuario de cierre y de reapertura. La pantalla CFG-05 llega en la Fase 9 |
+| `cfg.cierre_mes` | `anio`, `mes` (únicos juntos), `estado` `CERRADO` \| `REABIERTO`, `version`, fecha y usuario de cierre y de reapertura. La pantalla CFG-05 llegó en la Fase 9C (V048, abajo) |
 | `cfg.fn_periodo_clave(p_fecha) → integer` | `yyyymm` |
-| `cfg.fn_periodo_verificar_abierto(p_fecha)` | `pg_advisory_xact_lock_shared(hashtext('cfg.cierre_mes'), yyyymm)` (nivel 1 del orden de bloqueos) y 51123 si el mes está cerrado. Toda operación fechada (fac, caja, inv, egr) la llama primero |
+| `cfg.fn_periodo_verificar_abierto(p_fecha)` | `pg_advisory_xact_lock_shared(hashtext('cfg.cierre_mes'), yyyymm)` (nivel 1 del orden de bloqueos) y 51123 si el mes está cerrado. Toda operación fechada (fac, caja, inv, egr) la llama primero. **V048:** también 51123 si el mes es anterior al primer mes con fila en `cfg.cierre_mes` |
+
+#### Fase 9C: cierre de mes, CFG-05 (V048)
+
+Especificación §4.2 y §10.4. **Decisiones del usuario (2026-12-12):** el primer mes que se cierra es el más antiguo con operaciones (documentos, cajas, salidas de caja, movimientos de inventario, ajustes, compras, egresos o consumos; sin operaciones, el mes anterior al de hoy) y después siempre el siguiente al último cerrado; los meses anteriores al primer cierre quedan cerrados; una caja abierta no impide cerrar, pero la vista previa y la confirmación advierten las cajas abiertas y las existencias negativas; REP-03 se calcula en vivo y avisa que la foto oficial está en CFG-05; el cierre es general para toda la empresa.
+
+| Objeto | Descripción |
+|---|---|
+| `cfg.cierre_mes_historial` | Una fila por acción: `accion` `CIERRE` (con `foto` jsonb, sin motivo) o `REAPERTURA` (con `motivo` hasta 500, sin foto), `version`, `fecha` (`cfg.fn_ahora()`), `usuario_id`. `ix_cierre_mes_historial_mes` |
+| `cfg.fn_cierre_mes_proteger()` | Triggers de fila (`UPDATE`/`DELETE`) y de `TRUNCATE` en `cfg.cierre_mes` y `cfg.cierre_mes_historial` → 51145. En `cfg.cierre_mes` se permite `UPDATE` sin cambiar `cierre_mes_id`, `anio` ni `mes`. El historial no cambia. **Excepción autorizada por el usuario (a revisar en la Fase 10):** `DELETE` con `cfg.limpiando_pruebas_concurrencia = 'si'` puesta con `set_config(…, true)` en la propia transacción y solo de filas con `anio = 2000`: la limpieza de `CierreMesConcurrenciaTests`. Ninguna función de la aplicación pone esa variable |
+| `cfg.fn_mes_de_clave(yyyymm) → date` | Primer día del mes |
+| `cfg.fn_mes_primera_operacion() → date` | Mes más antiguo con operaciones (ver arriba); sin operaciones, el mes anterior al de hoy |
+| `cfg.fn_mes_siguiente_cierre() → date` | Primer mes no `CERRADO` desde el inicio (la fila más antigua de `cfg.cierre_mes` o, sin filas, el mes de la primera operación) |
+| `cfg.fn_mes_ultimo_cerrado() → date` | El mes anterior al siguiente por cerrar, si hay alguna fila; si no, null. `GET /api/sistema/fecha` lo devuelve como `ultimoMesCerrado` (`yyyy-MM`) |
+| `cfg.fn_cierre_avisos(p_mes) → jsonb` | `{cajasAbiertas: [{cajaSesionId, usuario, sucursal, fechaApertura}], existenciasNegativas: [{articuloId, codigo, articulo, sucursal, cantidad}]}`. Cajas `ABIERTA` abiertas antes del fin del mes y existencias < 0. No impiden cerrar |
+| `cfg.fn_cierre_estado() → jsonb` | CFG-05 · `VER`: `{hoy, ultimoCerrado 'yyyy-MM', siguiente {anio, mes}, puedeCerrar, motivoNoCierra, reabrible {anio, mes, version}, vistaPrevia (rep.fn_utilidad_mes_json si se puede cerrar), avisos}` |
+| `cfg.fn_cierre_mes_validar(anio, mes) → date` | 51147 si el mes no es válido |
+| `cfg.fn_mes_cerrar(p_anio, p_mes, p_usuario_accion_id, p_direccion_ip) → integer` | CFG-05 · `EDITAR`. Candado de acción `pg_advisory_xact_lock(hashtext('cfg.cierre_mes_accion'), 0)` → 51147 → 51141 si no es el siguiente → 51142 si no ha terminado → candado **exclusivo** del mes (espera a las operaciones en curso) → foto `rep.fn_utilidad_mes_json` y avisos → `cfg.cierre_mes` `CERRADO` (nueva, o versión + 1 si estaba reabierto) → historial `CIERRE` → bitácora CFG-05 `EDITAR` con `{mes, version, historialId, cajasAbiertas, existenciasNegativas}` (conteos). Devuelve el id del historial |
+| `cfg.fn_mes_reabrir(p_anio, p_mes, p_motivo, p_usuario_accion_id, p_direccion_ip) → integer` | CFG-05 · `ANULAR`. 51143 motivo (1 a 500) → candado de acción → 51144 si no es el último cerrado (o no hay ninguno) → candado exclusivo del mes → `REABIERTO` con fecha, usuario y motivo → historial `REAPERTURA` → bitácora CFG-05 `ANULAR`. Las fotos anteriores no cambian; al volver a cerrar hay versión y foto nuevas |
+| `cfg.fn_cierre_historial_listar(p_limite)` | CFG-05 · `VER`: acciones, la más reciente primero, con `total_filas` (listado con tope) |
+| `cfg.fn_cierre_foto(p_historial_id) → jsonb` | `{cierreMesHistorialId, anio, mes, version, fecha, usuario, foto}`; 51146 (`NO_ENCONTRADO`) si no es un `CIERRE` |
+| `seg.pantalla` | V048 habilita CFG-05: desde la 9C todas las pantallas están habilitadas |
+
+V049 reemplaza `egr.fn_mes_cerrado` (ayuda "mes cerrado" de EGR-01) con la misma regla: también los meses anteriores al primer cierre.
 
 #### Fase 3B: textos (V013)
 
@@ -385,6 +415,20 @@ No aplica el bloqueo por mes cerrado (D7). Bitácora `PAC-01` (`CREAR`, `EDITAR`
 | `pac.fn_cita_cancelar(p_id, p_motivo, ...)` | 51320 sin motivo |
 | `pac.fn_cita_atender(p_id, ...)` | 51321 si la cita es de un día futuro |
 | `seg.pantalla` | V020 habilita PAC-01 y PAC-02 |
+
+#### Fase 9D: estado del paciente (V050 a V052)
+
+Reemplaza la decisión F4A-5 ("los pacientes no se desactivan"). Bitácora `PAC-01` `DESACTIVAR` / `ACTIVAR` con `{activo, motivo}`.
+
+| Objeto | Descripción |
+|---|---|
+| `pac.paciente` (columnas nuevas) | `activo` (por omisión `true`), `fecha_estado`, `usuario_estado_id`, `motivo_estado(500)`: el último cambio de estado, los tres juntos o ninguno (`ck_paciente_estado`) |
+| `pac.fn_paciente_buscar(p_texto, p_limite, p_id, p_activo)` | La búsqueda de `fn_paciente_listar` con los datos del estado y el filtro `p_activo` (`true` activos, `false` inactivos, `NULL` todos). `pac.fn_paciente_listar` queda **sin uso**: cambiar su resultado exigía borrarla |
+| `pac.fn_paciente_cambiar_estado(p_id, p_activo, p_motivo, p_usuario_accion_id, p_direccion_ip)` | Paciente `FOR UPDATE`; 51322, 51301, 51325. Al desactivar, 51323 si tiene citas `PROGRAMADA` con inicio posterior a `cfg.fn_ahora()` |
+| `pac.fn_paciente_verificar_activo()` y sus triggers `BEFORE INSERT` | `tg_cita_paciente_activo` (`pac.cita`), `tg_atencion_paciente_activo` (`cli.atencion`), `tg_documento_paciente_activo` (`fac.documento`) y `tg_consumo_paciente_activo` (`egr.consumo`): llaman a `pac.fn_paciente_exigir_activo`. Lo ya registrado se sigue editando, anulando e imprimiendo |
+| `pac.fn_paciente_exigir_activo(p_paciente_id)` (V051) | Paciente `FOR KEY SHARE` y 51324 si está inactivo |
+| `cli.fn_receta_verificar_paciente_activo()` y `tg_receta_paciente_activo` (V051) | `BEFORE INSERT` en `cli.receta`: la receta no guarda el paciente, lo toma de su atención. Ver, imprimir y anular recetas existentes no cambia |
+| `tg_antecedente_paciente_activo` (`cli.antecedente`) y `tg_incapacidad_paciente_activo` (`cli.constancia`, solo `WHEN tipo = 'INCAPACIDAD'`) (V052) | `BEFORE INSERT` con `pac.fn_paciente_verificar_activo`. Las notas aclaratorias y las constancias comunes se permiten; editar o marcar como no vigente un antecedente y anular una incapacidad no cambia |
 
 ### `cli` (Fase 4B)
 
@@ -608,7 +652,7 @@ Especificación §4.8. **Decisiones del usuario (2026-12-08):** proveedor y núm
 | `egr.egreso` | **Columnas nuevas** `fecha_modificacion`, `usuario_modificacion_id`. `ck_egreso_documento` (en `MANUAL`, número solo con proveedor) y `ck_egreso_numero_documento` (sin espacios a los lados). `uq_egreso_documento (proveedor_id, upper(numero_documento)) WHERE origen = 'MANUAL' AND estado = 'VIGENTE'` con los dos presentes (la API lo traduce a mensaje de negocio) |
 | `egr.egreso_comprobante` | Historial de comprobantes del gasto: `nombre_archivo`, `tipo_mime` (PDF, JPEG, PNG), `tamano_bytes` 1..10 MB, `clave` única del almacén (carpeta `comprobantes/`), `vigente`, creación y reemplazo (fecha y usuario, `CHECK`). `uq_egreso_comprobante_vigente (egreso_id) WHERE vigente`: uno vigente por gasto. El reemplazado queda `vigente = false` y su archivo se conserva |
 | `egr.fn_egreso_proteger()` | Triggers de fila y de `TRUNCATE` en `egr.egreso` y `egr.egreso_comprobante` → 51715. Permite: `VIGENTE` → `ANULADO` con sus datos (cualquier origen); en un `MANUAL` vigente, cambiar los campos editables y su auditoría; en el comprobante, solo vigente → no vigente con fecha y usuario |
-| `egr.fn_mes_cerrado(fecha)` | Solo para mostrar; las operaciones usan `cfg.fn_periodo_verificar_abierto` |
+| `egr.fn_mes_cerrado(fecha)` | Solo para mostrar; las operaciones usan `cfg.fn_periodo_verificar_abierto`. V049: también cerrado si es anterior al primer cierre |
 | `egr.fn_documento_par_bloquear(proveedor, numero)`, `egr.fn_documento_par_verificar(...)` | Candado del par (el mismo de la compra) y 51708 (otro gasto manual vigente) / 51709 (compra vigente). Al editar, el gasto no choca consigo mismo |
 | `egr.fn_gasto_validar`, `fn_gasto_categoria_verificar`, `fn_gasto_proveedor_verificar`, `fn_comprobante_validar`, `fn_egreso_json` | Validaciones sin bloqueos (51701–51707, 51716); categoría activa y no de sistema (`FOR SHARE`); proveedor activo (`FOR SHARE`); foto para la bitácora |
 | `egr.fn_gasto_registrar(p_sucursal_id, p_categoria_gasto_id, p_fecha, p_monto, p_proveedor_id, p_numero_documento, p_descripcion, p_comprobante_nombre, p_comprobante_tipo, p_comprobante_tamano, p_comprobante_clave, p_usuario_accion_id, p_direccion_ip) → integer` | EGR-01 · `CREAR`. Fecha no futura, monto > 0 (2 decimales, ≤ 99 999 999.99), descripción 1..500 → mes del gasto abierto → sucursal → categoría y proveedor → par → egreso `MANUAL` y, si viene, el comprobante → bitácora |
@@ -835,6 +879,13 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51138 | — (422) | Es la única sucursal activa: no se puede desactivar. | `cfg.fn_sucursal_cambiar_estado` |
 | 51139 | — (422) | La sucursal no existe o está inactiva. | `cfg.fn_sucursal_verificar_activa` |
 | 51140 | — (422) | La sucursal tiene una caja abierta: ciérrela antes de desactivar la sucursal. | `cfg.fn_sucursal_cambiar_estado` |
+| 51141 | — (422) | Los meses se cierran en orden: el siguiente por cerrar es MM/YYYY. | `cfg.fn_mes_cerrar` |
+| 51142 | — (422) | El mes MM/YYYY todavía no termina: se podrá cerrar desde el DD/MM/YYYY. | `cfg.fn_mes_cerrar` |
+| 51143 | — (422) | El motivo de la reapertura es obligatorio (hasta 500 caracteres). | `cfg.fn_mes_reabrir` |
+| 51144 | — (422) | Solo se reabre el último mes cerrado: MM/YYYY. / No hay un mes cerrado que se pueda reabrir. | `cfg.fn_mes_reabrir` |
+| 51145 | — (422) | Los cierres de mes y su historial no se modifican ni se borran. | `cfg.fn_cierre_mes_proteger` |
+| 51146 | `NO_ENCONTRADO` (404) | El cierre no existe. | `cfg.fn_cierre_foto` |
+| 51147 | — (422) | Indique un mes válido (mes de 1 a 12 y año de 2000 a 2100). | `cfg.fn_cierre_mes_validar` |
 
 | 51201 | `NO_ENCONTRADO` (404) | El impuesto no existe. | `cat.fn_impuesto_editar`, `cat.fn_impuesto_verificar` |
 | 51202 | — (422) | El nombre es obligatorio. | Funciones de crear y editar de `cat` |
@@ -882,6 +933,10 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51319 | — (422) | La cita ya está atendida/cancelada: no se puede cambiar. | `pac.fn_cita_bloquear_programada` |
 | 51320 | — (422) | El motivo de la cancelación es obligatorio. | `pac.fn_cita_cancelar` |
 | 51321 | — (422) | Una cita de un día futuro no se puede marcar como atendida. | `pac.fn_cita_atender` |
+| 51322 | — (422) | El motivo es obligatorio (hasta 500 caracteres). | `pac.fn_paciente_cambiar_estado` |
+| 51323 | — (422) | El paciente tiene N citas programadas a futuro: cancélelas o atiéndalas antes de desactivarlo. | `pac.fn_paciente_cambiar_estado` |
+| 51324 | — (422) | El paciente está inactivo: reactívelo en Pacientes para registrarle citas, atenciones, recetas, incapacidades, antecedentes, documentos o consumos. | `pac.fn_paciente_exigir_activo` (triggers) |
+| 51325 | — (422) | El paciente ya está activo/inactivo. | `pac.fn_paciente_cambiar_estado` |
 | 51401 | `NO_ENCONTRADO` (404) | El antecedente no existe. | `cli.fn_antecedente_editar` |
 | 51402 | — (422) | El tipo de antecedente debe ser alergia, enfermedad crónica, cirugía o medicamento. | `cli.fn_antecedente_validar` |
 | 51403 | — (422) | La descripción del antecedente es obligatoria. | `cli.fn_antecedente_validar` |
@@ -1082,7 +1137,7 @@ Errores de la API sin código (Fase 3A): el logo se valida también en la API po
 
 ## 11. Acciones por pantalla (F2-5)
 
-Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04. En la Fase 7: EGR-01 (V038) y EGR-02 (V039). En la Fase 8A (V040): REP-01 a REP-06. En la Fase 9B (V045): FAC-05. CLI-05 muestra los insumos del paciente con EGR-02 · `VER`.
+Fuente: `seg.pantalla_accion` (V006), verificada con el MCP. 47 pantallas, 122 acciones (V027 agrega `ELIMINAR` en CLI-05; V028 agrega CFG-06 con `VER`, `CREAR`, `EDITAR`). `VER` muestra la pantalla en el menú; el rol de sistema las tiene todas. `ANULAR` y `ELIMINAR` se verifican siempre en la base, sin caché. Habilitadas en la Fase 2: SEG-02, SEG-03, SEG-04 y SEG-06. En la Fase 3A (V011): CFG-01 a CFG-04. En la Fase 3B (V016): MNT-01 a MNT-08. En la Fase 4A (V020): PAC-01 y PAC-02. En la Fase 4B (V025): CLI-01 a CLI-05. En la Fase 4C (V028): CFG-06. En la Fase 5A (V032): INV-01, INV-03, INV-04 e INV-05. En la Fase 5B (V033): INV-02. En la Fase 6A (V035): FAC-01. En la Fase 6B (V037): FAC-03 y FAC-04. En la Fase 7: EGR-01 (V038) y EGR-02 (V039). En la Fase 8A (V040): REP-01 a REP-06. En la Fase 9B (V045): FAC-05. En la Fase 9C (V048): CFG-05, con lo que todas las pantallas quedan habilitadas. CLI-05 muestra los insumos del paciente con EGR-02 · `VER`.
 
 | Módulo | Pantalla | Acciones |
 |---|---|---|

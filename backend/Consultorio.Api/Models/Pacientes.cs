@@ -1,6 +1,6 @@
 namespace Consultorio.Api.Models;
 
-/// <summary>Fila de pac.fn_paciente_listar.</summary>
+/// <summary>Fila de pac.fn_paciente_buscar (V050; antes pac.fn_paciente_listar).</summary>
 public sealed class PacienteFila
 {
     public int PacienteId { get; init; }
@@ -18,6 +18,10 @@ public sealed class PacienteFila
     public string? ContactoEmergenciaNombre { get; init; }
     public string? ContactoEmergenciaTelefono { get; init; }
     public string? Rtn { get; init; }
+    public bool Activo { get; init; }
+    public DateTime? FechaEstado { get; init; }
+    public string? UsuarioEstado { get; init; }
+    public string? MotivoEstado { get; init; }
     public long TotalFilas { get; init; }
 }
 

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Consultorio.Api.Controllers;
 
-// PAC-01 y PAC-02. Los pacientes no se desactivan (F4A-5). En la agenda, reprogramar, cancelar y
+// PAC-01 y PAC-02. Desde la Fase 9D los pacientes se desactivan y reactivan con motivo (PAC-01 · EDITAR). En la agenda, reprogramar, cancelar y
 // marcar atendida usan EDITAR (PAC-02 no tiene ANULAR).
 
 /// <summary>PAC-01 Pacientes.</summary>
@@ -14,11 +14,12 @@ public sealed class PacientesController(IPacientesService servicio) : Consultori
 {
     private const string P = "PAC-01";
 
-    /// <summary>Búsqueda rápida sin tildes: nombre (cada palabra), identificación o teléfono.</summary>
+    /// <summary>Búsqueda rápida sin tildes: nombre (cada palabra), identificación o teléfono. activo: sin él, todos.</summary>
     [HttpGet]
     [Permiso(P, Acciones.Ver)]
-    public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteDto>>>> Listar([FromQuery] string? texto) =>
-        Ok(ApiResponse.Ok(await servicio.ListarAsync(texto)));
+    public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteDto>>>> Listar([FromQuery] string? texto,
+        [FromQuery] bool? activo) =>
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(texto, activo)));
 
     [HttpGet("{id:int}")]
     [Permiso(P, Acciones.Ver)]
@@ -35,6 +36,13 @@ public sealed class PacientesController(IPacientesService servicio) : Consultori
     [Permiso(P, Acciones.Editar)]
     public async Task<ActionResult<ApiResponse<PacienteDto>>> Editar(int id, [FromBody] PacienteGuardarRequest request) =>
         Ok(ApiResponse.Ok(await servicio.EditarAsync(id, request, UsuarioId, Ip), "Paciente actualizado."));
+
+    /// <summary>Desactivar o reactivar, con motivo (Fase 9D). 51323 si tiene citas programadas a futuro.</summary>
+    [HttpPut("{id:int}/estado")]
+    [Permiso(P, Acciones.Editar)]
+    public async Task<ActionResult<ApiResponse<PacienteDto>>> CambiarEstado(int id, [FromBody] PacienteEstadoRequest request) =>
+        Ok(ApiResponse.Ok(await servicio.CambiarEstadoAsync(id, request, UsuarioId, Ip),
+            request.Activo ? "Paciente reactivado." : "Paciente desactivado."));
 }
 
 /// <summary>PAC-02 Agenda.</summary>
@@ -52,11 +60,11 @@ public sealed class CitasController(IAgendaService servicio, IPacientesService p
     public async Task<ActionResult<ApiResponse<AgendaOpcionesDto>>> Opciones() =>
         Ok(ApiResponse.Ok(await servicio.OpcionesAsync(UsuarioId)));
 
-    /// <summary>Buscar el paciente de una cita (sin exigir PAC-01).</summary>
+    /// <summary>Buscar el paciente de una cita (sin exigir PAC-01): solo activos (Fase 9D).</summary>
     [HttpGet("pacientes")]
     [Permiso(P, Acciones.Ver)]
     public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteDto>>>> BuscarPacientes([FromQuery] string? texto) =>
-        Ok(ApiResponse.Ok(await pacientes.ListarAsync(texto, LimitePacientes)));
+        Ok(ApiResponse.Ok(await pacientes.ListarAsync(texto, true, LimitePacientes)));
 
     /// <summary>Citas que empiezan entre desde y hasta (incluidas, máximo 31 días).</summary>
     [HttpGet]

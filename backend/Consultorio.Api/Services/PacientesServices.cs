@@ -13,16 +13,20 @@ namespace Consultorio.Api.Services;
 
 public interface IPacientesService
 {
-    Task<ListadoConTope<PacienteDto>> ListarAsync(string? texto, int limite = ListadoConTope<object>.LimitePorDefecto);
+    /// <summary>activo: true solo activos, false solo inactivos, null todos.</summary>
+    Task<ListadoConTope<PacienteDto>> ListarAsync(string? texto, bool? activo, int limite = ListadoConTope<object>.LimitePorDefecto);
     Task<PacienteDto> ObtenerAsync(int id);
     Task<PacienteDto> CrearAsync(PacienteGuardarRequest r, int usuarioAccionId, string? ip);
     Task<PacienteDto> EditarAsync(int id, PacienteGuardarRequest r, int usuarioAccionId, string? ip);
+    Task<PacienteDto> CambiarEstadoAsync(int id, PacienteEstadoRequest r, int usuarioAccionId, string? ip);
 }
 
 public sealed class PacientesService(IPacientesRepository repositorio) : IPacientesService
 {
-    public async Task<ListadoConTope<PacienteDto>> ListarAsync(string? texto, int limite = ListadoConTope<object>.LimitePorDefecto) =>
-        ListadoConTope<PacienteDto>.Crear(await repositorio.ListarPacientesAsync(texto, limite), f => f.TotalFilas, Mapear, limite);
+    public async Task<ListadoConTope<PacienteDto>> ListarAsync(string? texto, bool? activo,
+        int limite = ListadoConTope<object>.LimitePorDefecto) =>
+        ListadoConTope<PacienteDto>.Crear(await repositorio.ListarPacientesAsync(texto, limite, null, activo), f => f.TotalFilas,
+            Mapear, limite);
 
     public async Task<PacienteDto> ObtenerAsync(int id) =>
         Mapear(Catalogo.Uno(await repositorio.ListarPacientesAsync(null, 1, id), "El paciente no existe."));
@@ -33,6 +37,12 @@ public sealed class PacientesService(IPacientesRepository repositorio) : IPacien
     public async Task<PacienteDto> EditarAsync(int id, PacienteGuardarRequest r, int usuarioAccionId, string? ip)
     {
         await repositorio.EditarPacienteAsync(id, r, usuarioAccionId, ip);
+        return await ObtenerAsync(id);
+    }
+
+    public async Task<PacienteDto> CambiarEstadoAsync(int id, PacienteEstadoRequest r, int usuarioAccionId, string? ip)
+    {
+        await repositorio.CambiarEstadoPacienteAsync(id, r.Activo, r.Motivo, usuarioAccionId, ip);
         return await ObtenerAsync(id);
     }
 
@@ -52,7 +62,11 @@ public sealed class PacientesService(IPacientesRepository repositorio) : IPacien
         Direccion = f.Direccion,
         ContactoEmergenciaNombre = f.ContactoEmergenciaNombre,
         ContactoEmergenciaTelefono = f.ContactoEmergenciaTelefono,
-        Rtn = f.Rtn
+        Rtn = f.Rtn,
+        Activo = f.Activo,
+        FechaEstado = f.FechaEstado,
+        UsuarioEstado = f.UsuarioEstado,
+        MotivoEstado = f.MotivoEstado
     };
 }
 

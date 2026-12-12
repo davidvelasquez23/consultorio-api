@@ -585,8 +585,9 @@ public sealed class CajaBaseTests
         Assert.Equal(1, await db.ExecuteAsync(BorrarSalida, new { salida }));
         Assert.Equal(1, await db.ExecuteAsync(BorrarCaja, new { caja }));
 
-        // Ninguna función de la aplicación pone la variable: solo la limpieza de las pruebas
+        // Ninguna función de la aplicación pone la variable: solo la limpieza de las pruebas (la del cierre de mes, V048,
+        // tiene la suya en cfg.fn_cierre_mes_proteger)
         Assert.Equal(0L, await db.ScalarAsync<long>(
-            "SELECT count(*) FROM pg_proc WHERE prosrc LIKE '%limpiando_pruebas_concurrencia%' AND proname <> 'fn_caja_proteger'"));
+            "SELECT count(*) FROM pg_proc WHERE prosrc LIKE '%limpiando_pruebas_concurrencia%' AND proname NOT IN ('fn_caja_proteger', 'fn_cierre_mes_proteger')"));
     }
 }

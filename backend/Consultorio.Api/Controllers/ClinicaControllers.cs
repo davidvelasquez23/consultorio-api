@@ -19,7 +19,7 @@ public sealed class ExpedientePacientesController(IPacientesService servicio) : 
     [HttpGet]
     [PermisoEnAlguna(Acciones.Ver, "PAC-01", "CLI-01", "CLI-02", "CLI-03", "CLI-04", "CLI-05")]
     public async Task<ActionResult<ApiResponse<ListadoConTope<PacienteDto>>>> Listar([FromQuery] string? texto) =>
-        Ok(ApiResponse.Ok(await servicio.ListarAsync(texto)));
+        Ok(ApiResponse.Ok(await servicio.ListarAsync(texto, null))); // también inactivos: el expediente se sigue consultando
 
     [HttpGet("{id:int}")]
     [PermisoEnAlguna(Acciones.Ver, "PAC-01", "CLI-01", "CLI-02", "CLI-03", "CLI-04", "CLI-05")]
