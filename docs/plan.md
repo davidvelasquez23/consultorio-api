@@ -418,7 +418,7 @@ Lo que sigue describe la Fase 7 completa.
 
 **Dividida en dos sesiones:**
 - **8A (terminada, 2026-12-11):** REP-01 a REP-06, filtro de sucursal, impresión y Excel de REP-04. Migración V040. Detalle en `progreso.md`.
-- **8B (pendiente):** REP-07 a REP-10 y DSH-01.
+- **8B (terminada, 2026-12-11):** REP-07 a REP-10 y DSH-01. Migración V041. Detalle en `progreso.md`.
 
 **Nombres reales (8A):** `rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_utilidad` (sobre `rep.fn_utilidad_filas`, la única consulta de REP-03; la foto del cierre usa `rep.fn_utilidad_mes_json`), `rep.fn_contador_sar`, `rep.fn_recibos` y `rep.fn_historial_financiero` (con `rep.fn_historial_financiero_imprimir` para la bitácora). Filtro de sucursal: `rep.fn_sucursal_resolver` y `rep.fn_opciones`.
 
@@ -427,6 +427,9 @@ Lo que sigue describe la Fase 7 completa.
 - REP-09: solo los consumos de EGR-02.
 - REP-10: "consumidos" suma el consumo interno y las líneas no cobradas.
 - DSH-01, permisos por bloque: ingresos con REP-01 · `VER`, citas con PAC-02 · `VER`, existencias con INV-05 · `VER` y CAI con FAC-01 · `VER` o CFG-02 · `VER`. Los bloques van en Inicio y en su ruta.
+- (Al iniciar la 8B) Inicio muestra los bloques sin exigir DSH-01 · `VER`; REP-10 con ranking de 10, 20 (por omisión) o 50; REP-07 incluye los inactivos con existencia distinta de cero; las citas del día son las de la sucursal y, si el usuario está ligado a un médico, la casilla "Solo mis citas" viene marcada por omisión.
+
+**Nombres reales (8B):** `rep.fn_existencias_valorizadas`, `rep.fn_movimientos_inventario`, `rep.fn_consumo_interno`, `rep.fn_articulos_mas_movidos` y `rep.fn_dashboard`; API `GET /api/dsh` y `DashboardService`.
 
 ### Base de datos
 - Funciones de consulta en `rep` (`rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_utilidad_mes` — reutilizada por la fotografía del cierre —, `rep.fn_contador_sar`, `rep.fn_recibos`, `rep.fn_historial_financiero_paciente`, `rep.fn_existencias_valorizadas`, `rep.fn_movimientos_inventario`, `rep.fn_consumo_interno`, `rep.fn_articulos_mas_movidos`) e índices de apoyo.

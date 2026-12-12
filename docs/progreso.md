@@ -1480,3 +1480,107 @@ El usuario revisó la 8A y aprobó los valores por omisión. Antes de la 8B pidi
 
 - **Backend: 474 en total, 473 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 4 s (antes, unos 4 min). Durante la corrida, `pg_stat_activity` mostró siempre 4 conexiones de `Consultorio.Tests`; al terminar, ninguna. La base quedó limpia.
 - **Frontend:** sin cambios.
+
+---
+
+## Fase 8B · 2026-12-11 · Reportes REP-07 a REP-10 y dashboard DSH-01
+
+Conexión confirmada con el MCP: `clinica_kw1m`, en la versión 40 al empezar.
+
+### Decisiones del usuario al iniciar la 8B
+
+Aprobó las cuatro recomendaciones y agregó una:
+1. **Inicio** muestra cada bloque solo con su permiso, sin exigir DSH-01 · `VER`. DSH-01 · `VER` es para la ruta `/dsh/DSH-01` y su entrada del menú.
+2. **REP-10:** ranking de 10, 20 (por omisión) o 50 artículos.
+3. **REP-07** incluye los artículos inactivos con existencia distinta de cero (como INV-01). Los que no controlan inventario no salen.
+4. **DSH-01, citas del día:** las de toda la sucursal. **Agregado del usuario:** si el usuario está ligado a un médico, el bloque trae la casilla "Solo mis citas", marcada por omisión; al desmarcarla ve todas las de la sucursal.
+
+Quedaron en la especificación (§4.9) y en `plan.md`.
+
+### Base de datos (`2a71aed`)
+
+- **V041** (`7d5ec311…`):
+  - `rep.fn_existencias_valorizadas` (REP-07), `rep.fn_movimientos_inventario` (REP-08), `rep.fn_consumo_interno` (REP-09), `rep.fn_articulos_mas_movidos` (REP-10) y `rep.fn_dashboard` (DSH-01);
+  - índices `ix_movimiento_fecha` e `ix_consumo_fecha`;
+  - códigos 51809–51811;
+  - habilita REP-07 a REP-10 y DSH-01.
+- Aplicada con `aplicar_migracion` y verificada en el catálogo: funciones, índices, pantallas y `schema_migrations` en la versión 41.
+- Consultas de humo sobre los datos actuales:
+  - REP-07: 2 artículos con valor 200.00 y 4 existencias negativas aparte;
+  - REP-08: 6 movimientos;
+  - REP-10: 3 artículos vendidos y la jeringa no cobrada como consumida (3.50);
+  - DSH-01: ingresos del mes 1,807.50, sin CAI activo y 77 artículos agotados.
+
+### Backend (`fbc392e`)
+
+- En `ReportesController` (`api/rep`):
+  - `existencias/opciones`, `existencias` y su impresión;
+  - `articulos`, `movimientos` y su impresión;
+  - `consumo` y su impresión;
+  - `mas-movidos` y su impresión.
+- `opciones` acepta también REP-07 a REP-10.
+- `DashboardController` (`GET api/dsh?soloMisCitas`) con `DashboardService`:
+  - entra quien tenga DSH-01 · `VER` o el permiso de algún bloque;
+  - cada bloque sin permiso llega en `null`;
+  - el CAI se calcula con `EstadoCai`, la misma regla de CFG-02 y FAC-01.
+- Rutas en `database.md` §9 (`rep`, Fase 8B).
+
+### Frontend (`ca0ed35`)
+
+- **REP-07 a REP-10** en el módulo `rep` (`CuerposInventario.jsx`): filtros, la misma presentación en pantalla y en la impresión, tablas con `Tabla` y avisos "Mostrando N de M".
+  - REP-07: categoría y texto; totales por categoría; las negativas en otra tabla, en rojo y sin valor.
+  - REP-08: rango, tipo y búsqueda de artículo (activos o no); resumen por tipo y detalle cronológico.
+  - REP-09: por artículo o por paciente.
+  - REP-10: los dos rankings, con el desglose de consumo interno y no cobrados.
+- **DSH-01** (módulo `dsh`): bloques de ingresos (hoy y el mes), CAI (estado y alertas), citas de hoy (casilla "Solo mis citas" si el usuario está ligado a un médico) y existencias bajo mínimo (los 10 primeros). Cada bloque lleva un enlace a su pantalla.
+  - Van en Inicio, antes de los accesos rápidos, y en `/dsh/DSH-01`.
+
+### Pruebas
+
+- **Backend: 501 en total, 500 en verde y 1 omitida** (R2 real), con concurrencia activada, en 6 min 25 s. Nuevas:
+  - `ReportesInventarioBaseTests` (9):
+    - existencias al costo promedio, sin las de cero, con el inactivo y la negativa aparte sin valor; categoría y tope;
+    - cada sucursal y "Todas";
+    - movimientos con resumen por tipo, filtros y tope;
+    - REP-09 solo con EGR-02 vigente, por artículo y por paciente;
+    - REP-10: vendidos = cobradas, consumidos = consumo + no cobradas, sin anulados; el ranking corta en el tope;
+    - validaciones 51803, 51805, 51809, 51810, 51811;
+    - dashboard: ingresos sin anulados ni otra sucursal, citas, bajo mínimo, CAI y bloques en `null`;
+    - "Solo mis citas" con y sin médico ligado.
+  - `ReportesInventarioHttpTests` (6):
+    - VER e IMPRIMIR de cada reporte, con encabezado;
+    - sucursal de la sesión y 403 con otra o con "Todas"; ranking 20 por omisión y 422 con 15;
+    - 404 y 422 en REP-08 sin detalles de la base;
+    - DSH-01 por rol (cada bloque con su permiso, solo DSH-01 sin bloques, y 403 sin ninguno);
+    - CAI por vencer con su alerta, y el aviso sin CAI;
+    - el médico ve sus citas por omisión y todas al desmarcar.
+  - `DashboardCaiTests` (8, unitarias): el bloque del CAI con `EstadoCai`.
+  - `ListadosConTopeHttpTests` (+4): REP-07, artículos de REP-08, detalle de REP-08 y de REP-09.
+- **Frontend: 182 de 182** (8 nuevas en `rep.test.js` y `dsh.test.js`). `lint` y `build` limpios.
+- **Base limpia** al terminar: sin datos `[PRUEBA]`/`[CONCURRENCIA]` ni conexiones de las pruebas.
+
+### Criterios que tomé, para revisión
+
+- **Rango por omisión** de REP-08, REP-09 y REP-10: el mes en curso hasta hoy (como REP-01 y REP-02). REP-07 no tiene fechas: es la existencia de hoy.
+- **Valor:** REP-07, existencia × costo promedio actual (global). REP-08, REP-09 y REP-10, el costo guardado en cada movimiento o línea.
+- **Orden:**
+  - REP-08 cronológico (con tope, se ven los primeros);
+  - REP-09 por artículo de mayor a menor valor, y por paciente por nombre;
+  - REP-10 por cantidad y, en empate, por ingresos o valor.
+- **REP-09 informa los consumos anulados aparte**, sin sumarlos, como REP-01 con los documentos.
+- **DSH-01:**
+  - los ingresos son sin ISV y sin anulados, de hoy y del mes hasta hoy;
+  - las citas incluyen las tres situaciones (programada, atendida y cancelada), con tope de 100;
+  - las existencias son las de INV-05 (bajo mínimo y agotados, solo activos);
+  - sin CAI activo, el bloque avisa que no se pueden emitir facturas SAR;
+  - no se refresca solo.
+- **Sin bitácora** en las impresiones de la 8B (solo REP-06 la tiene).
+- **El bloque del CAI** enlaza a CFG-02 si el rol lo ve; si no, a FAC-01.
+
+### Pendientes y notas
+
+- **La API local estaba corriendo** (proceso 23136) y bloqueaba `bin/`. No la detuve: compilé y probé con `--artifacts-path backend/obj/art8b` (carpeta ignorada). Para ver la 8B en local hay que reiniciar la API.
+- **77 artículos agotados** en Principal: son del catálogo, sin existencia cargada. El bloque de existencias del dashboard los mostrará hasta que haya inventario.
+- **Sin probar en el navegador.**
+
+**Siguiente:** Fase 9 (cierre de mes, notas aclaratorias, constancias y caja), en otra sesión, cuando el usuario dé el OK.

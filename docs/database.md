@@ -237,6 +237,7 @@ Toda operación toma sus bloqueos **siempre en este orden** (y dentro de un mism
 | 38 | `V038__egr_gastos_comprobantes.sql` | 7 | `36fdca59…` |
 | 39 | `V039__egr_consumo_interno.sql` | 7 | `0484fc25…` |
 | 40 | `V040__rep_ingresos_contador.sql` | 8A | `9e892ad7…` |
+| 41 | `V041__rep_inventario_dashboard.sql` | 8B | `7d5ec311…` |
 
 ### `public`
 
@@ -586,7 +587,7 @@ API de la Fase 7:
 - `api/egr/consumos`: `GET` y `GET {id}` (VER), `GET articulos` (CREAR), `GET pacientes` (VER), `GET atenciones/{id}` (CREAR), `POST` (CREAR; "Consumo N.º N registrado."), `POST {id}/anular` (ANULAR, sin caché).
 - El almacén admite dos carpetas: `adjuntos/` y `comprobantes/` (`ClaveAlmacen`). Si guardar el comprobante en la base falla, el archivo recién subido se borra del almacén; si el archivo de un comprobante falta en el almacén → 404.
 
-### `rep` (Fase 8A: V040)
+### `rep` (Fase 8A: V040; Fase 8B: V041)
 
 Especificación §4.9. Solo funciones `STABLE` de lectura que devuelven `jsonb`, sin tablas ni bloqueos. Los ingresos son los documentos **vigentes** sin ISV; los anulados se informan aparte. El ISV de los recibos se informa aparte y **no** suma a los ingresos. Los egresos son los vigentes. **Decisiones del usuario (2026-12-11):**
 - "Todas" = el administrador o un usuario asignado a todas las sucursales activas; incluye el historial de las inactivas.
@@ -631,6 +632,30 @@ API de la Fase 8A (`api/rep`; filtros comunes `sucursalId` y `todas`; sin ellos,
 - `GET recibos` y `recibos/impresion` (anio, mes). REP-05.
 - `GET pacientes?texto` (REP-06 · `VER`), `GET historial/{pacienteId}` (`VER`; desde, hasta; tope de 200, sin bitácora) y `POST historial/{pacienteId}/impresion` (`IMPRIMIR`; queda en la bitácora).
 - Las impresiones devuelven `{encabezado, reporte}`.
+
+#### Fase 8B: REP-07 a REP-10 y DSH-01 (V041)
+
+**Decisiones del usuario (2026-12-11):** REP-07 solo con la existencia actual, sin los artículos en cero (incluye los inactivos con existencia distinta de cero, como INV-01; los que no controlan inventario no salen); REP-09 solo con los consumos de EGR-02; en REP-10, "consumidos" suma el consumo interno y las líneas no cobradas, con un ranking de 10, 20 (por omisión) o 50; DSH-01 con un permiso por bloque (ingresos REP-01 · `VER`, citas PAC-02 · `VER`, existencias INV-05 · `VER`, CAI FAC-01 · `VER` o CFG-02 · `VER`), en Inicio (sin exigir DSH-01) y en su ruta; las citas del día son las de toda la sucursal, y si el usuario está ligado a un médico, la casilla "Solo mis citas" viene marcada por omisión.
+
+| Objeto | Descripción |
+|---|---|
+| `ix_movimiento_fecha`, `ix_consumo_fecha` | Índices por fecha sin sucursal (filtro "Todas") |
+| `rep.fn_existencias_base(suc, categoria, texto)` | Existencias distintas de cero de artículos con control de inventario (una fila por sucursal con "Todas"), con `valor` = round(cantidad × costo promedio, 2) solo si es positiva, y el `item` en JSON |
+| `rep.fn_existencias_valorizadas(p_sucursal_id, p_categoria_articulo_id, p_texto, p_limite)` | **REP-07:** `resumen {articulos, unidades, valor, negativas, unidadesNegativas}`, `categorias[]` (solo las positivas), `existencias` y `negativas` (cada una `{items, totalFilas, limite, truncado}`; las negativas sin valor) |
+| `rep.fn_movimientos_base(...)`, `rep.fn_movimientos_inventario(p_sucursal_id, p_desde, p_hasta, p_tipo, p_articulo_id, p_limite)` | **REP-08:** 51803, 51809 tipo, 51811 artículo. `resumen {movimientos, entradas, salidas, valorEntradas, valorSalidas}`, `tipos[]` (los seis, en orden fijo, aunque estén en cero), `articulo` del filtro y `detalle` cronológico con documento (`inv.fn_movimiento_documento`), entrada o salida, costo guardado, valor, existencia resultante y usuario |
+| `rep.fn_consumos_base(...)`, `rep.fn_consumo_interno(p_sucursal_id, p_desde, p_hasta, p_agrupar, p_limite)` | **REP-09:** 51803, 51805. Líneas de `egr.consumo` vigentes (no las no cobradas de documentos). `resumen {consumos, lineas, unidades, valor}`, `anulados {cantidad, total}`, `grupos` por `ARTICULO` (de mayor a menor valor) o `PACIENTE` (por nombre, "Sin paciente" al final) y `detalle` de líneas con tope |
+| `rep.fn_articulos_mas_movidos(p_sucursal_id, p_desde, p_hasta, p_top)` | **REP-10:** 51803, 51810. `vendidos {resumen {articulos, unidades, ingresos}, items[]}`: líneas cobradas de artículos en documentos vigentes, por cantidad e ingresos (sin ISV). `consumidos {resumen {articulos, unidades, valor}, items[]}`: consumo interno vigente + líneas no cobradas de documentos vigentes, con `cantidadConsumo`, `cantidadNoCobrada` y valor al costo guardado. Cada item con su `posicion`; el resumen cuenta todos |
+| `rep.fn_dashboard(p_sucursal_id, p_usuario_id, p_ingresos, p_citas, p_existencias, p_cai, p_solo_mis_citas, p_limite_citas, p_limite_existencias)` | **DSH-01**, de la sucursal de la sesión. Cada bloque en `NULL` si su parámetro es `false`. `ingresos {dia, mes}` (documentos, ingresos sin ISV y cobrado; vigentes; el mes hasta hoy); `citas {medicoUsuario, soloMias, total, programadas, atendidas, canceladas, items, limite, truncado}` de hoy (con `p_solo_mis_citas` y el usuario ligado a un médico, solo las de ese médico); `existencias {agotados, bajoMinimo, items, limite, truncado}` (como INV-05 · `ALERTA`); `cai {alertaDias, alertaNumeros, activo}` con el CAI de factura activo de la sucursal en crudo (`NULL` si no hay) |
+| `seg.pantalla` | V041 habilita REP-07 a REP-10 y DSH-01 |
+
+API de la Fase 8B:
+- `api/rep` (mismo filtro de sucursal): `GET existencias/opciones` (categorías de artículo), `existencias` y `existencias/impresion` (categoriaArticuloId, texto). REP-07.
+- `GET articulos?texto` (artículos con control de inventario, activos o no, con tope), `movimientos` y `movimientos/impresion` (desde, hasta, tipo, articuloId). REP-08.
+- `GET consumo` y `consumo/impresion` (desde, hasta, agrupar). REP-09.
+- `GET mas-movidos` y `mas-movidos/impresion` (desde, hasta, top; 20 por omisión). REP-10.
+- `GET opciones` acepta también REP-07 a REP-10 · `VER`.
+- En pantalla, las listas llevan un tope de 200; en la impresión, de 5000. Las impresiones de la 8B no quedan en la bitácora.
+- `GET api/dsh?soloMisCitas` (por omisión `true`): entra quien tenga DSH-01 · `VER` o el permiso de algún bloque (`PermisoEnAlguna`); sin ninguno, 403. `DashboardService` decide los bloques con los permisos del rol, y calcula el estado y las alertas del CAI con `EstadoCai`, la misma regla que CFG-02 y FAC-01: `{tieneCai, estado, proximoNumero, fechaLimite, numerosRestantes, diasRestantes, alertas[]}`. Sin CAI activo, `tieneCai = false` con un aviso.
 
 ### `seg`
 
@@ -929,10 +954,13 @@ Errores de la API sin código (Fase 2): contraseña actual incorrecta, política
 | 51802 | `NO_AUTORIZADO` (403) | No tiene acceso a esa sucursal o está inactiva. | `rep.fn_sucursal_resolver` |
 | 51803 | — (422) | Indique un rango de fechas válido (desde no puede ser posterior a hasta). | `rep.fn_rango_validar` |
 | 51804 | — (422) | El tipo de documento debe ser factura o recibo. | `rep.fn_ingresos` |
-| 51805 | — (422) | Elija cómo agrupar el reporte. | `rep.fn_ingresos`, `rep.fn_egresos` |
+| 51805 | — (422) | Elija cómo agrupar el reporte. | `rep.fn_ingresos`, `rep.fn_egresos`, `rep.fn_consumo_interno` |
 | 51806 | — (422) | El origen debe ser manual, compra, consumo o documento. | `rep.fn_egresos` |
 | 51807 | — (422) | Indique un rango de meses válido, de hasta 60 meses. | `rep.fn_utilidad` |
 | 51808 | — (422) | Indique un mes válido (mes de 1 a 12 y año de cuatro dígitos). | `rep.fn_periodo_validar` |
+| 51809 | — (422) | El tipo de movimiento no es válido. | `rep.fn_movimientos_inventario` |
+| 51810 | — (422) | El ranking debe ser de 10, 20 o 50 artículos. | `rep.fn_articulos_mas_movidos` |
+| 51811 | `NO_ENCONTRADO` (404) | El artículo no existe. | `rep.fn_movimientos_inventario` |
 
 REP-06 usa también 51301 (`NO_ENCONTRADO`, 404) si el paciente no existe.
 

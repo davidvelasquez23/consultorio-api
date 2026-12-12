@@ -692,6 +692,16 @@ aviso "Mostrando N de M".
   PAC-02 · VER, existencias con INV-05 · VER y CAI con FAC-01 · VER o
   CFG-02 · VER. Los bloques van en Inicio y en su ruta.
 
+**Decisiones del usuario (Fase 8B, 2026-12-11):**
+- En **Inicio**, cada bloque depende solo de su permiso; DSH-01 · VER es
+  para la ruta `/dsh/DSH-01` y su entrada del menú.
+- **REP-10:** ranking de 10, 20 (por omisión) o 50 artículos.
+- **REP-07** incluye los artículos inactivos con existencia distinta de
+  cero (como INV-01); los que no controlan inventario no salen.
+- **DSH-01, citas del día:** las de toda la sucursal. Si el usuario está
+  ligado a un médico, el bloque trae la casilla "Solo mis citas", marcada
+  por omisión; al desmarcarla ve todas las de la sucursal.
+
 Los reportes de ingresos excluyen los documentos anulados. El ISV
 cobrado en recibos internos se informa aparte y no se suma a los
 ingresos. Cada reporte se imprime con el encabezado del consultorio y
