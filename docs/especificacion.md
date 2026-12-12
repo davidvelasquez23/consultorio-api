@@ -350,7 +350,8 @@ dos casos (PAC-01 · `EDITAR`), y el cambio queda en la bitácora; - no se
 desactiva un paciente con citas programadas a futuro (estado programada
 y fecha y hora posteriores a ahora, hora de Honduras); - un paciente
 inactivo no aparece en las búsquedas para crear citas, facturas ni
-consumos, "Nueva atención" queda deshabilitada con un aviso y la base
+consumos, "Nueva atención", "Facturar" e "Insumos usados" quedan
+deshabilitados con un aviso en sus atenciones (CLI-02) y la base
 rechaza cualquier cita, atención, documento o consumo nuevo suyo; - su
 expediente y su historial se siguen consultando e imprimiendo, con la
 etiqueta "Inactivo" en las búsquedas de consulta; - sus datos se pueden

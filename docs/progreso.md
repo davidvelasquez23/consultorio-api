@@ -1961,8 +1961,8 @@ Reemplaza la decisión F4A-5 ("los pacientes no se desactivan").
 
 ### Para la revisión
 
-1. **Menú con primario negro puro:** no hay un tono más oscuro; el grupo se distingue por la guía lateral y la sangría.
-2. **"Facturar" e "Insumos usados"** de una atención anterior siguen visibles para un paciente inactivo; la base los rechaza con el mensaje de 51324. No se pidió deshabilitarlos.
+1. **Menú con primario negro puro:** no hay un tono más oscuro; el grupo se distingue por la guía lateral y la sangría. Aceptado por el usuario.
+2. **"Facturar" e "Insumos usados"** de una atención anterior: **resuelto en la revisión del usuario (2026-12-12)**. Para un paciente inactivo salen deshabilitados con el mismo aviso que "Nueva atención" (`deshabilitadoSiInactivo`, con su prueba; frontend: lint, 220 pruebas y build en verde).
 3. **Las pantallas no se probaron en el navegador** (filtros, desactivar y reactivar, avisos): solo el menú, fuera de la aplicación.
 
 **Siguiente:** Fase 10 (puesta en producción), cuando el usuario dé el OK.
